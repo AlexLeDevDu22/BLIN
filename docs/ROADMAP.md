@@ -1,0 +1,388 @@
+# BLIN — Bittensor Lightweight Intelligence Network
+## Feuille de route, état de l'art et questions à trancher
+
+*Rédigé le 13 décembre 2026. Document de travail : on le met à jour au fil des décisions.*
+
+---
+
+## 0. Le hackathon en 30 secondes (ce qui conditionne tout)
+
+| Élément | Valeur |
+|---|---|
+| Track visée | **Track 1 — Build a Subnet** (11 000 $ : 7k / 2k / 1k + incubation Bitstarter) |
+| Livrable obligatoire Track 1 | **Subnet live sur le testnet Bittensor + son NetUID**, repo GitHub open-source, vidéo démo, pitch court (deck ou texte avec go-to-market) |
+| Checkpoint #2 « Working Prototype » | **13 → 22 déc. 2026, 15:59 UTC+8 (= 22 déc. 08:59 heure de Paris)** — ouvre aujourd'hui |
+| Pause | 22 déc. → 3 janv. |
+| Phase finale | 3 → 11 janv. |
+| **Soumission finale** | **12 janv. 2027, 15:59 UTC+8 (= 08:59 Paris)**. Les règles mentionnent aussi 23:59 UTC+8 : on vise la plus tôt. |
+| Résultats | 16 janv. 2027 |
+
+**Grille de notation Track 1 (c'est elle qui doit guider nos priorités) :**
+
+| Critère | Poids | Ce que ça veut dire pour nous |
+|---|---|---|
+| **Design du mécanisme d'incitation** | **30 %** | Le cœur : comment on note et paie les mineurs, et pourquoi c'est dur à tricher. |
+| **Exécution technique** | **25 %** | Ça tourne vraiment sur testnet, et le code correspond au mécanisme décrit. |
+| Pertinence marché / potentiel commercial | 15 % | Qui paie pour ces tokens ? |
+| Adéquation à Bittensor | 10 % | Pourquoi ça a besoin d'incitations décentralisées ? |
+| Scalabilité / soutenabilité économique | 10 % | Ça tient à 1 000 nœuds ? |
+| Go-to-market | 10 % | Plan pour passer du testnet au mainnet et à des clients. |
+
+➡️ **55 % de la note = mécanisme d'incitation + que ça marche sur testnet.** La vitesse brute d'inférence n'est pas notée en tant que telle. On ne doit pas se perdre dans l'optimisation bas niveau avant d'avoir un subnet complet qui tourne.
+
+Jury : Bitstarter, General Tensor, Yuma Group, et des fondateurs des subnets 114 (Dendrites), 44 (Score) et 80 (Openroboto). Ce sont des gens qui ont construit des subnets : ils repèrent tout de suite un mécanisme naïf ou facile à exploiter.
+
+---
+
+## 1. Comprendre Bittensor (pour pouvoir l'expliquer)
+
+- **Bittensor** = une blockchain (*subtensor*) qui distribue un token, le **TAO**, à des « marchés » appelés **subnets**.
+- Chaque **subnet** produit une marchandise numérique (ici : du texte généré par des LLM) et définit **ses propres règles de notation**.
+- **Mineurs** : ils produisent le travail (chez nous : faire tourner des morceaux de LLM).
+- **Validateurs** : ils envoient des tâches aux mineurs, notent les réponses, et écrivent régulièrement sur la blockchain un **vecteur de poids** (« le mineur 3 vaut 12 %, le 7 vaut 4 %… »).
+- Le consensus **Yuma** combine les poids de tous les validateurs (pondérés par leur stake) et en déduit la part des émissions de chaque mineur. Un validateur qui note n'importe comment s'écarte du consensus et perd des récompenses.
+- Depuis **dTAO** (2025), chaque subnet a son propre token « alpha ». Les stakers achètent l'alpha des subnets qu'ils jugent utiles, ce qui oriente les émissions.
+- **Le code qu'on écrit pour un subnet** = (1) un programme *miner*, (2) un programme *validator*, (3) le protocole entre les deux (les *Synapses*), (4) **la fonction de score**. La blockchain, elle, existe déjà.
+
+**Pour développer sans plusieurs machines :** Bittensor fournit un **localnet**, une blockchain privée qui tourne dans Docker sur ton Mac (blocs rapides, faux TAO illimités). On y crée notre subnet, on y enregistre 1 validateur + N mineurs (chacun = un processus avec sa propre clé), et tout se passe comme sur le vrai réseau. Ensuite on déploie le même code sur le **testnet** public.
+
+---
+
+## 2. Ce qui existe déjà (on ne réinvente pas la roue)
+
+### 2.1 Les subnets d'inférence LLM actuels
+| Subnet | Ce qu'il fait | Ce qu'on en retient |
+|---|---|---|
+| **Chutes (SN64)** | Le subnet d'inférence le plus utilisé : « serverless » pour modèles open source, gros fournisseur sur OpenRouter (des dizaines de milliards de tokens/jour revendiqués). Mineurs = clusters GPU (Kubernetes). | Le modèle commercial (API compatible OpenAI, présence sur OpenRouter). **C'est très probablement le subnet auquel tu pensais.** |
+| **Targon (SN4, Manifold Labs)** | Inférence vérifiable + marché de GPU, orienté entreprise. | L'importance de la **vérification** (prouver que le mineur a bien fait tourner le bon modèle). |
+| **IOTA (SN9, Macrocosmos)** | **Entraînement** d'un LLM découpé en couches entre mineurs hétérogènes (pipeline parallèle), avec **compression des activations jusqu'à 128×**. | Le précédent le plus proche de notre architecture, mais pour l'entraînement. Preuve que le découpage en couches entre mineurs Bittensor marche. |
+| **Engy (SN53)** | Revendique Kimi K3 (2,8 T paramètres) servi sur 80 RTX 5090 grand public, avec vérification cryptographique. | **Concurrent le plus proche.** Mais cible des GPU gaming à 2 000 $. **BLIN vise la marche du dessous** : CPU, Raspberry Pi, vieux portables, Mac M-series, téléphones. À étudier de près (repo `hanlinai/engy`). |
+
+Constat général : les subnets d'inférence populaires sont devenus un marché de **matériel professionnel**. C'est exactement l'angle de BLIN.
+
+### 2.2 Les techniques open source d'inférence distribuée sur petites machines
+| Projet | Technique | Intérêt pour BLIN |
+|---|---|---|
+| **Petals** (BigScience, NeurIPS 2023) | Pipeline sur Internet : chaque serveur héberge des blocs de couches, le client choisit une chaîne de serveurs selon vitesse + ping, tolérance aux pannes, équilibrage de charge décentralisé. | **Notre modèle de référence pour le routage et la tolérance aux pannes.** Montre qu'au-delà de ~50B paramètres, envoyer des activations sur un réseau lent bat le fait de charger les couches depuis le disque. |
+| **exo** | Cluster pair-à-pair d'appareils hétérogènes (Mac, Pi, téléphones), découpage proportionnel à la mémoire de chaque appareil. | Découpage proportionnel à la RAM, découverte automatique, très « Mac-friendly ». |
+| **distributed-llama** | **Tensor parallèle** sur CPU, démontré sur des grappes de Raspberry Pi (Llama 2 70B sur 8 Pi 4B). Nombre de nœuds = puissance de 2. | Ce qu'on peut faire **à l'intérieur** d'un groupe de nœuds sur le même réseau local. |
+| **prima.cpp** (ICLR 2026) | Fork de llama.cpp pour clusters domestiques hétérogènes : *piped-ring parallelism*, mmap + préchargement disque, algorithme d'assignation des couches selon CPU/GPU/RAM/disque/réseau. Revendique 30–70B sur des machines grand public, 5–17× plus rapide que llama.cpp/exo/dllama. | **Le meilleur état de l'art pour notre scheduler.** Son algorithme d'assignation (Halda) est exactement le problème « qui fait quelles couches ». |
+| **llama.cpp (backend RPC)** | Déporter des couches vers d'autres machines. | Moteur très rapide sur CPU/ARM (Pi), format GGUF quantifié. |
+
+### 2.3 Vérifier que l'inférence a été faite honnêtement
+- **TOPLOC** (Prime Intellect, ICML 2025) : hachage des activations internes, ~258 octets pour 32 tokens, détecte un mauvais modèle / prompt / précision sans faux positif selon les auteurs. Utilisé en production pour INTELLECT-2.
+- **LOGIC** (comparer les top-k log-probabilités) et **Token-DiFR** : variantes plus légères.
+- Les preuves à connaissance nulle (ZK) coûtent 100× à 10 000× le calcul : hors de portée.
+
+---
+
+## 3. Comment marche l'idée BLIN (version explicable)
+
+### 3.1 Le principe
+Un LLM est une pile de **couches** identiques (24 pour un petit modèle, 80 pour un 70B). Le texte entre en haut, traverse chaque couche, et ressort sous forme de prédiction du token suivant. Entre deux couches circule un vecteur de nombres : l'**activation**.
+
+BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation au nœud B qui fait 7 à 12, etc. Chaque nœud n'a besoin de stocker **que ses couches** : un Raspberry Pi de 8 Go peut tenir une tranche d'un modèle qui en demande 40.
+
+### 3.2 La physique du problème (à connaître par cœur pour le pitch, c'est là qu'un jury technique attaque)
+- **Pour générer UN token, il faut traverser TOUTE la chaîne.** Avec 8 nœuds et 30 ms de ping entre chacun, c'est ~250 ms de réseau par token, avant même le calcul. **La latence d'une conversation est donc mauvaise par nature.**
+- **Mais le débit total peut être excellent :** pendant que le nœud B traite la requête n°1, le nœud A traite déjà la n°2. Avec beaucoup de requêtes simultanées, tous les nœuds travaillent en même temps (comme une chaîne de montage).
+- **La bande passante n'est pas le problème pendant la génération :** une activation pour un token, c'est quelques Ko (896 nombres × 2 octets ≈ 1,8 Ko pour un petit Qwen, ~16 Ko pour un 70B). C'est pendant la lecture du prompt (*prefill*, tout le texte d'un coup) que les volumes deviennent gros : c'est là que la **compression des activations** sert.
+- **Le tensor parallèle** (couper chaque couche en morceaux) exige des échanges à chaque couche : réservé aux nœuds sur le **même réseau local**.
+
+➡️ **Conséquence produit honnête :** BLIN est d'abord un réseau de **capacité et de débit** (traitement par lots, agents en tâche de fond, résumés, classification, génération de données) moins cher et plus décentralisé, pas un concurrent de Chutes sur la latence du chat. On peut ensuite réduire la latence avec les idées ci-dessous.
+
+### 3.3 Les idées qui rendent BLIN vraiment intéressant (mes suggestions)
+1. **« Les petits rédigent, la chaîne vérifie » (décodage spéculatif)** : un nœud faible fait tourner seul un *petit* modèle (0,5B) qui propose 4 à 8 tokens d'avance ; la chaîne du gros modèle les vérifie **en un seul passage**. On divise le nombre d'allers-retours réseau par ~4. C'est exactement ta « contribution auxiliaire » : un rôle taillé pour les Raspberry Pi, utile, et facile à noter (taux de tokens acceptés).
+2. **Quartiers à faible latence** : le réseau mesure les pings et forme des chaînes de nœuds proches géographiquement (comme Petals). Un groupe sur le même LAN peut même passer en tensor parallèle.
+3. **Assignation adaptative** : chaque nœud annonce RAM, vitesse mesurée, bande passante ; le scheduler (inspiré de prima.cpp / Petals) attribue plus de couches aux nœuds forts. **Un gros GPU peut prendre tout le modèle seul** : il devient une chaîne d'un seul maillon. Ton exigence « ça s'adapte » est remplie par construction.
+4. **Modèles MoE (Mixture of Experts)** : des modèles comme Qwen3-30B-A3B n'activent qu'une petite partie de leurs « experts » par token. Les experts se répartissent naturellement sur des petits nœuds. Piste pour plus tard.
+5. **Activations quantifiées** (fp16 → int8) sur le fil pour le prefill.
+
+---
+
+## 4. Les grandes questions à trancher (dans l'ordre où on les traitera)
+
+### Q1. Qui orchestre les chaînes ?
+Options : (a) **le validateur joue le rôle de routeur** (il reçoit les requêtes, construit la chaîne, l'exécute et la note au passage) ; (b) un orchestrateur séparé ; (c) les mineurs se coordonnent entre eux.
+*Ma recommandation : (a). C'est ce que font les subnets d'inférence (le validateur expose l'API), et ça donne au validateur toutes les mesures nécessaires pour noter.*
+
+### Q2. Comment circulent les activations ?
+Via le validateur (simple mais il devient un goulot d'étranglement et ajoute un saut) ou **directement de mineur à mineur** (plus rapide, mais plus dur à vérifier).
+*Recommandation : MVP via le validateur, puis mineur→mineur avec reçus signés.*
+
+### Q3. Quel moteur d'inférence ?
+- **PyTorch + Hugging Face transformers** en découpant les couches nous-mêmes : simple, marche sur Mac (MPS) et Pi (CPU), accès direct aux activations pour la vérification. Plus lent sur Pi.
+- **llama.cpp / GGUF** (via son RPC, ou prima.cpp) : bien plus rapide sur CPU/ARM et quantifié, mais plus dur à instrumenter.
+*Recommandation : prototype en PyTorch (on maîtrise tout, vérification facile), architecture pensée pour brancher llama.cpp ensuite si on a le temps.*
+
+### Q4. Quels modèles ?
+- Développement : **Qwen (0,5B–1,5B)**, Apache 2.0, assez de couches pour découper.
+- Démo réelle : **Qwen 3B coupé entre le Mac et le Pi 5** (voir §5.1). Un 7–8B seulement si on passe à llama.cpp en 4 bits.
+- Discours : « la même mécanique s'étend aux 70B+ ».
+
+### Q5. Le mécanisme d'incitation (30 % de la note, le plus gros chantier de réflexion)
+À définir précisément, mais les briques :
+- **Travail utile vérifié** : tokens × couches traités correctement, pondérés par la taille du modèle.
+- **Débit et latence** mesurés par le validateur sur des requêtes organiques et synthétiques.
+- **Fiabilité** : disponibilité, taux d'abandon en cours de chaîne.
+- **Couverture** : bonus pour héberger des tranches sous-représentées (sinon tout le monde veut héberger les mêmes couches).
+- **Rôle auxiliaire** : taux d'acceptation des tokens proposés par les « rédacteurs ».
+- **Piège à éviter absolument** : si on paie au calcul brut, les gros GPU raflent tout et les Pi ne gagnent rien, ce qui tue la promesse de BLIN. Mais si on donne un « bonus petite machine », un gros serveur se déguisera en 50 Pi (*sybil*). La bonne réponse est de **payer le travail utile vérifié et la couverture, pas la petitesse** : un petit job (2 couches) reste un job payé, et la demande de couverture laisse de la place aux petits.
+- **Attaques à anticiper** : renvoyer des activations bidon, faire tourner un modèle plus petit ou plus quantifié, recopier la réponse d'un autre mineur, deux mineurs consécutifs qui collusionnent, mentir sur son matériel, se mettre hors ligne au milieu d'une génération.
+
+### Q6. La vérification
+*Idée clé, très bon argument de pitch :* pour vérifier un mineur, le validateur **n'a pas besoin de refaire toute l'inférence**, seulement **ses quelques couches**. Il lui envoie de temps en temps une activation d'entrée connue (le mineur ne sait pas si c'est un test ou une vraie requête), recalcule la tranche lui-même, et compare la sortie avec une tolérance (les calculs flottants diffèrent légèrement entre Mac, Pi et GPU). Variante plus économe : hachage de type TOPLOC. Ça règle aussi la collusion entre mineurs consécutifs, puisque chaque tranche est testée séparément.
+À trancher : la tolérance numérique entre architectures (Pi ARM vs Mac vs x86), et la fréquence des contrôles.
+
+### Q7. Tolérance aux pannes
+Un Pi qui tombe au milieu d'une phrase ne doit pas tuer la requête. Approche Petals : le routeur garde les entrées de chaque étape et **rejoue** sur un nœud de remplacement. Le mineur fautif est pénalisé.
+
+### Q8. Le produit et le business (25 % de la note au total)
+- API **compatible OpenAI** exposée par les validateurs, comme Chutes.
+- Positionnement : inférence **par lots / asynchrone moins chère** et **la plus décentralisée de Bittensor** (nombre de nœuds, diversité géographique, résistance à la censure).
+- Qui paie : agents IA en tâche de fond, pipelines de données, résumés en masse, autres subnets qui ont besoin de tokens pas chers.
+- Côté offre : le milliard d'appareils inutilisés. « Ton vieux portable mine du TAO. »
+- Go-to-market : testnet → communauté de mineurs « maker » (Pi, homelab) → intégration OpenRouter → mainnet.
+
+---
+
+## 5. Simuler un réseau sur un seul MacBook Air
+
+C'est indispensable pour développer **et** pour la vidéo démo.
+
+1. **Localnet** : la blockchain Bittensor en local dans Docker (`subtensor-localnet`, blocs rapides). On y crée le subnet BLIN et on enregistre 1–2 validateurs + 6–10 mineurs.
+2. **Chaque mineur = un conteneur Docker** avec un **profil matériel** simulé :
+   - RAM limitée (`--memory`) et CPU limité (`--cpus`) pour imiter un Pi, un vieux portable, un « gros GPU » ;
+   - **latence et pertes réseau artificielles** (`tc netem` dans les conteneurs Linux, ou un proxy type toxiproxy) pour imiter des nœuds à Paris, New York, Tokyo ;
+   - pannes provoquées (on tue un conteneur en pleine génération pour montrer la reprise).
+3. **Un « mineur tricheur »** dans la simulation, qui renvoie des activations bidon, pour montrer en direct qu'il se fait détecter et perd ses récompenses. **C'est probablement le moment le plus convaincant de la démo.**
+4. **Un tableau de bord** web : carte des nœuds, quelle tranche de couches sur qui, tokens qui circulent dans la chaîne, scores, poids écrits sur la blockchain.
+5. **Puis testnet** : le même code, mineurs sur le Mac (et sur un vrai Raspberry Pi si tu en as un : avoir un vrai Pi dans la vidéo vaut de l'or).
+
+### 5.1 Notre matériel réel et le budget mémoire
+> **Réseau constaté le 14 déc.** : le Pi est derrière la box de la maison (IP publique <IP-box-maison>, LAN <IP-LAN-Pi>) et le Mac sortait par un autre accès (<IP-Mac>). Le Mac joint le Pi via l'IP publique (SSH transféré par la box). Pour que le validateur sur le Mac interroge le mineur du Pi, il faudra **ouvrir un port de la box vers le Pi** (ou un tunnel). À trancher en Q2. C'est la situation d'un vrai mineur sur Internet, donc un bon test.
+- **MacBook Air M5, 16 Go** : macOS + navigateur/éditeur prennent ~6 Go, il reste **~8–9 Go** pour Docker (blockchain locale ~1 Go, validateur, mineurs).
+  - Chaque mineur Python + PyTorch coûte ~0,4 Go de base, plus sa tranche de poids.
+  - **Simulation : Qwen 0,5B (~1 Go en fp16) découpé sur 6–8 mineurs** → ~4 Go au total. Confortable.
+  - Le validateur doit aussi avoir le modèle complet pour vérifier les tranches : +1 copie.
+  - Un 7–8B en fp16 (~15 Go) est **impossible** sur le Mac seul. En 4 bits (llama.cpp) il ferait ~4,5 Go : seulement si on passe à ce moteur.
+- **Raspberry Pi 5, 16 Go (fait tourner Jellyfin)** : un **vrai nœud ARM sur un vrai réseau**, exactement le public visé par BLIN.
+  - Jellyfin prend ~0,5–1 Go (plus pendant un transcodage, et il occupe alors le CPU). On laisse **~10–12 Go au mineur**, dans un conteneur Docker **plafonné en mémoire et en CPU** pour ne jamais faire tomber Jellyfin.
+  - Effet secondaire utile pour le pitch : « un Pi qui sert déjà de serveur média à la maison mine en plus du TAO avec sa capacité inutilisée ».
+- **Démo réelle à deux machines** : **Qwen 3B (~6 Go en fp16) coupé en deux**, une moitié sur le Mac, l'autre sur le Pi, via le Wi-Fi/Ethernet de la maison. Vraie hétérogénéité (Apple Silicon contre ARM Cortex), vrai réseau, et vrai test de la tolérance numérique de la vérification (Q6).
+- Note pour le pitch : un Pi 5 16 Go peut tenir un 8B en 4 bits **à lui seul**. L'intérêt de BLIN est donc pour les modèles plus gros que n'importe quelle machine du réseau, et pour les petits appareils (2–8 Go) qui forment l'essentiel du parc.
+
+Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride, on n'émule pas), et la RAM du Mac limite le nombre de mineurs et la taille du modèle.
+
+---
+
+## 6. Plan par étapes (calé sur le calendrier du hackathon)
+
+### 6.0 Règles du jeu (à relire avant chaque séance)
+1. **On ne passe pas à l'étape suivante tant que tous les critères « ✅ Pour valider l'étape » ne sont pas cochés.** Si tu dis « on passe à la suite » alors qu'il reste un point ouvert, Claude doit le signaler et dire précisément ce qui manque, même si on est en retard. Seule exception : tu décides en connaissance de cause de reporter un point. On l'écrit alors dans le journal des écarts (§6.7) avec la raison.
+2. **Chaque choix important est justifié.** Avant de valider une étape, on vérifie qu'on a comparé les alternatives et gardé la meilleure, pas la première qui marche. La décision et sa raison vont dans le journal des décisions (§6.8).
+3. **Claude coche les cases au fur et à mesure**, dans ce fichier, dès qu'une tâche est faite **et vérifiée** (test passé, commande qui marche, sortie observée). Une tâche commencée mais pas vérifiée reste décochée.
+4. **Niveau de réflexion** : chaque tâche indique le niveau d'effort avec lequel lancer Claude (sélecteur d'effort de l'app). L'objectif est le meilleur résultat, pas l'économie. Mais un niveau plus élevé n'améliore pas une tâche mécanique, il la rend juste plus lente : le niveau indiqué est celui qui donne le meilleur résultat pour cette tâche.
+
+| Niveau | Quand l'utiliser |
+|---|---|
+| **Low** | Tâche mécanique, sans décision : cocher, renommer, lancer une commande connue. |
+| **Medium** | Installation, configuration, suivre une doc officielle. |
+| **Extra** | Écrire du code qui doit être correct, débugger, choisir entre plusieurs solutions techniques. |
+| **Max** | Conception difficile où une erreur coûte cher : mécanisme d'incitation, vérification anti-triche, architecture. |
+| **Ultracode** | Travail lancé avec plusieurs agents en parallèle (mettre le mot « ultracode » dans ton message). Réservé à deux moments : la **revue « red team »** du mécanisme d'incitation (plusieurs agents cherchent chacun une façon de tricher) et la **revue finale** du code et de la soumission. Très coûteux en tokens, mais c'est là que ça paie le plus. |
+
+---
+
+### Étape −1 — Recherche et feuille de route (13–14 déc.) — **terminée**
+- [x] Lire les règles du hackathon (dates, critères, livrables) — *Medium*
+- [x] Étudier les subnets existants et les techniques d'inférence distribuée — *Extra*
+- [x] Rédiger cette feuille de route — *Extra*
+- [x] Adapter le plan au matériel réel (Mac 16 Go + Pi 5 16 Go) — *Medium*
+
+---
+
+### Étape 0 — Démarrage (14–15 déc.) — **validée le 14 déc.** — niveau par défaut : **Medium**
+- [x] Vérifier qu'on est bien inscrits sur HackQuest — *toi* *(14 déc. : inscrit. Contenu du Checkpoint #1 non vérifié)*
+- [x] Installer Docker Desktop, Python 3.12, `bittensor` v11 (qui inclut maintenant `btcli`) via `uv` — *Medium*
+- [x] Créer les portefeuilles **de dev localnet** (owner, validateur, 2 mineurs, sans mot de passe, dans `.localnet/wallets`) — *Medium*
+- [x] Créer la coldkey **testnet** « blin-owner » **avec mot de passe**, sur ton Mac, toi-même (voir §6.6) — *toi* *(14 déc. : `5EZmEzuLou53Baaz7QRNnfcaVUYLxLWEcVdNfWEbDHnyNTPU`)*
+- [x] Lire le coût actuel de création de subnet sur testnet : **τ1** le 14 déc. (`btcli query subnet-registration-cost --network test`) — *Low*
+- [x] **Envoyer la demande de TAO testnet** (message prêt en §6.6) — *toi* *(14 déc., Telegram du hackathon)*
+- [x] Lancer la blockchain locale (localnet) dans Docker — *Medium*
+- [x] ~~Faire tourner le template officiel~~ → le template est obsolète avec le SDK v11 (voir journal des décisions). À la place : **subnet minimal BLIN v11** (`blin/miner.py`, `blin/validator.py`) : requêtes signées, score, poids sur la chaîne, 1 validateur + 2 mineurs — *Medium*
+- [x] Script reproductible `scripts/localnet_setup.sh` + README, `git init` local — *Low*
+- [x] Créer le repo GitHub (public, licence MIT) et y pousser le code — *Low* *(IP personnelles masquées avant publication)*
+- [x] Préparer le Pi : Docker installé, conteneur test avec mémoire et CPU plafonnés, Jellyfin vérifié intact — *Medium*
+  - [x] Accès SSH par clé depuis le Mac (`ssh <IP-box-maison>`) : Debian 13 arm64, 4 cœurs, 16 Go, Docker 29.9, Jellyfin actif
+  - [x] Plafond CPU testé : conteneur limité à 3 cœurs, Jellyfin répond en < 25 ms pendant toute la charge
+  - [x] **Plafond mémoire inopérant** au départ (`cgroup_disable=memory` mis par le firmware). Corrigé le 14 déc. : `cgroup_enable=memory` ajouté à `/boot/firmware/cmdline.txt` (sauvegarde en `.bak`), redémarrage — *toi (sudo)*
+  - [x] Test de charge refait le 14 déc. : 8 Go sous un plafond de 10 Go → OK ; 12 Go demandés → conteneur tué par le noyau (OOM), Jellyfin intact (réponses < 40 ms tout du long)
+
+**✅ Pour valider l'étape 0**
+- [x] La demande de TAO testnet est envoyée (et on sait à qui relancer). *(14 déc., Telegram du hackathon ; relance là-bas, puis Discord Bittensor si pas de réponse sous 48 h)*
+- [x] Sur le localnet, `btcli` montre notre subnet de test avec 1 validateur et 2 mineurs, et des poids non nuls. *(14 déc. : poids 0,5/0,5 ; mineur coupé → retombe à 0, l'autre passe à 1,0)*
+- [x] On sait reproduire l'installation depuis zéro avec des commandes écrites dans le README. *(testé le 14 déc. : tout supprimé puis réinstallé via le README)*
+- [x] ~~Le Pi exécute un conteneur bridé sans gêner Jellyfin (lecture d'une vidéo pendant le test).~~ → remplacé par : le Pi exécute un conteneur bridé (CPU et mémoire plafonnés, dépassement tué par le noyau). *(14 déc. : prouvé ; le test « pendant une lecture » est abandonné, voir journal des écarts)*
+
+---
+
+### Étape 1 — L'inférence découpée, sans Bittensor (15–18 déc.) — niveau par défaut : **Extra**
+- [ ] **Décision Q3 (moteur)** : comparer PyTorch/transformers et llama.cpp sur le Mac et le Pi (vitesse, RAM, accès aux activations), puis choisir et noter la raison — *Max*
+- [ ] **Décision Q4 (modèles)** : choisir le modèle de simulation et celui de la démo Mac + Pi — *Extra*
+- [ ] Découper le modèle en N tranches, chacune dans un processus séparé, qui se passent les activations — *Extra*
+- [ ] Cache KV par tranche (chaque nœud garde la mémoire de la conversation pour ses couches) — *Extra*
+- [ ] Test de référence automatique : la chaîne produit le même texte que le modèle complet — *Extra*
+- [ ] Mesures : temps par token, temps par tranche, taille des activations, RAM par processus — *Medium*
+- [ ] Même test entre le Mac et le Pi en réseau : écart numérique mesuré entre les deux puces — *Extra*
+
+**✅ Pour valider l'étape 1**
+- [ ] Le test de référence passe (sortie identique au modèle complet, ou écart mesuré et expliqué).
+- [ ] La chaîne marche entre deux vraies machines (Mac + Pi).
+- [ ] Les mesures sont notées dans `docs/MEASURES.md` (ce sont nos chiffres pour le pitch).
+- [ ] Q3 et Q4 sont tranchées et écrites dans le journal des décisions, alternatives comprises.
+
+---
+
+### Étape 2 — Le subnet minimal (18–22 déc.) → **Checkpoint #2 avant le 22 déc. 08:59 (Paris)** — niveau par défaut : **Extra**
+- [ ] **Décisions Q1 (qui orchestre) et Q2 (comment circulent les activations)** — *Max*
+- [ ] Protocole (Synapses) : `Capabilities`, `LoadShard`, `Forward` — *Extra*
+- [ ] Mineur BLIN : charge sa tranche, répond aux `Forward` — *Extra*
+- [ ] Validateur v0 : assigne les tranches, construit une chaîne, génère du texte, note simplement (débit + exactitude), écrit les poids — *Extra*
+- [ ] Le tout sur le localnet, avec tests automatiques — *Extra*
+- [ ] Vidéo courte et captures, soumission du Checkpoint #2 — *Medium*
+
+**✅ Pour valider l'étape 2**
+- [ ] Sur le localnet, une requête traverse plusieurs mineurs et produit du texte correct.
+- [ ] Un mineur coupé ou lent voit son score baisser, et les poids sur la chaîne le reflètent.
+- [ ] Le Checkpoint #2 est soumis sur HackQuest.
+- [ ] Q1 et Q2 sont dans le journal des décisions.
+
+---
+
+### Pause des fêtes (22 déc.–3 janv.) — selon ta disponibilité
+- [ ] **Spécification écrite du mécanisme d'incitation (Q5)** dans `docs/INCENTIVE.md` : formule de score, chaque attaque connue et sa parade — *Max*
+- [ ] **Spécification de la vérification (Q6)** : recalcul ponctuel de tranche, tolérance, fréquence des contrôles — *Max*
+- [ ] **Revue red team du mécanisme** : plusieurs agents cherchent chacun à tricher, on corrige la spec — *Ultracode*
+- [ ] Si les TAO de testnet sont arrivés : créer le subnet sur testnet, noter le NetUID ici : `NetUID = …` — *Medium*
+
+**✅ Pour valider la pause** (au plus tard le 3 janv.)
+- [ ] `INCENTIVE.md` couvre chaque attaque de la liste Q5 avec une parade testable.
+- [ ] La revue red team est faite et ses failles sont corrigées ou consignées comme limites assumées.
+- [ ] Le NetUID testnet existe. **Sinon : alerte rouge**, relancer la demande tous les jours.
+
+---
+
+### Étape 3 — Le vrai mécanisme (3–8 janv.) — niveau par défaut : **Extra**
+- [ ] Fonction de score complète, conforme à `INCENTIVE.md` — *Max*
+- [ ] Vérification par recalcul ponctuel d'une tranche — *Max*
+- [ ] Mineur tricheur de démo, détecté et pénalisé — *Extra*
+- [ ] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max*
+- [ ] Tolérance aux pannes (rejeu sur un nœud de remplacement) — *Extra*
+- [ ] Simulation Docker : profils matériels, latences, pannes provoquées — *Extra*
+- [ ] Bonus si l'étape est validée avant le 7 janv. : décodage spéculatif avec mineurs « rédacteurs » — *Max* ; endpoint compatible OpenAI — *Extra*
+- [ ] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium*
+
+**✅ Pour valider l'étape 3**
+- [ ] Chaque parade de `INCENTIVE.md` a un test automatique qui passe.
+- [ ] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête.
+- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent.
+- [ ] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique.
+
+---
+
+### Étape 4 — Présentation (8–12 janv.) → **soumission avant le 12 janv. 08:59 (Paris)** — niveau par défaut : **Extra**
+- [ ] Tableau de bord de démo — *Extra*
+- [ ] README : installation en une commande, explication du mécanisme, schémas — *Extra*
+- [ ] `INCENTIVE.md` finalisé pour le jury — *Max*
+- [ ] Deck : problème → solution → démo → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
+- [ ] Vidéo démo (3–5 min) : réseau simulé, chaîne qui génère, panne et reprise, tricheur détecté, poids sur la chaîne, NetUID — *Extra*
+- [ ] **Revue finale** (code, README, deck, cohérence code ↔ mécanisme) — *Ultracode*
+- [ ] Soumission sur HackQuest, au plus tard le 11 janv. au soir — *toi*
+
+**✅ Pour valider l'étape 4**
+- [ ] Une personne extérieure installe et lance BLIN à partir du README seul.
+- [ ] La revue finale ne laisse aucun problème bloquant ouvert.
+- [ ] La soumission est confirmée sur HackQuest (capture d'écran gardée).
+
+---
+
+### 6.6 Demande de TAO testnet (étape 0)
+
+**Ce qu'il faut savoir avant de demander**
+- On demande pour **une seule adresse publique** : celle de la coldkey « owner » (elle commence par `5…`). Tu la crées toi-même dans ton terminal, avec un mot de passe que toi seul connais :
+  ```bash
+  uv run btcli wallet create -w blin-owner -H default
+  ```
+  Note la phrase de récupération **sur papier**. L'adresse à envoyer s'affiche avec `uv run btcli wallet show -w blin-owner`. N'utilise pas ton portefeuille existant « moi » : on sépare le projet du reste. **Ne jamais partager la phrase de récupération (mnemonic) ni un fichier de clé**, même à quelqu'un qui se présente comme admin. Toute personne qui demande ça est un arnaqueur.
+- Coût lu le 14 déc. : **création de subnet = τ1** (`btcli query subnet-registration-cost --network test`). Il faut aussi payer l'inscription du validateur et de 4–6 mineurs, plus une mise sur le validateur pour qu'il obtienne le droit de noter (« validator permit »). **On demande 50 τ** : assez de marge sans paraître gourmand. Relire le coût juste avant d'envoyer, il varie.
+- Où : le serveur **Discord officiel de Bittensor** (canal d'aide développeurs / testnet) et le **Telegram du hackathon** (lien sur la page HackQuest). Ne passer que par les liens officiels de docs.learnbittensor.org ou de HackQuest.
+- La création de subnet est limitée à une par ~4 jours sur le réseau : on crée dès réception des TAO.
+
+**Message prêt à copier** (remplacer les crochets) :
+
+> Hi! I'm building **BLIN** (Bittensor Lightweight Intelligence Network) for the **2026 Bittensor Global Hackathon (Track 1: Build a Subnet)**. It's a subnet that runs open-source LLMs split layer-by-layer across low-end devices (Raspberry Pi, old laptops), with validators spot-checking each miner's layers.
+>
+> Track 1 requires a live subnet on testnet with a NetUID, so I'd need testnet TAO to register the subnet and a validator + a few miners.
+>
+> - Current subnet registration cost on test: **1 τ**
+> - Requested amount: **50 τ** (subnet + validator stake + a few miner registrations)
+> - Testnet coldkey (SS58): **5EZmEzuLou53Baaz7QRNnfcaVUYLxLWEcVdNfWEbDHnyNTPU**
+>
+> Thanks a lot!
+
+**Suivi**
+- [x] Demande envoyée le : `14 déc. 2026` sur : `Telegram du hackathon`
+- [ ] TAO reçus le : `…` (montant : `…`)
+
+---
+
+### 6.7 Journal des écarts (points reportés en connaissance de cause)
+| Date | Étape | Point reporté | Raison | À reprendre quand |
+|---|---|---|---|---|
+| 14 déc. | 0 | Test de charge pendant une lecture sur le serveur musique du Pi | Décision d'Alex : le Pi n'est qu'un appareil de test parmi d'autres, BLIN doit marcher sur n'importe quel appareil. Les plafonds CPU/mémoire sont déjà prouvés. | Seulement si on fait la démo vidéo avec le Pi en usage réel. |
+
+### 6.8 Journal des décisions
+| Date | Question | Décision | Alternatives écartées et pourquoi |
+|---|---|---|---|
+| 14 déc. | Version du SDK Bittensor | **SDK v11** (11.3), Python 3.12, géré par `uv` | **Ancien template + SDK v9/v10** : écarté, la v11 a supprimé Axon/Dendrite/Synapse et le template officiel en dépend. Construire sur une API abandonnée nous ferait paraître datés devant un jury de builders, et `btcli` n'est plus maintenu séparément. **Python 3.14** (installé sur le Mac) : écarté, risque de compatibilité avec PyTorch à l'étape 1. |
+| 14 déc. | Transport validateur ↔ mineur | **HTTP FastAPI + httpx, requêtes signées par hotkey** (`bt.http_auth`, recette officielle v11). Le mineur n'accepte que les validateurs avec permis, lus sur la chaîne. | Websockets / gRPC : possibles plus tard pour le flux d'activations (Q2), inutiles pour l'étape 0. |
+| 14 déc. | Isolation des portefeuilles | Dev localnet dans `.localnet/wallets` (sans mot de passe, ignorés par git) ; testnet dans une coldkey dédiée **avec** mot de passe | Utiliser `~/.bittensor/wallets` : écarté, on risquerait de mélanger des clés jetables avec ton portefeuille existant « moi ». |
+
+## 7. Risques principaux
+| Risque | Parade |
+|---|---|
+| Pas de TAO de testnet à temps → pas de NetUID → disqualifiant en Track 1 | Demander **aujourd'hui**, relancer, prévoir de créer le subnet dès réception. |
+| Trop ambitieux pour ~3 semaines effectives | Ordre strict : d'abord un subnet complet simple, ensuite les optimisations. Chaque étape doit produire quelque chose de démontrable. |
+| « C'est lent » (objection du jury) | Assumer et chiffrer : réseau de débit, pas de latence ; montrer le pipelining et le décodage spéculatif comme réponses. |
+| Différences numériques entre architectures qui font échouer la vérification | Tolérance calibrée + comparaison par similarité, testée tôt. |
+| RAM du Mac insuffisante pour beaucoup de mineurs | Petits modèles pour la simulation, poids partagés en lecture (mmap). |
+| Engy (SN53) perçu comme « la même chose » | Se démarquer clairement : nous ciblons les appareils **sans GPU** et la décentralisation maximale. |
+
+---
+
+## 8. Glossaire express
+- **Couche (layer)** : un étage du LLM. **Activation** : le vecteur qui passe d'une couche à la suivante.
+- **Pipeline parallèle** : chaque machine fait des couches différentes, l'une après l'autre.
+- **Tensor parallèle** : chaque couche est coupée entre plusieurs machines, qui doivent se parler en permanence.
+- **Prefill / decode** : lecture du prompt d'un coup / génération token par token.
+- **Cache KV** : mémoire de la conversation gardée par chaque couche pour ne pas tout recalculer.
+- **Quantification** : stocker les nombres sur moins de bits (16 → 4) pour réduire la RAM.
+- **Décodage spéculatif** : un petit modèle devine plusieurs tokens, le gros les valide d'un coup.
+- **Localnet / testnet / mainnet** : blockchain privée sur ton Mac / réseau public de test / réseau réel.
+- **NetUID** : le numéro de notre subnet sur la chaîne.
+- **Synapse / axon / dendrite** : message / serveur du mineur / client du validateur, dans le SDK Bittensor.
+
+---
+
+## Sources
+- Hackathon : https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon
+- Subnets d'inférence : https://www.coingecko.com/learn/top-bittensor-subnets-dtao · https://cryptobriefing.com/chutes-surplus-onchain-inference-growth/
+- IOTA (SN9) : https://arxiv.org/html/2507.17766v1 · https://docs.macrocosmos.ai/subnets/subnet-9-iota
+- Engy (SN53) : https://github.com/hanlinai/engy · https://www.remio.ai/post/bittensors-80-gpu-kimi-k3-claim-puts-consumer-ai-infrastructure-to-the-test
+- Petals : https://arxiv.org/abs/2312.08361
+- prima.cpp : https://arxiv.org/html/2504.08791v2
+- exo : https://www.cnx-software.com/2025/02/18/exo-software-a-distributed-llm-solution-running-on-a-cluster-of-computers-smartphones-or-sbcs/
+- TOPLOC : https://arxiv.org/abs/2501.16007
+- Localnet : https://docs.learnbittensor.org/local-build/deploy · https://bittensor.com/docs/guides/local-development
+- Création de subnet / testnet : https://docs.learnbittensor.org/subnets/create-a-subnet · https://github.com/opentensor/bittensor-subnet-template/blob/main/docs/running_on_testnet.md

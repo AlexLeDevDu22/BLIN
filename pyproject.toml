@@ -1,0 +1,11 @@
+[project]
+name = "blin"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "bittensor>=11.3,<12",
+    "fastapi>=0.168.0",
+    "httpx>=0.29.0",
+    "uvicorn>=0.56.0",
+]
