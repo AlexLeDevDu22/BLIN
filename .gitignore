@@ -3,3 +3,8 @@
 __pycache__/
 *.pyc
 .DS_Store
+.vscode/
+vendor/
+engines/llamacpp/build/
+tests/shards.log
+*.npz

@@ -1,11 +1,24 @@
 [project]
 name = "blin"
 version = "0.1.0"
-description = "Add your description here"
+description = "BLIN: a Bittensor subnet that runs open-source LLMs split by layers across everyday devices"
 requires-python = ">=3.12"
 dependencies = [
     "bittensor>=11.3,<12",
     "fastapi>=0.168.0",
     "httpx>=0.29.0",
+    "huggingface-hub>=2.7.0",
+    "numpy>=2.5.5",
+    "safetensors>=0.8.0",
+    "tokenizers>=0.23.3",
+    "torch>=2.15.0",
+    "transformers>=5.27",
     "uvicorn>=0.56.0",
+    "websockets>=16.1",
+]
+
+[project.optional-dependencies]
+mlx = [
+    "mlx>=0.32.5",
+    "mlx-lm>=0.32.2",
 ]

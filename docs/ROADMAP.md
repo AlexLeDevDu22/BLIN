@@ -227,26 +227,28 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 
 ---
 
-### Étape 1 — L'inférence découpée, sans Bittensor (15–18 déc.) — niveau par défaut : **Extra**
-- [ ] **Décision Q3 (moteur)** : comparer PyTorch/transformers et llama.cpp sur le Mac et le Pi (vitesse, RAM, accès aux activations), puis choisir et noter la raison — *Max*
-- [ ] **Décision Q4 (modèles)** : choisir le modèle de simulation et celui de la démo Mac + Pi — *Extra*
-- [ ] Découper le modèle en N tranches, chacune dans un processus séparé, qui se passent les activations — *Extra*
-- [ ] Cache KV par tranche (chaque nœud garde la mémoire de la conversation pour ses couches) — *Extra*
-- [ ] Test de référence automatique : la chaîne produit le même texte que le modèle complet — *Extra*
-- [ ] Mesures : temps par token, temps par tranche, taille des activations, RAM par processus — *Medium*
-- [ ] Même test entre le Mac et le Pi en réseau : écart numérique mesuré entre les deux puces — *Extra*
+### Étape 1 — L'inférence découpée, sans Bittensor (15–18 déc.) — **validée le 14 déc.** — niveau par défaut : **Extra**
+- [x] **Décision Q3 (moteur)** : comparer PyTorch/transformers et llama.cpp sur le Mac et le Pi (vitesse, RAM, accès aux activations), puis choisir et noter la raison — *Max* → moteurs hétérogènes (MLX + llama.cpp patché), voir §6.8
+- [x] **Décision Q4 (modèles)** : choisir le modèle de simulation et celui de la démo Mac + Pi — *Extra* → famille Qwen3.5, voir §6.8
+- [x] Découper le modèle en N tranches, chacune dans un processus séparé, qui se passent les activations — *Extra* → patch llama.cpp + `blin-shard`, `blin/engines.py`, jusqu'à 7 tranches, n'importe quelle coupe
+- [x] Cache KV par tranche (chaque nœud garde la mémoire de la conversation pour ses couches) — *Extra* → cache KV + état récurrent, seulement pour les couches locales (16 + 6,4 Mio par tiers du modèle)
+- [x] Test de référence automatique : la chaîne produit le même texte que le modèle complet — *Extra* → `tests/test_reference.py`, écart **nul** au bit près
+- [x] Mesures : temps par token, temps par tranche, taille des activations, RAM par processus — *Medium* → `docs/MEASURES.md`
+- [x] Même test entre le Mac et le Pi en réseau : écart numérique mesuré entre les deux puces — *Extra* → 20 tok/s par internet, écart 1,2 % entre puces (99 % de tokens identiques)
 
 **✅ Pour valider l'étape 1**
-- [ ] Le test de référence passe (sortie identique au modèle complet, ou écart mesuré et expliqué).
-- [ ] La chaîne marche entre deux vraies machines (Mac + Pi).
-- [ ] Les mesures sont notées dans `docs/MEASURES.md` (ce sont nos chiffres pour le pitch).
-- [ ] Q3 et Q4 sont tranchées et écrites dans le journal des décisions, alternatives comprises.
+- [x] Le test de référence passe (sortie identique au modèle complet, ou écart mesuré et expliqué). *Identique au bit près sur Mac GPU, Mac CPU et Pi ; mélange de moteurs aussi fidèle qu'un moteur seul.*
+- [x] La chaîne marche entre deux vraies machines (Mac + Pi). *Deux réseaux différents, le Pi derrière sa box sans port ouvert pour BLIN.*
+- [x] Les mesures sont notées dans `docs/MEASURES.md` (ce sont nos chiffres pour le pitch).
+- [x] Q3 et Q4 sont tranchées et écrites dans le journal des décisions, alternatives comprises.
+
+*Ce que l'étape a appris (à garder en tête) :* l'aller-retour réseau Mac ↔ Pi (~17 ms) coûte autant que le calcul du Pi, donc le décodage spéculatif est le levier n°1 ; la tête de sortie coûte plus que 8 couches sur le Pi, donc le scheduler doit la placer ; les poids 8 bits sont quasi sans perte (99 %) quand les 4 bits ne le sont pas (75–85 %) ; voir `docs/ARCHITECTURE.md`.
 
 ---
 
 ### Étape 2 — Le subnet minimal (18–22 déc.) → **Checkpoint #2 avant le 22 déc. 08:59 (Paris)** — niveau par défaut : **Extra**
 - [ ] **Décisions Q1 (qui orchestre) et Q2 (comment circulent les activations)** — *Max*
-- [ ] Protocole (Synapses) : `Capabilities`, `LoadShard`, `Forward` — *Extra*
+- [ ] Protocole : présentation/capacités, chargement de tranche, `forward` — *Extra* (prototype en place à l'étape 1 : WebSocket ouvert par le mineur vers le validateur, `blin/wire.py`, `worker.py`, `router.py` ; reste à signer par hotkey et à brancher sur le métagraphe)
 - [ ] Mineur BLIN : charge sa tranche, répond aux `Forward` — *Extra*
 - [ ] Validateur v0 : assigne les tranches, construit une chaîne, génère du texte, note simplement (débit + exactitude), écrit les poids — *Extra*
 - [ ] Le tout sur le localnet, avec tests automatiques — *Extra*
@@ -277,10 +279,11 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 - [ ] Fonction de score complète, conforme à `INCENTIVE.md` — *Max*
 - [ ] Vérification par recalcul ponctuel d'une tranche — *Max*
 - [ ] Mineur tricheur de démo, détecté et pénalisé — *Extra*
-- [ ] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max*
+- [ ] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max* : programmation dynamique sur les couches sous contrainte mémoire, la tête de sortie comme unité à part, temps **mesurés** en conditions réelles (le GPU du Mac ralentit quand il attend)
 - [ ] Tolérance aux pannes (rejeu sur un nœud de remplacement) — *Extra*
 - [ ] Simulation Docker : profils matériels, latences, pannes provoquées — *Extra*
-- [ ] Bonus si l'étape est validée avant le 7 janv. : décodage spéculatif avec mineurs « rédacteurs » — *Max* ; endpoint compatible OpenAI — *Extra*
+- [ ] Bonus si l'étape est validée avant le 7 janv. : décodage spéculatif à travers la chaîne avec la tête MTP de Qwen3.5 (le levier n°1 mesuré à l'étape 1) — *Max* ; endpoint compatible OpenAI — *Extra*
+- [ ] Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (~20 Go en 4 bits) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE (`qwen35moe`, patchée mais pas encore testée) — *Extra*
 - [ ] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium*
 
 **✅ Pour valider l'étape 3**
@@ -317,7 +320,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
   Note la phrase de récupération **sur papier**. L'adresse à envoyer s'affiche avec `uv run btcli wallet show -w blin-owner`. N'utilise pas ton portefeuille existant « moi » : on sépare le projet du reste. **Ne jamais partager la phrase de récupération (mnemonic) ni un fichier de clé**, même à quelqu'un qui se présente comme admin. Toute personne qui demande ça est un arnaqueur.
 - Coût lu le 14 déc. : **création de subnet = τ1** (`btcli query subnet-registration-cost --network test`). Il faut aussi payer l'inscription du validateur et de 4–6 mineurs, plus une mise sur le validateur pour qu'il obtienne le droit de noter (« validator permit »). **On demande 50 τ** : assez de marge sans paraître gourmand. Relire le coût juste avant d'envoyer, il varie.
 - Où : le serveur **Discord officiel de Bittensor** (canal d'aide développeurs / testnet) et le **Telegram du hackathon** (lien sur la page HackQuest). Ne passer que par les liens officiels de docs.learnbittensor.org ou de HackQuest.
-- La création de subnet est limitée à une par ~4 jours sur le réseau : on crée dès réception des TAO.
+- Règles lues sur le testnet le 14 déc. : 720 subnets sur 1 024 maximum ; un nouveau subnet est protégé de la suppression pendant 864 000 blocs (≈ 120 jours) ; une création par coldkey toutes les 720 blocs (~2,4 h). Créer dès réception des TAO ne fait donc courir aucun risque avant la fin du hackathon.
 
 **Message prêt à copier** (remplacer les crochets) :
 
@@ -333,7 +336,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 
 **Suivi**
 - [x] Demande envoyée le : `14 déc. 2026` sur : `Telegram du hackathon`
-- [ ] TAO reçus le : `…` (montant : `…`)
+- [x] TAO reçus le : `14 déc. 2026` (montant : `50 τ`)
 
 ---
 
@@ -347,6 +350,10 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 |---|---|---|---|
 | 14 déc. | Version du SDK Bittensor | **SDK v11** (11.3), Python 3.12, géré par `uv` | **Ancien template + SDK v9/v10** : écarté, la v11 a supprimé Axon/Dendrite/Synapse et le template officiel en dépend. Construire sur une API abandonnée nous ferait paraître datés devant un jury de builders, et `btcli` n'est plus maintenu séparément. **Python 3.14** (installé sur le Mac) : écarté, risque de compatibilité avec PyTorch à l'étape 1. |
 | 14 déc. | Transport validateur ↔ mineur | **HTTP FastAPI + httpx, requêtes signées par hotkey** (`bt.http_auth`, recette officielle v11). Le mineur n'accepte que les validateurs avec permis, lus sur la chaîne. | Websockets / gRPC : possibles plus tard pour le flux d'activations (Q2), inutiles pour l'étape 0. |
+| 14 déc. | Q3 — Moteur d'inférence | **Moteurs hétérogènes derrière une interface de tranche commune** (états cachés en entrée/sortie) : **MLX** sur puces Apple, **llama.cpp patché** (notre patch : exécuter une plage de couches) sur CPU, ARM et le reste, **transformers float32** seulement comme référence dans les tests. Mesures : Mac MLX 209 tok/s, llama.cpp Metal 151 ; Pi llama.cpp 15 tok/s. | **PyTorch/transformers partout** (recommandation initiale) : 0,2 tok/s sur CPU (noyaux de repli pour l'attention linéaire de Qwen3.5), 4–5× plus lent que llama.cpp sur le Pi même en int4. **MLX partout** : 0,6 tok/s sur le CPU du Pi. **llama.cpp RPC / prima.cpp** : un maître qui doit avoir tout le modèle, pensé pour un réseau local de confiance. **Un seul moteur** : on perdrait 38 % sur le Mac et la porte vers WebGPU (navigateurs, téléphones). |
+| 14 déc. | Q4 — Modèles | **Famille Qwen3.5** (Apache-2.0, de 0,8B à 397B, même tokenizer, gérée par llama.cpp et MLX) : 3 couches sur 4 en attention linéaire à état fixe (peu de mémoire par appareil), tête MTP native (décodage spéculatif). **Simulation et tests : 0.8B.** **Démo Mac + Pi : 35B-A3B** (MoE, ~20 Go en 4 bits : ne tient sur aucun des deux seul, tient sur les deux ; 3B paramètres actifs par token, donc supportable par le CPU du Pi). Poids 8 bits quand la mémoire le permet (99 % d'accord avec la pleine précision contre 75–85 % en 4 bits). | **Qwen2.5 / Qwen3 denses 0,5–3B** (plan initial) : cache KV sur toutes les couches (la mémoire grandit avec le contexte sur chaque appareil), pas de tête MTP. **Llama 3.x** : licence restrictive. **27B dense** pour la démo : ~15 Go en 4 bits, 27B paramètres actifs par token, trop lent pour le Pi. *Risque : le patch MoE n'est pas encore testé, à valider à l'étape 3.* |
+| 14 déc. | Format des activations sur le réseau | **float16** : 2 048 octets par token et par saut pour le 0.8B. Plus grande valeur mesurée à toutes les coupes : 5,9 (limite float16 : 65 504). Aussi fidèle que float32 face à la pleine précision (KL 5,07e-4 contre 5,08e-4 sur GPU, 1,46e-3 contre 1,50e-3 sur CPU). | **float32** : 2× plus d'octets pour aucun gain mesuré. **bfloat16** : même effet que float16 sur CPU, moins précis sur GPU (KL 2,0e-6 contre 6,2e-7). |
+| 14 déc. | Critères du test de référence | (1) Découpe : écart **nul** exigé, même moteur, même appareil. (2) Format float16 : **aussi fidèle que float32** face à la référence pleine précision. (3) Mélange de moteurs : KL dans l'enveloppe des deux moteurs purs (+10 %) et accord à moins de 2 écarts-types. | Deux critères écrits d'abord ont été **remplacés après des échecs, en le disant** : « mêmes tokens gloutons en float16 » (sur CPU, llama.cpp re-quantifie les activations en 8 bits, donc toute perturbation, même un autre CPU en float32, peut faire bifurquer une génération sans perte de qualité ; mesuré : bifurcation sur le CPU du Mac, KL identique à float32) ; « accord à 2 points près » (bruit statistique de ±4,5 points sur 102 tokens ; texte allongé à 304 tokens et KL comme critère principal). |
 | 14 déc. | Isolation des portefeuilles | Dev localnet dans `.localnet/wallets` (sans mot de passe, ignorés par git) ; testnet dans une coldkey dédiée **avec** mot de passe | Utiliser `~/.bittensor/wallets` : écarté, on risquerait de mélanger des clés jetables avec ton portefeuille existant « moi ». |
 
 ## 7. Risques principaux
@@ -355,7 +362,8 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 | Pas de TAO de testnet à temps → pas de NetUID → disqualifiant en Track 1 | Demander **aujourd'hui**, relancer, prévoir de créer le subnet dès réception. |
 | Trop ambitieux pour ~3 semaines effectives | Ordre strict : d'abord un subnet complet simple, ensuite les optimisations. Chaque étape doit produire quelque chose de démontrable. |
 | « C'est lent » (objection du jury) | Assumer et chiffrer : réseau de débit, pas de latence ; montrer le pipelining et le décodage spéculatif comme réponses. |
-| Différences numériques entre architectures qui font échouer la vérification | Tolérance calibrée + comparaison par similarité, testée tôt. |
+| Différences numériques entre architectures qui font échouer la vérification | **Mesuré à l'étape 1** : identique au bit près sur un même type d'appareil ; 1,2 % d'écart entre puces différentes (99–99,7 % de tokens identiques). Tolérance calibrée sur ces chiffres. |
+| Le patch llama.cpp ne marche pas sur le modèle MoE de la démo | Tester `qwen35moe` dès le début de l'étape 3 ; repli : démo avec un modèle dense plus petit. |
 | RAM du Mac insuffisante pour beaucoup de mineurs | Petits modèles pour la simulation, poids partagés en lecture (mmap). |
 | Engy (SN53) perçu comme « la même chose » | Se démarquer clairement : nous ciblons les appareils **sans GPU** et la décentralisation maximale. |
 
