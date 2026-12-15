@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLIN network map</title>
+<style>
+:root {
+  --sheet: #F1F4F6;
+  --plate: #FFFFFF;
+  --ink: #10213F;
+  --ink-2: #4A5970;
+  --rule: #D5DDE4;
+  --ok: #1B7A3A;
+  --bad: #C0262D;
+  --wait: #9A5B00;
+  --focus: #F2A900;
+  --token: #FFD84D;
+  --sans: "Avenir Next Condensed", "Bahnschrift", "Roboto Condensed", "Arial Narrow", sans-serif;
+  --serif: Charter, "Bitstream Charter", "Iowan Old Style", Cambria, Georgia, serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { font-family: var(--sans); font-weight: 500; font-size: 15px; line-height: 1.45; color: var(--ink); background: var(--sheet); -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+h1, h2, h3 { margin: 0; font-weight: 700; }
+h1 { font-size: 1.6rem; line-height: 1.2; }
+h2 { font-size: 1.25rem; margin-bottom: .8rem; }
+h3 { font-size: 1rem; color: var(--ink-2); margin-bottom: .35rem; }
+code { font-size: .92em; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ok { color: var(--ok); }
+.bad { color: var(--bad); }
+.muted { color: var(--ink-2); }
+
+/* top band: who we are, where we run */
+.band { background: var(--ink); color: #fff; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem 2rem; padding: .85rem clamp(1rem, 3vw, 2.5rem); }
+.mark { font-size: 1.9rem; font-weight: 800; letter-spacing: .05em; margin-right: .7rem; }
+.full { opacity: .75; }
+.where { margin: 0; }
+.conn::before { content: ""; display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #7CD992; margin-right: .45em; vertical-align: .02em; }
+.conn.down::before { background: #F2B33D; }
+.conn { margin-right: 1rem; }
+
+main { padding: clamp(1rem, 3vw, 2.5rem); max-width: 1500px; margin: 0 auto; }
+
+/* the network map */
+.map { background: var(--plate); border: 1px solid var(--rule); border-radius: 14px; padding: clamp(1rem, 2.6vw, 2.1rem); }
+.map-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .3rem 2rem; }
+.totals { margin: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.caption { margin: .4rem 0 1.6rem; color: var(--ink-2); max-width: 78ch; }
+.grid-line { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) 6.5rem; grid-template-areas: "name track speed"; align-items: center; column-gap: 1.6rem; }
+.line-name, .ruler-label { grid-area: name; }
+.track, .ticks { grid-area: track; }
+.line-speed { grid-area: speed; }
+.ruler { color: var(--ink-2); font-size: .85rem; margin-bottom: .55rem; }
+.ticks { position: relative; height: 1.3em; }
+.ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 1.5rem; }
+.line-name b { display: block; font-size: 1.05rem; }
+.line-name span { color: var(--ink-2); font-size: .85rem; }
+.line-speed { text-align: right; color: var(--ink-2); white-space: nowrap; }
+.line-speed b { font-size: 1.7rem; color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.track { position: relative; display: flex; height: 26px; }
+.track::before, .track::after { content: ""; position: absolute; top: 50%; width: 16px; height: 16px; margin-top: -8px; border-radius: 50%; background: var(--ink); z-index: 1; }
+.track::before { left: -8px; }
+.track::after { right: -8px; }
+.seg { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; padding: 0 12px 0 17px; background: var(--c); color: #fff; font-size: .9rem; font-weight: 600; }
+.seg:first-child { border-radius: 13px 0 0 13px; }
+.seg:last-of-type { border-radius: 0 13px 13px 0; }
+.seg:only-of-type { border-radius: 13px; }
+.seg + .seg::before { content: ""; position: absolute; left: -10px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%; background: #fff; border: 3.5px solid var(--ink); z-index: 1; }
+.seg span { overflow: hidden; white-space: nowrap; }
+.seg span.hide { visibility: hidden; }
+.dot { position: absolute; left: 0; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--token); box-shadow: 0 0 0 2.5px var(--ink), 0 0 14px 5px rgba(255, 216, 77, .7); z-index: 2; pointer-events: none; }
+.empty-map { margin: .5rem 0; padding: 1.4rem; border: 2px dashed var(--rule); border-radius: 12px; color: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem; margin: 1.6rem 0 0; color: var(--ink-2); font-size: .9rem; }
+.legend i { display: inline-block; vertical-align: -.15em; margin-right: .45rem; border-radius: 50%; }
+.lg-term { width: .95rem; height: .95rem; background: var(--ink); }
+.lg-station { width: 1rem; height: 1rem; background: #fff; border: 3px solid var(--ink); }
+.lg-dot { width: .8rem; height: .8rem; background: var(--token); box-shadow: 0 0 0 2px var(--ink); }
+.off { margin: 1.2rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; color: var(--ink-2); }
+.off:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: .4rem; border: 1.5px solid var(--rule); border-radius: 999px; padding: .15rem .75rem .15rem .45rem; color: var(--ink); background: #fff; }
+.chip i { width: .8rem; height: .8rem; border-radius: 50%; flex: none; }
+.chip em { font-style: normal; color: var(--ink-2); }
+.chip.banned { border-color: var(--bad); }
+.chip.banned em { color: var(--bad); }
+
+/* below the map */
+.lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "ask feed" "devices devices" "requests requests"; gap: 2.6rem 3rem; margin-top: 2.6rem; }
+.ask { grid-area: ask; }
+.activity { grid-area: feed; }
+.devices { grid-area: devices; }
+.requests { grid-area: requests; }
+
+textarea { display: block; width: 100%; font: inherit; font-family: var(--serif); font-weight: 400; font-size: 1.08rem; line-height: 1.5; color: var(--ink); padding: .75rem .9rem; border: 1.5px solid var(--rule); border-radius: 10px; background: #fff; resize: vertical; }
+textarea:focus { border-color: var(--ink); }
+.ask-row { display: flex; flex-wrap: wrap; gap: .8rem 1.4rem; align-items: center; justify-content: space-between; margin-top: .8rem; }
+.pick { display: flex; gap: .55rem; align-items: center; color: var(--ink-2); }
+select { font: inherit; color: var(--ink); background: #fff; border: 1.5px solid var(--rule); border-radius: 8px; padding: .35rem .5rem; max-width: 100%; }
+.check { display: flex; gap: .55rem; align-items: flex-start; color: var(--ink-2); max-width: 30rem; cursor: pointer; }
+.check input { width: 1.1rem; height: 1.1rem; margin: .12rem 0 0; accent-color: var(--ink); flex: none; }
+button { font: inherit; font-weight: 700; font-size: 1rem; background: var(--ink); color: #fff; border: 0; border-radius: 10px; padding: .7rem 1.25rem; cursor: pointer; }
+button:hover { background: #1C3460; }
+button:disabled { opacity: .6; cursor: progress; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.result { margin-top: 1.4rem; border-top: 1px solid var(--rule); padding-top: 1.2rem; }
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1.5rem; }
+.answer { font-family: var(--serif); font-weight: 400; font-size: 1.1rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 3.2em; }
+.answer pre { font-size: .88rem; line-height: 1.45; background: var(--sheet); padding: .6rem .8rem; border-radius: 8px; overflow-x: auto; white-space: pre; margin: .4rem 0; }
+.answer.typing::after { content: ""; display: inline-block; width: .5em; height: 1em; vertical-align: -.12em; background: var(--ink); margin-left: .1em; }
+.meta { color: var(--ink-2); font-size: .92rem; margin: .5rem 0 0; }
+.meta .sw { margin-right: .25rem; }
+.verdict { margin: 1.1rem 0 0; font-weight: 600; max-width: 70ch; }
+.verdict:empty { display: none; }
+
+.feed { list-style: none; margin: 0; padding: 0; max-height: 27rem; overflow-y: auto; }
+.feed li { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: .8rem; padding: .4rem .3rem .4rem .8rem; border-left: 3px solid var(--rule); margin-bottom: .2rem; }
+.feed time { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.feed .k-join { border-color: #2E7D32; }
+.feed .k-leave, .feed .k-fail { border-color: #8A94A6; }
+.feed .k-plan, .feed .k-assign { border-color: var(--ink); }
+.feed .k-probe, .feed .k-warn { border-color: var(--wait); }
+.feed .k-audit { border-color: var(--ok); }
+.feed .k-weights { border-color: #5B3FA0; }
+.feed .k-cheat { border-color: var(--bad); background: #FCECEC; }
+.feed .k-cheat span { color: var(--bad); font-weight: 700; }
+.empty { color: var(--ink-2); }
+
+.scroll { overflow-x: auto; }
+.board { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.board th { text-align: left; font-size: .85rem; font-weight: 600; color: var(--ink-2); padding: .35rem 1rem .45rem 0; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+.board td { padding: .55rem 1rem .55rem 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.board .nw { white-space: nowrap; }
+.board .n { text-align: right; }
+.board small { color: var(--ink-2); font-size: .85rem; }
+.board tr.offline td { color: var(--ink-2); }
+.board tr.banned td:first-child b { color: var(--bad); }
+.board .q { max-width: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sw { display: inline-block; width: .8rem; height: .8rem; border-radius: 3px; margin-right: .45rem; vertical-align: -.06em; }
+.chain { display: inline-flex; gap: 2px; vertical-align: -.1em; }
+.chain i { width: 1.1rem; height: .7rem; }
+.chain i:first-child { border-radius: 4px 0 0 4px; }
+.chain i:last-child { border-radius: 0 4px 4px 0; }
+.chain i:only-child { border-radius: 4px; }
+.bar { display: inline-block; width: 4rem; height: .45rem; background: var(--rule); border-radius: 3px; margin-right: .55rem; vertical-align: .1em; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--ink); }
+
+@media (min-width: 1200px) {
+  .track { height: 32px; }
+  .seg { font-size: 1rem; }
+  .seg:first-child { border-radius: 16px 0 0 16px; }
+  .seg:last-of-type { border-radius: 0 16px 16px 0; }
+  .seg:only-of-type { border-radius: 16px; }
+}
+@media (max-width: 1000px) {
+  .lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "ask" "feed" "devices" "requests"; }
+}
+@media (max-width: 700px) {
+  .grid-line { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name speed" "track track"; row-gap: .55rem; }
+  .ruler-label, .tick-minor { display: none; }
+  .line-name { display: flex; gap: .6rem; align-items: baseline; }
+  .line-speed b { font-size: 1.35rem; }
+  .opt { display: none; }
+  .full { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="band">
+  <div><span class="mark">BLIN</span><span class="full">Bittensor Lightweight Intelligence Network</span></div>
+  <p class="where"><span id="conn" class="conn down">Connecting</span><span id="where"></span></p>
+</header>
+
+<main>
+  <section class="map" aria-labelledby="map-title">
+    <div class="map-head">
+      <h1 id="map-title">Network map</h1>
+      <p id="totals" class="totals"></p>
+    </div>
+    <p class="caption" id="caption">Each line is one complete copy of the model, cut into pieces sized to each device. A request rides one line, layer by layer, from the prompt to the next word.</p>
+    <div class="grid-line ruler" aria-hidden="true"><span class="ruler-label">Layers</span><div class="ticks" id="ticks"></div></div>
+    <ol class="lines" id="lines" aria-label="Lines"></ol>
+    <p class="off" id="off"></p>
+    <p class="legend"><span><i class="lg-term"></i>Prompt in, next word out</span><span><i class="lg-station"></i>Handover: activations travel to the next device</span><span><i class="lg-dot"></i>A token on its way</span></p>
+  </section>
+
+  <div class="lower">
+    <section class="ask" aria-labelledby="ask-title">
+      <h2 id="ask-title">Ask the network</h2>
+      <form id="ask">
+        <label for="prompt" class="sr">Your question</label>
+        <textarea id="prompt" rows="3" placeholder="Ask anything. Your question travels through the devices on the map.">Explain in two sentences why the sky is blue.</textarea>
+        <div class="ask-row">
+          <label class="pick">Ride<select id="line"><option value="">the fastest free line</option></select></label>
+          <label class="check"><input type="checkbox" id="compare" checked>Also answer with the whole model on the validator, to compare</label>
+          <button type="submit" id="send">Send to the network</button>
+        </div>
+      </form>
+      <div class="result" id="result" hidden>
+        <div class="answers">
+          <article>
+            <h3>Through the network</h3>
+            <div class="answer" id="answer"></div>
+            <p class="meta" id="answer-meta"></p>
+          </article>
+          <article id="ref-col" hidden>
+            <h3>Whole model on the validator</h3>
+            <div class="answer" id="ref"></div>
+            <p class="meta" id="ref-meta"></p>
+          </article>
+        </div>
+        <p class="verdict" id="verdict" role="status"></p>
+      </div>
+    </section>
+
+    <section class="activity" aria-labelledby="act-title">
+      <h2 id="act-title">Activity</h2>
+      <ol class="feed" id="feed"></ol>
+    </section>
+
+    <section class="devices" aria-labelledby="dev-title">
+      <h2 id="dev-title">Devices</h2>
+      <div class="scroll"><table class="board" id="devices"></table></div>
+    </section>
+
+    <section class="requests" aria-labelledby="req-title">
+      <h2 id="req-title">Requests</h2>
+      <div class="scroll"><table class="board" id="requests"></table></div>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const PALETTE = ["#0A6E8A", "#C2185B", "#2E7D32", "#B45309", "#5B3FA0", "#2747B8", "#7C6A00", "#4A5568", "#00796B", "#8E3B12"];
+const HEAD = 2;  // width of the output head on the map, in layers
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let S = null, mapSig = "";
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const color = (uid) => uid == null ? "#8A94A6" : PALETTE[uid % PALETTE.length];
+const num = (v, d = 0) => v == null || !isFinite(v) ? "–" : Number(v).toLocaleString("en", {maximumFractionDigits: d, minimumFractionDigits: d});
+const clock = (t) => new Date(t * 1000).toLocaleTimeString("en-GB");
+const size = (mib) => mib >= 1024 ? `${num(mib / 1024, 1)} GB` : `${num(mib)} MB`;
+const netName = (n) => /test/.test(n) ? "testnet" : n === "finney" ? "mainnet" : "a local chain";
+const ROLE = {standby: "Waiting", probing: "Being measured", loading: "Loading its layers", banned: "Excluded after a failed audit",
+              failed: "Failed, will be measured again", offline: "Left the network", new: "Joining", gone: "Left the network"};
+
+function layersText(d) {
+  if (!d.layers) return "–";
+  const [a, b] = d.layers, head = b === S.n_layer ? " + head" : "";
+  return (b - a === 1 ? `${a}` : `${a}–${b - 1}`) + head;
+}
+const units = (d) => d.layers[1] - d.layers[0] + (d.layers[1] === S.n_layer ? HEAD : 0);
+const roleText = (d) => d.role !== "serve" ? ROLE[d.role] || d.role
+  : (d.chain == null ? "Ready" : `On line ${d.chain + 1}`) + (d.probation ? `, on probation: ${d.probation} more ${d.probation === 1 ? "audit" : "audits"} to pass` : "");
+function hardware(d) {
+  const proc = d.gpu ? `${d.gpu[0].toUpperCase()}${d.gpu.slice(1)} GPU` : d.cpus ? `${num(d.cpus, d.cpus % 1 ? 1 : 0)} CPU` : null;
+  return [d.device, proc, d.mem_mib ? `${size(d.mem_mib)} for BLIN` : null].filter(Boolean).join(", ");
+}
+
+function render() {
+  const online = S.devices.filter((d) => d.role !== "offline");
+  $("where").textContent = `Subnet ${S.netuid} on ${netName(S.network)}, block ${num(S.block)}`;
+  $("caption").textContent = `Each line is one complete copy of ${S.model_name} (${S.n_layer} layers), cut into pieces sized to each device. A request rides one line, layer by layer, from the prompt to the next word.`;
+  const st = S.stats;
+  const n = (k, word) => `${num(k)} ${word}${k === 1 ? "" : "s"}`;
+  $("totals").textContent = `${num(st.tok_s, 1)} tokens/s now on ${n(S.chains.length, "line")} and ${n(online.length, "device")}. ${n(st.requests, "request")} answered, ${n(st.audits, "audit")}.`;
+  renderMap(online);
+  renderPicker();
+  renderDevices();
+  renderRequests();
+  renderFeed();
+}
+
+function renderMap(online) {
+  const byUid = new Map(online.map((d) => [d.uid, d]));
+  const total = S.n_layer + HEAD;
+  const sig = JSON.stringify([S.n_layer, S.chains.map((c) => c.uids.map((u) => [u, byUid.get(u)?.name, byUid.get(u)?.layers]))]);
+  if (sig !== mapSig || !S.chains.length) {
+    mapSig = sig;
+    const ticks = [];
+    for (let k = 0; k < S.n_layer; k += 4) ticks.push(`<span class="${k % 8 ? "tick-minor" : ""}" style="left:${k / total * 100}%">${k}</span>`);
+    ticks.push(`<span style="left:${(S.n_layer + HEAD / 2) / total * 100}%">head</span>`);
+    $("ticks").innerHTML = ticks.join("");
+    $("lines").innerHTML = S.chains.length ? S.chains.map((c, i) => {
+      const segs = c.uids.map((u) => byUid.get(u)).filter((d) => d && d.layers);
+      return `<li class="grid-line line" data-sig="${c.uids.join(",")}">
+        <div class="line-name"><b>Line ${i + 1}</b><span class="lat">${num(c.ms, 1)} ms per token</span></div>
+        <div class="track">${segs.map((d) => `<div class="seg" style="flex-grow:${units(d)};--c:${color(d.uid)}" title="${esc(`${d.name}: layers ${layersText(d)}. ${hardware(d)}`)}"><span>${esc(d.name)}</span></div>`).join("")}</div>
+        <div class="line-speed"><b>${num(1000 / c.ms)}</b> tok/s</div></li>`;
+    }).join("") : `<li class="empty-map">${emptyMap(online)}</li>`;
+    fitLabels();
+  } else {
+    S.chains.forEach((c) => {
+      const li = document.querySelector(`#lines li[data-sig="${c.uids.join(",")}"]`);
+      if (!li) return;
+      li.querySelector(".line-speed b").textContent = num(1000 / c.ms);
+      li.querySelector(".lat").textContent = `${num(c.ms, 1)} ms per token`;
+    });
+  }
+  const off = online.filter((d) => d.chain == null);
+  $("off").innerHTML = off.length ? `<span>Not on a line:</span>` + off.map((d) =>
+    `<span class="chip ${esc(d.role)}"><i style="background:${color(d.uid)}"></i>${esc(d.name)} <em>${esc(roleText(d))}</em></span>`).join("") : "";
+}
+
+function fitLabels() {  // a name that does not fit its piece of line is left to the tooltip and the table
+  document.querySelectorAll(".seg span").forEach((el) => el.classList.toggle("hide", el.scrollWidth > el.clientWidth + 1));
+}
+addEventListener("resize", fitLabels);
+
+function renderPicker() {
+  const sel = $("line"), keep = sel.value;
+  const name = (u) => S.devices.find((d) => d.uid === u && d.role !== "offline")?.name ?? `uid ${u}`;
+  const html = `<option value="">the fastest free line</option>` + S.chains.map((c, i) =>
+    `<option value="${c.uids.join(",")}">line ${i + 1}: ${esc(c.uids.map(name).join(", "))}</option>`).join("");
+  if (sel.dataset.html === html) return;
+  sel.innerHTML = sel.dataset.html = html;
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
+}
+
+function emptyMap(online) {
+  if (!online.length) return "No device yet. Start a miner and it appears here within seconds.";
+  if (online.some((d) => ["new", "probing", "loading"].includes(d.role))) return "Measuring the devices and planning the lines…";
+  return "Together, these devices do not have enough memory for a whole copy of the model yet. Add a device.";
+}
+
+function renderDevices() {
+  const rows = [...S.devices].sort((a, b) => (a.role === "offline") - (b.role === "offline") || (a.uid ?? 1e9) - (b.uid ?? 1e9));
+  $("devices").innerHTML = `<thead><tr><th>Device</th><th class="opt">Hardware</th><th>State</th><th>Layers</th>
+    <th class="n opt">Speed</th><th class="n">Weight on chain</th><th class="n">Audits</th></tr></thead><tbody>` +
+    (rows.length ? rows.map((d) => `<tr class="${esc(d.role)}">
+      <td><span class="sw" style="background:${color(d.uid)}"></span><b>${esc(d.name)}</b> <small>uid ${d.uid ?? "?"}</small></td>
+      <td class="opt">${esc(hardware(d))}</td>
+      <td>${esc(roleText(d))}</td>
+      <td>${d.role === "serve" ? layersText(d) : "–"}</td>
+      <td class="n opt">${d.unit_ms == null ? "–" : `${num(d.unit_ms, 2)} ms/layer`}</td>
+      <td class="n">${d.weight == null ? "–" : `<span class="bar"><i style="width:${d.weight * 100}%"></i></span>${num(d.weight * 100, 1)}%`}</td>
+      <td class="n">${d.audits_ok} passed${d.audits_failed ? `, <span class="bad">${d.audits_failed} caught</span>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">No device yet. Start a miner and it appears here within seconds.</td></tr>`) + "</tbody>";
+}
+
+function auditCell(r) {
+  if (!r.audit) return `<span class="muted">Not checked</span>`;
+  const who = `<span class="sw" style="background:${color(r.audit.uid)}" title="uid ${r.audit.uid}"></span>`;
+  if (r.audit.status === "running") return `${who}Checking`;
+  if (r.audit.status === "error") return `${who}<span class="muted" title="${esc(r.audit.why)}">Not run</span>`;
+  return `${who}<span class="${r.audit.status === "pass" ? "ok" : "bad"}" title="${esc(r.audit.why)}">${r.audit.status === "pass" ? "Passed" : "Caught"}</span>`;
+}
+
+function renderRequests() {
+  const rows = S.requests;
+  $("requests").innerHTML = `<thead><tr><th>Time</th><th>From</th><th>Question</th><th>Line</th><th class="n">Tokens</th>
+    <th class="n opt">Speed</th><th>Audit</th></tr></thead><tbody>` +
+    (rows.length ? rows.map((r) => `<tr>
+      <td class="nw">${clock(r.t)}</td>
+      <td class="nw">${r.kind === "user" ? "You" : "Validator"}</td>
+      <td class="q" title="${esc(r.prompt)}">${esc(r.prompt)}</td>
+      <td><span class="chain">${(r.chain || []).map((u) => `<i style="background:${color(u)}" title="uid ${u}"></i>`).join("")}</span>${r.failovers ? ` <small>moved ${r.failovers}×</small>` : ""}</td>
+      <td class="n">${r.status === "running" ? "Running" : r.status === "failed" ? `<span class="bad" title="${esc(r.error)}">Failed</span>` : num(r.tokens)}</td>
+      <td class="n opt">${r.tok_s ? `${num(r.tok_s, 1)} tok/s` : "–"}</td>
+      <td class="nw">${auditCell(r)}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">No request yet. Ask the network, or wait for the validator's own test requests.</td></tr>`) + "</tbody>";
+}
+
+function renderFeed() {
+  const ev = [...S.events].reverse();
+  $("feed").innerHTML = ev.length ? ev.map((e) => `<li class="k-${esc(e.kind)}"><time>${clock(e.t)}</time><span>${esc(e.text)}</span></li>`).join("")
+    : `<li class="empty">Nothing yet.</li>`;
+}
+
+// a token travelling a line: it lingers on each device for as long as that device took
+const lastPulse = new Map();
+function pulse(p) {
+  if (reduceMotion.matches || !p.chain || document.hidden) return;
+  const key = p.chain.join(","), now = performance.now();
+  if (now - (lastPulse.get(key) || 0) < 130) return;
+  lastPulse.set(key, now);
+  const track = document.querySelector(`#lines li[data-sig="${key}"] .track`);
+  if (!track) return;
+  const segs = [...track.querySelectorAll(".seg")];
+  if (segs.length !== p.hops.length) return;
+  const total = p.hops.reduce((a, b) => a + b, 0) || 1;
+  const frames = [{transform: "translateX(0px)", offset: 0}];
+  let t = 0;
+  segs.forEach((s, i) => {
+    t += p.hops[i];
+    frames.push({transform: `translateX(${s.offsetLeft + s.offsetWidth}px)`, offset: Math.min(t / total, 1)});
+  });
+  frames[frames.length - 1].offset = 1;
+  const dot = document.createElement("i");
+  dot.className = "dot";
+  track.appendChild(dot);
+  dot.animate(frames, {duration: 900 + Math.min(total * 10, 1600), easing: "linear"}).onfinish = () => dot.remove();
+}
+
+function connect() {
+  const es = new EventSource("api/stream");
+  const live = (ok) => { $("conn").textContent = ok ? "Live" : "Reconnecting"; $("conn").classList.toggle("down", !ok); };
+  es.onopen = () => live(true);
+  es.onerror = () => live(false);
+  es.addEventListener("state", (e) => { S = JSON.parse(e.data); live(true); render(); });
+  es.addEventListener("pulse", (e) => pulse(JSON.parse(e.data)));
+}
+
+// asking: the answer streams in token by token
+function md(text) {
+  return esc(text)
+    .replace(/```[\w-]*\n?([\s\S]*?)(```|$)/g, (_, code) => `<pre>${code}</pre>`)
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+}
+
+async function readSSE(res, on) {
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) return;
+    buf += dec.decode(value, {stream: true});
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i);
+      buf = buf.slice(i + 2);
+      let ev = "message", data = "";
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event: ")) ev = line.slice(7);
+        else if (line.startsWith("data: ")) data += line.slice(6);
+      }
+      on(ev, data ? JSON.parse(data) : null);
+    }
+  }
+}
+
+const chainText = (chain) => chain.map((w) => `<span class="sw" style="background:${color(w.uid)}"></span>${esc(w.name)}`).join(", ");
+const speedText = (r) => `${num(r.tokens)} tokens at ${num(r.decode_tok_s, 1)} tok/s, first token after ${num(r.ttft_ms / 1000, 2)} s`;
+
+function verdict(a, b) {
+  const n = Math.min(a.token_ids.length, b.token_ids.length);
+  let i = 0;
+  while (i < n && a.token_ids[i] === b.token_ids[i]) i++;
+  if (i === n && a.token_ids.length === b.token_ids.length) return "Same answer, token for token: cutting the model across devices changed nothing.";
+  return `Same answer for the first ${i} tokens, then the wording drifts: devices round numbers slightly differently, and one different word changes the rest.`;
+}
+
+$("ask").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const prompt = $("prompt").value.trim();
+  if (!prompt) return $("prompt").focus();
+  const compare = $("compare").checked;
+  $("send").disabled = true;
+  $("send").textContent = "Sending…";
+  $("result").hidden = false;
+  $("ref-col").hidden = !compare;
+  $("answer").innerHTML = $("ref").innerHTML = $("verdict").textContent = "";
+  $("answer").classList.add("typing");
+  $("answer-meta").textContent = "Waiting for a free line…";
+  $("ref-meta").textContent = compare ? "Runs once the network has answered." : "";
+  let text = "", line = "", res = null;
+  const notes = [];
+  try {
+    const r = await fetch("api/generate", {method: "POST", headers: {"content-type": "application/json"},
+                                           body: JSON.stringify({prompt, max_tokens: 160, compare,
+                                                                 line: $("line").value ? $("line").value.split(",").map(Number) : null})});
+    if (!r.ok) throw new Error(`the validator answered with status ${r.status}`);
+    await readSSE(r, (ev, d) => {
+      if (ev === "chain") {
+        line = chainText(d.chain);
+        $("answer-meta").innerHTML = `Riding ${line}` + notes.map((n) => `<br>${n}`).join("");
+      } else if (ev === "token") {
+        text += d.text;
+        $("answer").innerHTML = md(text);
+      } else if (ev === "failover") {
+        notes.push(`${esc(d.worker)} dropped out after ${d.tokens} tokens: the answer moved to another line.`);
+      } else if (ev === "done") {
+        res = d;
+        $("answer").classList.remove("typing");
+        $("answer").innerHTML = md(d.text);
+        $("answer-meta").innerHTML = `${speedText(d)}, on ${line}` + notes.map((n) => `<br>${n}`).join("");
+        if (compare) $("ref-meta").textContent = "Computing on the validator's CPU…";
+      } else if (ev === "reference") {
+        $("ref").innerHTML = md(d.text);
+        $("ref-meta").textContent = speedText(d);
+        if (res) $("verdict").textContent = verdict(res, d);
+      } else if (ev === "error") {
+        throw new Error(d.message);
+      }
+    });
+  } catch (err) {
+    $("answer-meta").textContent = `The request failed: ${err.message}. Check that at least one line is on the map, then send again.`;
+  } finally {
+    $("answer").classList.remove("typing");
+    $("send").disabled = false;
+    $("send").textContent = "Send to the network";
+  }
+});
+
+connect();
+</script>
+</body>
+</html>

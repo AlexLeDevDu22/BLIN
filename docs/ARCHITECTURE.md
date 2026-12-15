@@ -61,28 +61,35 @@ the direction**: validators publish their endpoint on chain, miners dial out ove
 all traffic flows on that connection. A Raspberry Pi behind a home router serves its layers to a
 validator on another network with zero configuration.
 
-## 4. The validator is the router (star topology) — *proven (routing), designed (verification)*
+## 4. The validator is the router (star topology) — *proven*
 
 Every hop goes through the validator: miner → validator → next miner. This costs two network legs
 per shard instead of one, and buys three things:
 
 1. **Verification for free**: the validator sees every activation entering and leaving every
-   shard, so it can recompute any shard on a sample of tokens (section 7).
-2. **Live measurements**: the time of each hop, split into compute and network.
-3. **Instant re-routing**: a slow or dead miner is skipped at the next token.
+   shard, so it can recompute any shard after the request (section 7).
+2. **Live measurements**: the time of each hop, on the validator's own clock.
+3. **Instant re-routing**: when a miner drops mid-answer, the request goes on on another line from
+   the tokens already generated (measured: phone unplugged after 13 tokens, 160 tokens delivered).
 
 A chain mode (miner → miner with signed activation receipts) is designed for groups of miners on
 the same low-latency network.
 
-## 5. Capability-aware routing and partitioning — *proven (routing), designed (assignment)*
+## 5. Capability-aware planning — *proven*
 
-- **Now:** the router picks the **fastest chain** among the connected miners: a shortest path over
-  layer boundaries, where each miner is an edge `a → b` weighted by its measured hop time (moving
-  average, seeded by the miner's self-benchmark).
-- **Designed (stage 3):** the validator assigns layer ranges to miners. It minimizes the time per
-  token `Σ (rtt_i + n_i · t_i)` under each device's memory, by dynamic programming over layers, and
-  re-balances when devices join or leave. The **output head** (the projection onto the 248k-word
-  vocabulary) is a unit of work of its own: it costs as much as about ten layers of the 0.8B model.
+- **Measured, not declared.** When a device joins, the validator times it on 1 then 4 layers: a
+  cost per layer and a fixed cost per hop (network, engine). What miners say about their speed is
+  ignored: a device can look slower than it is, never faster.
+- **Lines.** The validator cuts the model into **lines**: each line is a full copy of the model
+  spread over a few devices, each device holding the layers its memory allows. A line's time per
+  token is `Σ (hop_i + n_i · layer_i)`. The planner (`blin/planner.py`) builds two candidate plans
+  (greedy, and "big devices serve alone first") and keeps the one with the most tokens per second
+  in total. Devices that cannot complete a line wait on standby. It replans when a device joins,
+  leaves, or is banned.
+- The **output head** (the projection onto the 248k-word vocabulary) is a unit of work of its own:
+  it costs as much as about ten layers of the 0.8B model, and goes to the fastest device of a line.
+- Still designed: an exact planner (dynamic programming) to measure how far the greedy plans are
+  from the optimum.
 
 ## 6. Latency is the enemy: speculative decoding across the pipeline — *designed*
 
@@ -91,7 +98,7 @@ Each hop adds network latency to every token. Qwen3.5 ships a native **multi-tok
 devices are limited by memory bandwidth, not compute, so checking *k* tokens costs about the same
 as computing one: the network cost per token is divided by the number of accepted tokens.
 
-## 7. Verification — *designed (stage "Pause" and 3)*
+## 7. Verification — *proven*
 
 - **Same engine on the same kind of device: bit-exact.** Splitting does not change a single bit,
   so a validator with the same kind of device can recompute a miner's layers on recorded inputs and
@@ -100,9 +107,10 @@ as computing one: the network cost per token is divided by the number of accepte
   on different chips, because each uses its own optimized kernels: 1.2 % relative difference after
   8 layers between the M5 GPU, the M5 CPU and the Raspberry Pi 5, with 99.0–99.7 % of next tokens
   identical. The tolerance comes from these measurements, not from a guess.
-- Spot-checks are random and unannounced; a miner caught returning wrong activations loses its
-  score. The incentive mechanism is specified in `INCENTIVE.md` (to come) and red-teamed before
-  the testnet launch.
+- **Audit by replay.** After a request, the validator draws a miner of the line and recomputes
+  its layers on the recorded inputs, on its own CPU. New devices are audited on every request until
+  they pass 3 in a row, and only then serve users. A failed audit wipes the miner's score and bans
+  it for 10 minutes. Thresholds, attacks and defenses: [INCENTIVE.md](INCENTIVE.md).
 
 ## 8. A role for every device — *designed*
 
@@ -128,8 +136,18 @@ squeeze a model into 4 bits; a network of small devices, each holding a fraction
 | `engines/llamacpp/` | llama.cpp patch (layer ranges), `blin-shard` helper, CMake project |
 | `scripts/build_engine.sh` | clones llama.cpp at a pinned commit, applies the patch, builds `blin-shard` (Metal on macOS, native CPU elsewhere) |
 | `blin/engines.py` | the shard interface and its two engines (llama.cpp, MLX) |
-| `blin/wire.py` | binary frames between router and workers |
-| `blin/worker.py` | a miner-to-be: holds a shard, dials the router |
-| `blin/router.py` | a validator-to-be: fastest chain, generation, per-hop measurements |
+| `blin/wire.py` | binary frames between validator and miners |
+| `blin/worker.py` | the miner's side: holds a shard, dials the validator, answers `forward` |
+| `blin/miner.py` | the miner: finds the validator on chain, signs its connection with its hotkey |
+| `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
+| `blin/planner.py` | measured speed model, plans the lines |
+| `blin/audit.py` | audit by replay on the validator's CPU |
+| `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
+| `blin/static/index.html` | the live dashboard |
+| `docker/`, `scripts/demo.sh` | the Docker simulation: local chain, validator, 6 simulated devices |
+| `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |
+| `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
+| `tests/test_audit.py`, `tests/test_planner.py` | audits catch cheats; lines fit their devices |
+| `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |

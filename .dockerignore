@@ -1,0 +1,11 @@
+# The image needs only these; everything else (venv, wallets, vendor sources, builds) stays out.
+*
+!pyproject.toml
+!uv.lock
+!blin/
+!scripts/
+!engines/llamacpp/CMakeLists.txt
+!engines/llamacpp/blin_shard.cpp
+!engines/llamacpp/blin-layer-range.patch
+!docker/entrypoint.sh
+**/__pycache__

@@ -36,6 +36,47 @@ def gguf_path(model: str, quant: str | None = None) -> str:
     return hf_hub_download(repo, name)
 
 
+HEAD_UBATCH = 64  # tokens per micro-batch on the last shard (blin_shard.cpp): sizes its logits buffer
+
+
+def model_profile(model: str, quant: str, n_ctx: int = 4096) -> dict:
+    """Memory of every part of a model, in MiB, read from its GGUF tensor table: what a shard costs.
+
+    ctx_mib is the per-sequence memory of a layer at n_ctx tokens: a KV cache for attention layers,
+    a fixed recurrent state for linear-attention layers (Gated DeltaNet in Qwen3.5).
+    """
+    from gguf import GGUFReader
+
+    r = GGUFReader(gguf_path(model, quant))
+    arch = r.fields["general.architecture"].contents()
+    meta = lambda key, default=None: r.fields[f"{arch}.{key}"].contents() if f"{arch}.{key}" in r.fields else default
+    n_layer = meta("block_count") - meta("nextn_predict_layers", 0)  # the MTP block is not a trunk layer
+    mib = 1 / 2**20
+    layer = [0.0] * n_layer
+    sizes = {}
+    for t in r.tensors:
+        if t.name.startswith("blk."):
+            i = int(t.name.split(".")[1])
+            if i < n_layer:
+                layer[i] += int(t.n_bytes) * mib
+        else:
+            sizes[t.name] = int(t.n_bytes) * mib
+    embed = sizes["token_embd.weight"]
+    n_vocab = next(int(t.shape[-1]) for t in r.tensors if t.name == "token_embd.weight")
+    # tied embeddings: the last shard loads the table as its head; plus its logits buffer (blin_shard.cpp)
+    head = sizes.get("output.weight", embed) + n_vocab * HEAD_UBATCH * 4 * mib
+    kv = n_ctx * meta("attention.head_count_kv") * (meta("attention.key_length") + meta("attention.value_length")) * 2 * mib
+    interval = meta("full_attention_interval")
+    if interval:
+        state, inner, groups = meta("ssm.state_size"), meta("ssm.inner_size"), meta("ssm.group_count")
+        rec = (meta("ssm.time_step_rank") * state * state + (meta("ssm.conv_kernel") - 1) * (inner + 2 * groups * state)) * 4 * mib
+        ctx = [kv if (i + 1) % interval == 0 else rec for i in range(n_layer)]
+    else:
+        ctx = [kv] * n_layer
+    return {"model": model, "quant": quant, "n_layer": n_layer, "n_embd": meta("embedding_length"),
+            "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head}
+
+
 class LlamaCppShard:
     """A blin-shard process (patched llama.cpp): Metal on Apple GPUs, native CPU kernels elsewhere."""
 

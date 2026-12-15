@@ -87,7 +87,9 @@ int main(int argc, char ** argv) {
     llama_context_params cp = llama_context_default_params();
     cp.n_ctx           = n_ctx;
     cp.n_batch         = 512;
-    cp.n_ubatch        = 512;
+    // The last shard's compute buffer holds logits for a whole micro-batch: n_vocab x n_ubatch floats,
+    // 485 MiB at 512 for a 248k vocabulary. Usually only the last token's logits are needed.
+    cp.n_ubatch        = last ? 64 : 512;
     cp.n_seq_max       = n_seq;
     cp.n_threads       = threads;
     cp.n_threads_batch = threads;

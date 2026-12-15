@@ -138,11 +138,31 @@ vocabulary) costs about as much as ten layers.
 - The Mac's GPU computes about twice slower when it waits for the Pi between tokens (power
   management lowers its clock): the scheduler must use measured times, not benchmarks.
 
+## 6. Audits by replay
+
+The validator recomputes a miner's layers on its own CPU, on the inputs it recorded, and compares.
+Calibrated on 448 honest calls of 14 requests (Metal GPU miner, CPU reference), against cheats:
+
+| Shard | Honest, worst case | Mildest cheat measured | Threshold |
+|---|---:|---:|---:|
+| Hidden states, relative error per call | 3.7 % | 13 % | 8 % |
+| Last shard, median logit error per request | 0.18 | 1.53 (4-bit weights instead of 8) | 0.6 |
+| Last shard, largest logit error per call | 0.97 | | 2.0 |
+
+`tests/test_audit.py` passes the three honest shards and catches the four cheats (skipped layers,
+noise, invented answer, 4-bit weights).
+
+**Memory.** The last shard computes the scores of all 248k words for a whole micro-batch of tokens:
+485 MiB at llama.cpp's default of 512 tokens, which got three of the validator's audit shards killed
+for lack of memory in Docker. At 64 tokens it is 61 MiB, and only the prompt is processed a little
+slower, on that shard only.
+
 ## Reproduce
 
 ```bash
 ./scripts/build_engine.sh                      # builds engines/llamacpp/build/blin-shard
 uv run python tests/test_reference.py          # sections 2 and 4 (add --gpu-layers 0 for CPU)
+uv run python tests/test_audit.py              # section 6
 uv run python scripts/chip_gap.py dump in.npz  # section 4, chip gap (see the script's help)
 uv run python scripts/pipeline_bench.py "llama:0:24" "mlx:0:12 llama:12:24"   # section 5
 uv run python scripts/bench_engines.py mlx     # section 1 (llama.cpp: llama-bench)

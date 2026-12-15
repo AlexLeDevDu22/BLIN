@@ -1,0 +1,122 @@
+# A whole BLIN subnet on one machine: a local chain, the validator with its dashboard, and six
+# simulated devices. Each device is a container with its own speed, memory and network delay, and
+# finds the validator on chain, as a real device would. Start it with scripts/demo.sh.
+#
+# Speed: Docker caps a container's CPU time but cannot slow its cores down. A capped container runs
+# short computations at full speed, then stalls for the rest of each 100 ms period: nothing like a
+# slow device. So each device computes --slow times slower than this machine's cores instead, and
+# `cpus` only sets its number of threads. Rough factors; the raspberry-pi one is checked against a
+# real Pi 5 (docs/MEASURES.md).
+#
+# Memory: a hard limit, without swap (memswap_limit = mem_limit). With swap, a device short of memory
+# swaps its own program out and crawls for minutes instead of failing.
+name: blin
+
+x-image: &image
+  image: blin:dev
+  pull_policy: never  # built by the model service, once for all
+  volumes: [localnet:/app/.localnet, hf:/hf]
+
+x-env: &env
+  BT_NETWORK: ws://chain:9944    # btcli
+  BLIN_NETWORK: ws://chain:9944  # validator and miners
+  HF_HUB_OFFLINE: "1"            # the model service downloaded everything: no internet needed after it
+
+x-device: &device
+  <<: *image
+  cap_add: [NET_ADMIN]  # for the network delay (RTT_MS)
+  restart: unless-stopped
+  depends_on: &ready
+    setup: {condition: service_completed_successfully}
+    model: {condition: service_completed_successfully}
+
+services:
+  chain:  # one-node local Bittensor chain, fresh at every start, a block every 0.25 s
+    image: ghcr.io/raofoundation/subtensor-localnet:devnet
+    entrypoint: [/target/fast-runtime/release/node-subtensor]
+    command: [--chain, dev, --one, --validator, --force-authoring, --tmp, --unsafe-force-node-key-generation,
+              --unsafe-rpc-external, --rpc-cors, all, --rpc-port, "9944"]
+
+  model:  # builds the image, then downloads the model once into the hf volume
+    <<: *image
+    build: {context: .., dockerfile: docker/Dockerfile}
+    pull_policy: build
+    command: [python, -c, "from blin.engines import gguf_path; from transformers import AutoTokenizer;
+              print(gguf_path('qwen3.5-0.8b', 'Q8_0')); AutoTokenizer.from_pretrained('Qwen/Qwen3.5-0.8B')"]
+
+  setup:  # wallets, subnet and registrations, with the same script as on a host
+    <<: *image
+    environment: {<<: *env, N_MINERS: "7"}
+    command: [bash, scripts/localnet_setup.sh]
+    depends_on: [chain]
+
+  validator:
+    <<: *image
+    environment: *env
+    command: [python, -m, blin.validator]
+    ports: ["${BLIN_PORT:-8765}:8765"]
+    mem_limit: 2560m  # no CPU cap: a throttled validator would stall while timing the devices
+    restart: unless-stopped
+    depends_on: *ready
+
+  gaming-pc:
+    <<: *device
+    environment: {<<: *env, RTT_MS: "6"}
+    command: [python, -m, blin.miner, --hotkey, m1, --label, gaming-pc]
+    cpus: 2
+    mem_limit: 2g
+    memswap_limit: 2g
+
+  laptop:
+    <<: *device
+    environment: {<<: *env, RTT_MS: "12"}
+    command: [python, -m, blin.miner, --hotkey, m2, --label, laptop, --slow, "2"]
+    cpus: 2
+    mem_limit: 1280m
+    memswap_limit: 1280m
+
+  raspberry-pi:
+    <<: *device
+    environment: {<<: *env, RTT_MS: "2"}
+    command: [python, -m, blin.miner, --hotkey, m3, --label, raspberry-pi, --slow, "4"]
+    cpus: 1
+    mem_limit: 1g
+    memswap_limit: 1g
+
+  phone:
+    <<: *device
+    environment: {<<: *env, RTT_MS: "35"}
+    command: [python, -m, blin.miner, --hotkey, m4, --label, phone, --slow, "3"]
+    cpus: 1
+    mem_limit: 768m
+    memswap_limit: 768m
+
+  tablet:
+    <<: *device
+    environment: {<<: *env, RTT_MS: "20"}
+    command: [python, -m, blin.miner, --hotkey, m5, --label, tablet, --slow, "6"]
+    cpus: 1
+    mem_limit: 640m
+    memswap_limit: 640m
+
+  pi-zero:
+    <<: *device
+    environment: {<<: *env, RTT_MS: "8"}
+    command: [python, -m, blin.miner, --hotkey, m6, --label, pi-zero, --slow, "16"]
+    cpus: 1
+    mem_limit: 512m
+    memswap_limit: 512m
+
+  cheater:  # scripts/demo.sh cheat: works honestly for 90 s, earns weight, then cheats and gets caught
+    <<: *device
+    profiles: [cheat]
+    environment: {<<: *env, RTT_MS: "5"}
+    command: [python, -m, blin.miner, --hotkey, m7, --label, cheater, --cheat, "90"]
+    cpus: 1
+    mem_limit: 768m  # takes part of a line: small, so that the simulation fits in 8 GB
+    memswap_limit: 768m
+    restart: "no"
+
+volumes:
+  localnet:
+  hf:

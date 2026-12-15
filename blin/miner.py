@@ -1,77 +1,103 @@
-"""Hello-world BLIN miner (stage 0): answers signed challenges from validators.
+"""BLIN miner: lends this device's memory and compute to the subnet.
 
-Run: uv run python -m blin.miner --hotkey m1 --port 8101
+The miner finds the validators on chain and dials out to one over a WebSocket: no port to open, it
+works behind a home router or on a phone network. Both sides prove their hotkey, then the miner
+loads and serves whatever layers the validator assigns to it, sized to this device.
+
+    uv run python -m blin.miner --hotkey m1
 """
+
 import argparse
 import asyncio
-import time
+import json
+import platform
+import urllib.request
 
 import bittensor as bt
-import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Request
 
 from blin import common
-
-p = argparse.ArgumentParser()
-p.add_argument("--wallet", default="miner")
-p.add_argument("--hotkey", required=True)
-p.add_argument("--port", type=int, required=True)
-p.add_argument("--ip", default=None, help="IP published on chain (default: this machine's LAN IP; the chain rejects 127.0.0.1)")
-args = p.parse_args()
-if args.ip is None:
-    import socket
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.connect(("10.255.255.255", 1))  # no packet is sent; just picks the outgoing interface
-        args.ip = s.getsockname()[0]
-
-wallet = common.wallet(args.wallet, args.hotkey)
-MY_HOTKEY = wallet.hotkey.ss58_address
-NETUID = common.netuid()
-app = FastAPI()
-_validators: dict = {"at": 0.0, "hotkeys": set()}
+from blin.worker import Holder, capabilities, device_resources, serve
 
 
-async def validator_hotkeys() -> set:
-    if time.time() - _validators["at"] > 60:  # refresh the metagraph at most once a minute
-        async with bt.Subtensor(common.NETWORK) as client:
-            mg = await client.subnets.metagraph(netuid=NETUID)
-        hotkeys = {n.hotkey for n in mg.validators}
-        # Only permit-holding validators may call us; standard Bittensor hotkeys are sr25519 (type 1).
-        bt.http_auth.configure_verifier(MY_HOTKEY, trusted_sender_schemes={h: 1 for h in hotkeys})
-        _validators.update(at=time.time(), hotkeys=hotkeys)
-    return _validators["hotkeys"]
-
-
-async def authenticated(request: Request) -> bt.http_auth.Caller:
-    body = await request.body()
-    target = request.scope["raw_path"].decode()
-    if request.scope["query_string"]:
-        target += "?" + request.scope["query_string"].decode()
-    await validator_hotkeys()  # refreshes the trusted-sender list used by verify()
-    try:
-        caller = bt.http_auth.verify(request.headers, body, method=request.method,
-                                     path=target, self_hotkey_ss58=MY_HOTKEY)
-    except bt.http_auth.AuthError as e:
-        raise HTTPException(status_code=401, detail=str(e))
-    if caller.hotkey_ss58 not in await validator_hotkeys():
-        raise HTTPException(status_code=403, detail="caller is not a validator on this subnet")
-    return caller
-
-
-@app.post("/challenge")
-async def challenge(request: Request, caller: bt.http_auth.Caller = Depends(authenticated)):
-    payload = await request.json()
-    return {"answer": common.expected_answer(payload["challenge"], MY_HOTKEY)}
-
-
-async def main():
+async def find_validator(netuid: int, url: str | None) -> tuple[str, str]:
+    """(WebSocket URL, hotkey) of the validator to serve: the one given, or the biggest on chain."""
     async with bt.Subtensor(common.NETWORK) as client:
-        r = await client.execute(bt.ServeAxon(netuid=NETUID, ip=args.ip, port=args.port), wallet)
-        if not r.success:  # rate-limited re-publish is fine if the endpoint is unchanged
-            print(f"serve-axon: {r.error.code} — {r.error.remediation}")
-    print(f"miner {args.hotkey} ({MY_HOTKEY}) on {args.ip}:{args.port}, netuid {NETUID}")
-    await uvicorn.Server(uvicorn.Config(app, host="0.0.0.0", port=args.port, log_level="warning")).serve()
+        mg = await client.subnets.metagraph(netuid=netuid)
+    permitted = {n.hotkey for n in mg.validators}
+    if url:
+        base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
+        hotkey = json.load(urllib.request.urlopen(f"{base}/api/identity", timeout=10))["hotkey"]
+    else:
+        listed = [n for n in mg.validators if n.axon and not n.axon.startswith("0.0.0.0")]
+        if not listed:
+            raise LookupError("no validator has published an endpoint on this subnet yet")
+        best = max(listed, key=lambda n: n.total_stake.rao)
+        url, hotkey = f"ws://{best.axon}/ws", best.hotkey
+    if hotkey not in permitted:  # only a validator with a permit can pay: never work for anyone else
+        raise LookupError(f"{hotkey} is not a validator of subnet {netuid}")
+    return url, hotkey
+
+
+async def run(a):
+    wallet = common.wallet(a.wallet, a.hotkey)
+    me = wallet.hotkey.ss58_address
+    netuid = common.netuid()
+    cpus = device_resources()[0]
+    apple = platform.system() == "Darwin" and platform.machine() == "arm64"
+    # shortcut: miners serve GGUF weights with llama.cpp only; MLX miners need an MLX auditor (stage 3)
+    holder = Holder("llama", a.threads or max(1, round(cpus)), 99 if apple and not a.cpu else 0, cheat=a.cheat,
+                    slow=a.slow)
+    hello = capabilities(a.label, a.mem_mib)
+    if not holder.gpu_layers:
+        hello["gpu"] = None
+    print(f"miner {a.hotkey} ({me}): {hello}", flush=True)
+    while True:
+        try:
+            url, validator = await find_validator(netuid, a.validator)
+        except Exception as e:
+            print(f"waiting for a validator: {e}", flush=True)
+            await asyncio.sleep(10)
+            continue
+        sent = {}
+
+        def headers():
+            h = bt.http_auth.sign(wallet, method="GET", path="/ws", receiver_ss58=validator)
+            sent["nonce"] = h[bt.http_auth.HEADER_NONCE]
+            return h
+
+        def welcome(frame):
+            caller = bt.http_auth.verify(frame["auth"], sent["nonce"].encode(), method="WELCOME", path="/ws",
+                                         self_hotkey_ss58=me, expected_crypto_type=1)
+            if caller.hotkey_ss58 != validator:
+                raise PermissionError("the validator did not prove its hotkey")
+            print(f"validator {validator} verified: uid {frame['uid']} on subnet {frame['netuid']}, "
+                  f"model {frame['model']} {frame['quant']}", flush=True)
+
+        try:
+            await serve(url, hello, holder, headers, welcome, stop_after_errors=3)
+        except Exception as e:  # unreachable or untrusted validator: look it up on chain again
+            print(f"validator {url}: {type(e).__name__} {e}", flush=True)
+            await asyncio.sleep(5)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--wallet", default="miner")
+    ap.add_argument("--hotkey", required=True)
+    ap.add_argument("--validator", help="ws://HOST:PORT/ws, when the validator's address on chain is not "
+                                        "reachable from here (tunnel, container)")
+    ap.add_argument("--label", help="name shown on the dashboard (default: host name)")
+    ap.add_argument("--mem-mib", type=float, help="memory given to BLIN (default: the container's limit, "
+                                                   "or half of this machine's memory)")
+    ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: the cores available)")
+    ap.add_argument("--cpu", action="store_true", help="do not use the GPU")
+    ap.add_argument("--slow", type=float, default=1.0, metavar="FACTOR",
+                    help="SIMULATION ONLY: compute FACTOR times slower, as a slower device would")
+    ap.add_argument("--cheat", type=float, nargs="?", const=0.0, metavar="AFTER",
+                    help="TEST ONLY: answer without computing (after AFTER seconds of honest work), "
+                         "to see the audits catch it")
+    asyncio.run(run(ap.parse_args()))
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

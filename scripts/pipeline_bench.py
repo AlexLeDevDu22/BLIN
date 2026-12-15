@@ -11,7 +11,8 @@ import subprocess
 import sys
 import time
 
-import httpx
+import urllib.error
+import urllib.request
 
 PROMPT = "Explain in three sentences why the sky is blue."
 
@@ -26,14 +27,19 @@ def start_worker(spec: str, router: str) -> subprocess.Popen:
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def post(url: str, body: dict) -> dict:
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"content-type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=600))
+
+
 def wait_chain(base: str, n_workers: int, timeout=180) -> dict:
     t0 = time.time()
     while time.time() - t0 < timeout:
         try:
-            st = httpx.get(f"{base}/status").json()
-            if st["chain"] and len(st["workers"]) >= n_workers:
+            st = json.load(urllib.request.urlopen(f"{base}/status"))
+            if st["chains"] and len(st["workers"]) >= n_workers:
                 return st
-        except httpx.HTTPError:
+        except (urllib.error.URLError, ConnectionError):
             pass
         time.sleep(0.5)
     raise TimeoutError("the workers did not form a complete chain")
@@ -58,9 +64,9 @@ def main():
             workers = [start_worker(s, ws) for s in specs]
             try:
                 st = wait_chain(base, len(specs) + args.remote)
-                httpx.post(f"{base}/v1/generate", json={"prompt": "Hi", "max_tokens": 4}, timeout=300)  # warm-up
-                runs = [httpx.post(f"{base}/v1/generate", json={"prompt": PROMPT, "max_tokens": args.max_tokens},
-                                   timeout=600).json() for _ in range(args.runs)]
+                post(f"{base}/v1/generate", {"prompt": "Hi", "max_tokens": 4})  # warm-up
+                runs = [post(f"{base}/v1/generate", {"prompt": PROMPT, "max_tokens": args.max_tokens})
+                        for _ in range(args.runs)]
                 best = max(runs, key=lambda r: r["decode_tok_s"] or 0)
                 results.append({"pipeline": pipeline, "status": st, "runs": runs})
                 print(f"\n== {pipeline}  ({best['prompt_tokens']} prompt tokens, {best['tokens']} generated)")

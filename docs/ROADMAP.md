@@ -247,23 +247,23 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 ---
 
 ### Étape 2 — Le subnet minimal (18–22 déc.) → **Checkpoint #2 avant le 22 déc. 08:59 (Paris)** — niveau par défaut : **Extra**
-- [ ] **Décisions Q1 (qui orchestre) et Q2 (comment circulent les activations)** — *Max*
-- [ ] Protocole : présentation/capacités, chargement de tranche, `forward` — *Extra* (prototype en place à l'étape 1 : WebSocket ouvert par le mineur vers le validateur, `blin/wire.py`, `worker.py`, `router.py` ; reste à signer par hotkey et à brancher sur le métagraphe)
-- [ ] Mineur BLIN : charge sa tranche, répond aux `Forward` — *Extra*
-- [ ] Validateur v0 : assigne les tranches, construit une chaîne, génère du texte, note simplement (débit + exactitude), écrit les poids — *Extra*
-- [ ] Le tout sur le localnet, avec tests automatiques — *Extra*
+- [x] **Décisions Q1 (qui orchestre) et Q2 (comment circulent les activations)** — *Max* → le validateur orchestre, les activations passent par lui (étoile), voir §6.8
+- [x] Protocole : présentation/capacités, chargement de tranche, `forward` — *Extra* → WebSocket ouvert par le mineur, **authentification mutuelle par hotkey** (le mineur signe sa connexion, le validateur prouve la sienne en retour), hotkey vérifiée sur le métagraphe, le mineur ne sert que des validateurs avec permis
+- [x] Mineur BLIN : charge sa tranche, répond aux `Forward` — *Extra* → `blin/miner.py`, trouve le validateur sur la chaîne, se reconnecte seul
+- [x] Validateur v0 : assigne les tranches, construit une chaîne, génère du texte, note simplement (débit + exactitude), écrit les poids — *Extra* → mieux que v0 : mesure lui-même chaque appareil, découpe le modèle en « lignes », contrôle par rejeu, paie le travail vérifié, écrit les poids au rythme permis par la chaîne (`blin/validator.py`, `planner.py`, `audit.py`)
+- [x] Le tout sur le localnet, avec tests automatiques — *Extra* → `tests/test_subnet.py` (de bout en bout sur la simulation Docker : réponse juste à plusieurs mineurs, appareil débranché, tricheur), plus `test_audit`, `test_planner`, `test_reference` *(15 déc. : tous passent)*
 - [ ] Vidéo courte et captures, soumission du Checkpoint #2 — *Medium*
 
 **✅ Pour valider l'étape 2**
-- [ ] Sur le localnet, une requête traverse plusieurs mineurs et produit du texte correct.
-- [ ] Un mineur coupé ou lent voit son score baisser, et les poids sur la chaîne le reflètent.
+- [x] Sur le localnet, une requête traverse plusieurs mineurs et produit du texte correct. *(14 déc. : ligne old-laptop → raspberry-pi → phone, même réponse mot pour mot que le modèle entier sur le validateur)*
+- [x] Un mineur coupé ou lent voit son score baisser, et les poids sur la chaîne le reflètent. *(15 déc. : laptop débranché en pleine réponse → requête finie sur une autre ligne, poids sur la chaîne 0,382 → 0,206)*
 - [ ] Le Checkpoint #2 est soumis sur HackQuest.
-- [ ] Q1 et Q2 sont dans le journal des décisions.
+- [x] Q1 et Q2 sont dans le journal des décisions.
 
 ---
 
 ### Pause des fêtes (22 déc.–3 janv.) — selon ta disponibilité
-- [ ] **Spécification écrite du mécanisme d'incitation (Q5)** dans `docs/INCENTIVE.md` : formule de score, chaque attaque connue et sa parade — *Max*
+- [ ] **Spécification écrite du mécanisme d'incitation (Q5)** dans `docs/INCENTIVE.md` : formule de score, chaque attaque connue et sa parade — *Max* *(v0 écrite le 14 déc. : `docs/INCENTIVE.md`, 15 attaques et leurs parades ; à finaliser après la revue red team)*
 - [ ] **Spécification de la vérification (Q6)** : recalcul ponctuel de tranche, tolérance, fréquence des contrôles — *Max*
 - [ ] **Revue red team du mécanisme** : plusieurs agents cherchent chacun à tricher, on corrige la spec — *Ultracode*
 - [ ] Si les TAO de testnet sont arrivés : créer le subnet sur testnet, noter le NetUID ici : `NetUID = …` — *Medium*
@@ -277,25 +277,25 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 
 ### Étape 3 — Le vrai mécanisme (3–8 janv.) — niveau par défaut : **Extra**
 - [ ] Fonction de score complète, conforme à `INCENTIVE.md` — *Max*
-- [ ] Vérification par recalcul ponctuel d'une tranche — *Max*
-- [ ] Mineur tricheur de démo, détecté et pénalisé — *Extra*
-- [ ] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max* : programmation dynamique sur les couches sous contrainte mémoire, la tête de sortie comme unité à part, temps **mesurés** en conditions réelles (le GPU du Mac ralentit quand il attend)
-- [ ] Tolérance aux pannes (rejeu sur un nœud de remplacement) — *Extra*
-- [ ] Simulation Docker : profils matériels, latences, pannes provoquées — *Extra*
+- [x] Vérification par recalcul ponctuel d'une tranche — *Max* → `blin/audit.py`, période d'essai, seuils calibrés (`docs/INCENTIVE.md` §2)
+- [x] Mineur tricheur de démo, détecté et pénalisé — *Extra* → `scripts/demo.sh cheat` : honnête 90 s (poids 0,067 gagné), puis attrapé au premier contrôle, poids retombé à 0 *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
+- [ ] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max* : programmation dynamique sur les couches sous contrainte mémoire, la tête de sortie comme unité à part, temps **mesurés** en conditions réelles (le GPU du Mac ralentit quand il attend) *(15 déc. : v1 en place, règles + deux plans candidats, temps mesurés puis corrigés en continu ; reste la comparaison avec l'optimum exact, voir §6.8)*
+- [x] Tolérance aux pannes (rejeu sur un nœud de remplacement) — *Extra* → la requête repart sur une autre ligne depuis les tokens déjà produits *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
+- [x] Simulation Docker : profils matériels, latences, pannes provoquées — *Extra* → `docker/compose.yml` + `scripts/demo.sh` : 6 profils (vitesse, mémoire sans swap, latence réseau), pannes avec `unplug`/`plug`, tricheur avec `cheat`. *Avancée pour le Checkpoint #2.*
 - [ ] Bonus si l'étape est validée avant le 7 janv. : décodage spéculatif à travers la chaîne avec la tête MTP de Qwen3.5 (le levier n°1 mesuré à l'étape 1) — *Max* ; endpoint compatible OpenAI — *Extra*
 - [ ] Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (~20 Go en 4 bits) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE (`qwen35moe`, patchée mais pas encore testée) — *Extra*
 - [ ] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium*
 
 **✅ Pour valider l'étape 3**
 - [ ] Chaque parade de `INCENTIVE.md` a un test automatique qui passe.
-- [ ] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête.
+- [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent.
 - [ ] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique.
 
 ---
 
 ### Étape 4 — Présentation (8–12 janv.) → **soumission avant le 12 janv. 08:59 (Paris)** — niveau par défaut : **Extra**
-- [ ] Tableau de bord de démo — *Extra*
+- [x] Tableau de bord de démo — *Extra* → `blin/static/index.html`, servi par le validateur. *Avancé pour le Checkpoint #2.*
 - [ ] README : installation en une commande, explication du mécanisme, schémas — *Extra*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max*
 - [ ] Deck : problème → solution → démo → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
@@ -320,7 +320,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
   Note la phrase de récupération **sur papier**. L'adresse à envoyer s'affiche avec `uv run btcli wallet show -w blin-owner`. N'utilise pas ton portefeuille existant « moi » : on sépare le projet du reste. **Ne jamais partager la phrase de récupération (mnemonic) ni un fichier de clé**, même à quelqu'un qui se présente comme admin. Toute personne qui demande ça est un arnaqueur.
 - Coût lu le 14 déc. : **création de subnet = τ1** (`btcli query subnet-registration-cost --network test`). Il faut aussi payer l'inscription du validateur et de 4–6 mineurs, plus une mise sur le validateur pour qu'il obtienne le droit de noter (« validator permit »). **On demande 50 τ** : assez de marge sans paraître gourmand. Relire le coût juste avant d'envoyer, il varie.
 - Où : le serveur **Discord officiel de Bittensor** (canal d'aide développeurs / testnet) et le **Telegram du hackathon** (lien sur la page HackQuest). Ne passer que par les liens officiels de docs.learnbittensor.org ou de HackQuest.
-- Règles lues sur le testnet le 14 déc. : 720 subnets sur 1 024 maximum ; un nouveau subnet est protégé de la suppression pendant 864 000 blocs (≈ 120 jours) ; une création par coldkey toutes les 720 blocs (~2,4 h). Créer dès réception des TAO ne fait donc courir aucun risque avant la fin du hackathon.
+- Règles lues sur le testnet le 14 déc. : 720 subnets sur 1 024 maximum ; un nouveau subnet est protégé de la suppression pendant 864 000 blocs (≈ 120 jours) ; une seule création **pour tout le réseau** toutes les 720 blocs (~2,4 h), prise par des scripts dans le bloc qui suit l'ouverture : il faut tirer au bloc près (`scripts/snipe_subnet.py`).
 
 **Message prêt à copier** (remplacer les crochets) :
 
@@ -355,6 +355,37 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 | 14 déc. | Format des activations sur le réseau | **float16** : 2 048 octets par token et par saut pour le 0.8B. Plus grande valeur mesurée à toutes les coupes : 5,9 (limite float16 : 65 504). Aussi fidèle que float32 face à la pleine précision (KL 5,07e-4 contre 5,08e-4 sur GPU, 1,46e-3 contre 1,50e-3 sur CPU). | **float32** : 2× plus d'octets pour aucun gain mesuré. **bfloat16** : même effet que float16 sur CPU, moins précis sur GPU (KL 2,0e-6 contre 6,2e-7). |
 | 14 déc. | Critères du test de référence | (1) Découpe : écart **nul** exigé, même moteur, même appareil. (2) Format float16 : **aussi fidèle que float32** face à la référence pleine précision. (3) Mélange de moteurs : KL dans l'enveloppe des deux moteurs purs (+10 %) et accord à moins de 2 écarts-types. | Deux critères écrits d'abord ont été **remplacés après des échecs, en le disant** : « mêmes tokens gloutons en float16 » (sur CPU, llama.cpp re-quantifie les activations en 8 bits, donc toute perturbation, même un autre CPU en float32, peut faire bifurquer une génération sans perte de qualité ; mesuré : bifurcation sur le CPU du Mac, KL identique à float32) ; « accord à 2 points près » (bruit statistique de ±4,5 points sur 102 tokens ; texte allongé à 304 tokens et KL comme critère principal). |
 | 14 déc. | Isolation des portefeuilles | Dev localnet dans `.localnet/wallets` (sans mot de passe, ignorés par git) ; testnet dans une coldkey dédiée **avec** mot de passe | Utiliser `~/.bittensor/wallets` : écarté, on risquerait de mélanger des clés jetables avec ton portefeuille existant « moi ». |
+| 14 déc. | **Q1 — Qui orchestre** | **Le validateur** (option a) : il mesure chaque appareil lui-même, découpe le modèle en « lignes » (une ligne = une copie complète du modèle répartie sur quelques appareils), route les requêtes, contrôle, note et écrit les poids. | **Orchestrateur séparé** : un acteur de confiance de plus, hors du jeu des incitations. **Coordination entre mineurs** : chaque mineur annoncerait ses propres capacités, faciles à falsifier, et personne ne mesurerait. |
+| 14 déc. | **Q2 — Circulation des activations** | **Par le validateur (étoile)**, sur la connexion WebSocket que le mineur ouvre lui-même. Trois gains : aucun port à ouvrir chez le mineur (box, 4G : prouvé à l'étape 1 avec le Pi) ; le validateur voit l'entrée et la sortie de chaque tranche, donc il peut la recalculer seul (contrôle par rejeu, sans faire confiance à personne) ; il chronomètre chaque saut. Coût : deux trajets réseau par saut au lieu d'un, compté dans le coût fixe par saut que le planificateur mesure. | **Mineur → mineur direct** : plus rapide sur un même réseau local, mais exige des ports ouverts et des reçus signés pour vérifier. Gardé pour plus tard, pour des groupes d'appareils sur un même réseau. |
+| 14 déc. | Transport (remplace l'entrée « HTTP + httpx » ci-dessus) | **WebSocket ouvert par le mineur, authentification mutuelle par hotkey** : le mineur signe sa connexion (`bt.http_auth`), le validateur vérifie qu'elle est inscrite sur le subnet et prouve sa propre hotkey en signant le nonce du mineur. | HTTP requête/réponse : le validateur devrait joindre le mineur, donc le mineur devrait ouvrir un port. |
+| 14 déc. | Mesure de la vitesse | **Le validateur chronomètre chaque appareil sur son horloge**, en deux points (1 couche puis 4) : coût par couche + coût fixe par saut (réseau, moteur). Les vitesses annoncées par les mineurs sont ignorées ; un appareil peut paraître plus lent qu'il n'est, jamais plus rapide. | **Auto-évaluation du mineur** : falsifiable, et trompeuse même honnête (le GPU du Mac paraissait le plus lent : son coût fixe par saut écrasait tout). |
+| 14 déc. | Planificateur (v1) | **Règles + deux plans candidats** (« glouton » et « chaque gros appareil seul d'abord »), on garde celui qui produit le plus de tokens/s au total. Testé sur 7 cas (`tests/test_planner.py`). | **Programmation dynamique exacte** (prévue à l'étape 3) : pas encore comparée à l'optimum. C'est la seule réserve sur la case « Scheduler adaptatif » de l'étape 3, qui reste décochée. |
+| 14 déc. | Contrôle par rejeu (vérification) | **Après chaque requête, tirage au sort d'au plus un mineur de la ligne**, dont le validateur recalcule les couches sur ses entrées enregistrées. Seuils calibrés sur 448 appels honnêtes (GPU Metal contre CPU) : états cachés 8 % (honnête ≤ 3,7 %, triche ≥ 13 %) ; dernière tranche : écart médian ≤ 0,6 logit par requête (honnête ≤ 0,18, poids 4 bits ≥ 1,53). **Période d'essai** : 3 contrôles réussis d'affilée avant de servir des utilisateurs. Échec : score à 0 et 10 min d'exclusion. Détail : `docs/INCENTIVE.md`. | **Égalité exacte** : impossible entre puces différentes (1,2 % d'écart mesuré). **Hachage type TOPLOC** : moins coûteux, gardé pour quand le coût du rejeu comptera. |
+| 14 déc. | Tableau de bord et simulation Docker **avancés** (prévus aux étapes 4 et 3) | Demande d'Alex pour le Checkpoint #2 : une démo lançable qui montre le réseau, les requêtes, et marche sur n'importe quelle machine. Faits maintenant : `blin/static/index.html` (carte des lignes en direct), `docker/compose.yml` + `scripts/demo.sh` (6 appareils simulés : CPU, mémoire et latence réseau propres à chacun). | Les garder pour la fin : le Checkpoint #2 n'aurait montré que des logs. |
+| 14 déc. | Blockchain locale | **Un seul nœud** (le seul producteur de blocs de la chaîne `dev`) au lieu des 3 de l'image officielle : 0,6 Go au lieu de 5,5 Go, ~5 % de CPU au lieu de plusieurs cœurs. Sur le localnet, **inscription par preuve de travail**, rendue facile par Alice (l'administrateur de la chaîne locale) : les inscriptions payantes doivent passer par le « MEV shield », dont les transactions chiffrées expirent sur une chaîne à blocs de 0,25 s avant d'être finalisées ; et une preuve n'est valable que 5 blocs (1,25 s), trop court à la difficulté normale (9 min pour 8 inscriptions). Alice lève aussi le gel des réglages, qui couvre ici presque tout le temps (époques de 10 blocs, gel de 10 blocs). Sur testnet (blocs de 12 s), les mineurs paient leur inscription normalement. | **3 nœuds** : la mémoire et le CPU manquaient à la simulation des appareils. **Contourner le shield** : refusé par le SDK, à raison. |
+| 14 déc. | Dépôt « master repo » du Track 1 (abhirupinspace) | **On reprend ses informations et check-lists, pas son code** : notre pile SDK v11 (sans Axon/Dendrite) est plus récente que son template, et son script de création de subnet est moins précis que `snipe_subnet.py`. Repris : `SPEC_VERSION` envoyé avec les poids (`weights_version`), trafic de validation aléatoire, check-list de soumission (§6.9). | Copier son template : ce serait revenir à une API abandonnée. |
+| 14 déc. | Mémoire de la tête de sortie | La dernière tranche calcule par **micro-lots de 64 tokens** au lieu de 512 : sa mémoire de calcul pour les scores des 248 000 mots passe de 485 Mio à 61 Mio. Le prompt est un peu plus lent à traiter sur cette tranche seulement. Le planificateur compte ces 61 Mio dans le coût de la tête. | 512 : trois processus du validateur tués faute de mémoire dans Docker, et une tête de sortie trop lourde pour les petits appareils. |
+| 14 déc. | Vitesse des appareils simulés | **Un facteur de lenteur par appareil** (`--slow`, simulation seulement) : chaque calcul prend N fois plus de temps, comme sur un appareil N fois plus lent. Docker limite le temps CPU d'un conteneur mais ne ralentit pas un cœur : un « Pi Zero » limité à ¼ de cœur calculait les petits morceaux à pleine vitesse, et les mesures donnaient n'importe quoi (le « gaming PC » mesuré 100 fois plus lent que le « Pi Zero », donc 1 couche sur 24). | **Limite CPU seule** : mesures fausses, plan absurde. |
+| 15 déc. | Mémoire des appareils simulés | **Limite stricte, sans swap** (`memswap_limit` = `mem_limit`), et un tricheur de 768 Mo au lieu de 2 Go. Avec swap, le « Pi Zero » au bord de ses 512 Mo envoyait son propre programme dans le swap : chaque requête de sa ligne attendait des minutes. Avec un tricheur de 2 Go, la machine virtuelle de Docker (8 Go) saturait et tout se figeait 5 min. | Garder le swap : un appareil à court de mémoire rampe au lieu d'échouer franchement. |
+
+### 6.9 Check-lists testnet et soumission (reprises du dépôt « master repo » du Track 1)
+
+**Testnet (étape 3)**
+- [ ] NetUID obtenu. Une seule création pour tout le testnet toutes les 720 blocs (~2,4 h), prise au bloc près : `scripts/snipe_subnet.py`. *14 déc. : le créneau de 21:57 a été pris par quelqu'un d'autre dès le premier bloc (8661469). Notre script avait planté au même instant (bug corrigé et vérifié à blanc sur le Pi). Créneau suivant : bloc 8662189, vers 00:20.*
+- [ ] `start-call` juste après la création : le subnet n'émet rien avant.
+- [ ] Hyperparamètres (réglables par le propriétaire) : `commit_reveal_weights_enabled` = oui, `yuma3_enabled` = oui, `liquid_alpha_enabled` = oui, `weights_version` = `SPEC_VERSION` (2 aujourd'hui).
+- [ ] Mineurs sur une **coldkey distincte** de celle du propriétaire (sinon leur émission est brûlée).
+- [ ] Validateur joignable depuis internet : il publie son adresse sur la chaîne et les mineurs l'appellent. Le Pi derrière sa box n'en a pas : redirection de port ou petit VPS. Les mineurs, eux, n'ont besoin d'aucun port.
+- [ ] RPC public limité à ~1 requête/s par IP : le validateur lit la chaîne toutes les 12 s en une seule session ; à garder ainsi.
+- [ ] Neurones (validateur + mineurs) actifs **jusqu'au 16 janv.**, pendant le jugement.
+- [ ] Après la création : changer le mot de passe de la coldkey et retirer la coldkey du Pi.
+
+**Soumission (étape 4)**
+- [ ] README : installation, démo en une commande, section « Hackathon disclosure » (ce qui existait avant le hackathon, ce qui vient de tiers : llama.cpp patché, SDK Bittensor).
+- [ ] Vidéo de 5 min maximum : le problème → le métagraphe en direct → un tour du validateur → un tricheur ramené à 0 → le pitch.
+- [ ] NetUID testnet dans le README et sur HackQuest.
+
+---
 
 ## 7. Risques principaux
 | Risque | Parade |
