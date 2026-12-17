@@ -11,6 +11,9 @@ set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${LLAMA_DIR} llama.cpp EXCLUDE_FROM_ALL)
 
-add_executable(blin-shard blin_shard.cpp)
-target_compile_features(blin-shard PRIVATE cxx_std_17)
-target_link_libraries(blin-shard PRIVATE llama)
+add_library(blin-engine STATIC blin_engine.cpp)
+target_compile_features(blin-engine PRIVATE cxx_std_17)
+target_link_libraries(blin-engine PRIVATE llama)
+
+add_executable(blin-shard EXCLUDE_FROM_ALL blin_shard.cpp)
+target_link_libraries(blin-shard PRIVATE blin-engine)

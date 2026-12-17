@@ -7,8 +7,10 @@ requests through them, replays a sample of each miner's work to catch cheaters, 
 on chain. Built for the 2026 Bittensor Global Hackathon (Track 1: Build a Subnet).
 
 Status: **stage 2**. The subnet runs end to end on a local chain: hotkey-authenticated miners,
-measured planning, audits by replay, weights on chain, a live dashboard and a Docker simulation of six
-devices. Next: testnet. How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Incentive
+measured planning, balanced pipelined lines (each device works on several requests at once), audits by
+replay, pay released only after a check, weights on chain, a live dashboard and a Docker simulation of
+six devices. No device of the six can hold the model alone; the planner gives every one of them its
+share of work, and pays the four small ones 41 % for 41 % of the computing power. Testnet subnet: **NetUID 733**, created; the validator and miners are not deployed there yet. How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Incentive
 mechanism and attacks: [docs/INCENTIVE.md](docs/INCENTIVE.md). Numbers: [docs/MEASURES.md](docs/MEASURES.md).
 Plan: [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -20,8 +22,10 @@ Needs [Docker](https://www.docker.com/) with about 8 GB of memory, on Linux, mac
 scripts/demo.sh up        # local chain + validator + 6 simulated devices (first run: ~10 min)
 ```
 
-Open http://localhost:8765. Devices are measured, then join their lines within a minute or two. Ask
-the network a question, ride the line of your choice, and compare with the whole model.
+Open http://localhost:8765. Devices are measured, then join their lines within a minute or two.
+**Live** shows the network at work: the lines, the words crossing the devices, the checks and the pay;
+"Follow one word" slows one down. **Lab** is yours: ask your own question on the line of your choice,
+compare with the whole model, add, change or unplug devices, and compose your own lines.
 
 ```bash
 scripts/demo.sh cheat           # a device that works honestly for 90 s, then cheats: watch it get caught
@@ -32,7 +36,16 @@ scripts/demo.sh down
 
 Each simulated device is a container with its own CPU share, memory and network delay
 ([docker/compose.yml](docker/compose.yml)): a gaming PC, a laptop, a Raspberry Pi, a phone, a tablet
-and a Pi Zero. Every device finds the validator on chain, as a real one would.
+and a Pi Zero. Every device finds the validator on chain, as a real one would. On a fanless laptop,
+`BLIN_SIM_SCALE=4 scripts/demo.sh up` makes every device 4 times slower, which keeps it cool longer;
+`BLIN_SLOTS=1` runs version 0 (one request per line) to compare.
+On a Mac, `demo.sh` also lends the Mac's GPU to the simulated devices, which Docker cannot do: about 50
+tokens per second on a MacBook Air instead of 21 (`BLIN_ENGINE=off scripts/demo.sh up` to do without).
+
+The switches of the Lab stop the validator's automatic questions, or the whole network: every device then
+frees its memory without closing its container. A network without work does the same after a minute. The
+Lab works through a container that controls Docker ([blin/lab.py](blin/lab.py)), so the dashboard only
+listens on this machine.
 
 ## Real devices
 
@@ -49,14 +62,44 @@ A miner gives BLIN half of the machine's memory by default (`--mem-mib` to choos
 connection itself, so it needs no open port. To run a miner on another machine, copy its hotkey from
 `.localnet/wallets/miner/hotkeys/` and point it at the chain: `BLIN_NETWORK=ws://HOST:9944`.
 
+## The public testnet, and the iPhone app
+
+BLIN is subnet **733** on Bittensor's public testnet. Its tokens are worthless, on purpose: this is a test.
+
+```bash
+brew install cloudflared                  # the validator's public address, from behind a home router
+uv run python -m blin.devices             # once: a wallet for your devices, registered on the subnet
+scripts/testnet.sh up                     # validator, public address on chain, and this computer as a miner
+PI=user@host scripts/testnet.sh pi        # a Raspberry Pi joins, from any network
+```
+
+The iPhone app ([ios/](ios/)) turns a phone into a miner of the same subnet: it finds the validator on chain,
+downloads only the layers it is given, computes them on its own GPU, and shows the network live. It holds
+no wallet and no money: the points it earns are for the test. To build it, with Xcode and
+[XcodeGen](https://github.com/yonaskolb/XcodeGen):
+
+```bash
+scripts/build_engine_ios.sh && (cd ios && xcodegen generate) && open ios/BLIN.xcodeproj
+```
+
 ## Tests
 
 ```bash
 uv run python tests/test_reference.py   # the split model computes exactly what the whole model computes
 uv run python tests/test_audit.py       # honest shards pass the audit, every kind of cheat is caught
-uv run python tests/test_planner.py     # lines cover the model, shards fit their devices
+uv run python tests/test_planner.py     # balanced lines, plan and pay of the demo devices, sybil checks
+uv run python tests/test_pipeline.py    # several requests in one line give bit-identical results
+uv run python tests/test_move.py        # an answer goes on elsewhere when its line changes or breaks
+uv run python tests/test_join.py        # phones that join, refusals, who may command a validator
 uv run python tests/test_subnet.py      # end to end, on the running Docker demo: correct answers,
                                         # unplugged device, cheater losing its weight on chain
+```
+
+## The video
+
+```bash
+uv run python scripts/video/record.py   # films the dashboard of the running demo, scene by scene
+uv run python scripts/video/build.py    # edits it, with titles, transitions and a synthesised soundtrack
 ```
 
 ## Hackathon disclosure

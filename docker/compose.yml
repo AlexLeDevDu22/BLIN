@@ -4,9 +4,12 @@
 #
 # Speed: Docker caps a container's CPU time but cannot slow its cores down. A capped container runs
 # short computations at full speed, then stalls for the rest of each 100 ms period: nothing like a
-# slow device. So each device computes --slow times slower than this machine's cores instead, and
-# `cpus` only sets its number of threads. Rough factors; the raspberry-pi one is checked against a
+# slow device. So each device computes --slow times slower than one core of this machine instead, with
+# one engine thread: more threads than fast cores, and the whole simulation crawls. Rough factors; the raspberry-pi one is checked against a
 # real Pi 5 (docs/MEASURES.md).
+#
+# No device lends enough memory to run the whole model alone (1.5 GB with its six sequence slots), nor
+# even two thirds of it: every line of the demo is a team.
 #
 # Memory: a hard limit, without swap (memswap_limit = mem_limit). With swap, a device short of memory
 # swaps its own program out and crawls for minutes instead of failing.
@@ -21,9 +24,13 @@ x-env: &env
   BT_NETWORK: ws://chain:9944    # btcli
   BLIN_NETWORK: ws://chain:9944  # validator and miners
   HF_HUB_OFFLINE: "1"            # the model service downloaded everything: no internet needed after it
+  BLIN_SIM_SCALE: ${BLIN_SIM_SCALE:-1}  # every device N times slower: lets a fanless laptop run them all without overheating
+  BLIN_ENGINE: ${BLIN_ENGINE:-}  # on a Mac, scripts/demo.sh lends its GPU to the devices (scripts/engine_host.py)
+  BLIN_IDLE_UNLOAD: "60"  # seconds without work after which a program frees the model's memory, until the next request
 
 x-device: &device
   <<: *image
+  cpus: 1.4  # one engine thread, and some room for the rest
   cap_add: [NET_ADMIN]  # for the network delay (RTT_MS)
   restart: unless-stopped
   depends_on: &ready
@@ -35,7 +42,8 @@ services:
     image: ghcr.io/raofoundation/subtensor-localnet:devnet
     entrypoint: [/target/fast-runtime/release/node-subtensor]
     command: [--chain, dev, --one, --validator, --force-authoring, --tmp, --unsafe-force-node-key-generation,
-              --unsafe-rpc-external, --rpc-cors, all, --rpc-port, "9944"]
+              --unsafe-rpc-external, --rpc-cors, all, --rpc-port, "9944",
+              --db-cache, "32", --trie-cache-size, "33554432"]  # small caches: the chain is tiny
 
   model:  # builds the image, then downloads the model once into the hf volume
     <<: *image
@@ -52,42 +60,49 @@ services:
 
   validator:
     <<: *image
-    environment: *env
-    command: [python, -m, blin.validator]
-    ports: ["${BLIN_PORT:-8765}:8765"]
+    environment: {<<: *env, BLIN_HOST: "${BLIN_HOST:-}"}
+    # --demo: the dashboard may pick a line and compare; BLIN_SLOTS=1 runs version 0 (one request per line)
+    command: [python, -m, blin.validator, --demo, --slots, "${BLIN_SLOTS:-6}", --tests, "${BLIN_TESTS:-on}",
+              --lab, "http://lab:8766", --audit-threads, "1", --sponsor, miner]
+    # this machine only: the dashboard can start containers. BLIN_BIND=0.0.0.0 lets a phone on the same Wi-Fi join
+    ports: ["${BLIN_BIND:-127.0.0.1}:${BLIN_PORT:-8765}:8765"]
     mem_limit: 2560m  # no CPU cap: a throttled validator would stall while timing the devices
+    restart: unless-stopped
+    depends_on: *ready
+
+  lab:  # the dashboard's controls: adds, changes and unplugs simulated devices. Never publish its port
+    <<: *image
+    environment: *env
+    command: [python, -m, blin.lab]
+    volumes: [localnet:/app/.localnet, /var/run/docker.sock:/var/run/docker.sock]
     restart: unless-stopped
     depends_on: *ready
 
   gaming-pc:
     <<: *device
     environment: {<<: *env, RTT_MS: "6"}
-    command: [python, -m, blin.miner, --hotkey, m1, --label, gaming-pc]
-    cpus: 2
-    mem_limit: 2g
-    memswap_limit: 2g
+    command: [python, -m, blin.miner, --hotkey, m1, --label, gaming-pc, --slow, "1.5"]
+    mem_limit: 960m
+    memswap_limit: 960m
 
   laptop:
     <<: *device
     environment: {<<: *env, RTT_MS: "12"}
     command: [python, -m, blin.miner, --hotkey, m2, --label, laptop, --slow, "2"]
-    cpus: 2
-    mem_limit: 1280m
-    memswap_limit: 1280m
+    mem_limit: 960m
+    memswap_limit: 960m
 
   raspberry-pi:
     <<: *device
     environment: {<<: *env, RTT_MS: "2"}
     command: [python, -m, blin.miner, --hotkey, m3, --label, raspberry-pi, --slow, "4"]
-    cpus: 1
-    mem_limit: 1g
-    memswap_limit: 1g
+    mem_limit: 960m
+    memswap_limit: 960m
 
   phone:
     <<: *device
     environment: {<<: *env, RTT_MS: "35"}
     command: [python, -m, blin.miner, --hotkey, m4, --label, phone, --slow, "3"]
-    cpus: 1
     mem_limit: 768m
     memswap_limit: 768m
 
@@ -95,24 +110,21 @@ services:
     <<: *device
     environment: {<<: *env, RTT_MS: "20"}
     command: [python, -m, blin.miner, --hotkey, m5, --label, tablet, --slow, "6"]
-    cpus: 1
-    mem_limit: 640m
-    memswap_limit: 640m
+    mem_limit: 704m
+    memswap_limit: 704m
 
   pi-zero:
     <<: *device
     environment: {<<: *env, RTT_MS: "8"}
     command: [python, -m, blin.miner, --hotkey, m6, --label, pi-zero, --slow, "16"]
-    cpus: 1
-    mem_limit: 512m
-    memswap_limit: 512m
+    mem_limit: 576m
+    memswap_limit: 576m
 
   cheater:  # scripts/demo.sh cheat: works honestly for 90 s, earns weight, then cheats and gets caught
     <<: *device
     profiles: [cheat]
     environment: {<<: *env, RTT_MS: "5"}
     command: [python, -m, blin.miner, --hotkey, m7, --label, cheater, --cheat, "90"]
-    cpus: 1
     mem_limit: 768m  # takes part of a line: small, so that the simulation fits in 8 GB
     memswap_limit: 768m
     restart: "no"

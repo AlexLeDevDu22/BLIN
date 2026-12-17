@@ -5,8 +5,9 @@ Miners dial in over a WebSocket and prove their hotkey; the validator proves its
      (blin/planner.py): each miner is told which layers to load;
   2. routes user requests and its own validation requests through chains of miners;
   3. audits miners at random by replaying their work on its own copy of the layers (blin/audit.py);
-  4. pays each miner for the work it did, in layers x generated tokens, and writes the weights on
-     chain; a miner caught cheating loses its score and is banned for a while;
+  4. pays each miner for the work it did, in layers x generated tokens, once an audit drawn after
+     that work has passed, and writes the weights on chain; a miner caught cheating loses its score
+     and what it was owed, and is banned for longer each time;
   5. serves a live dashboard of all this at http://HOST:PORT.
 
     uv run python -m blin.validator
@@ -16,37 +17,61 @@ import argparse
 import asyncio
 import itertools
 import json
+import os
 import random
 import time
+import urllib.error
+import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote
 
 import bittensor as bt
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, WebSocket
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import ValidationError
 
-from blin import common
+from blin import common, devices
 from blin.audit import Auditor
 from blin.engines import MODELS, gguf_path, model_profile
-from blin.planner import OVERHEAD_MIB, Device, chain_ms, plan
+from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SLOTS, Device, balance, capacity, depth, plan, units
 from blin.router import GenerateRequest, LocalWorker, Router, Worker
 from blin.wire import pack, to_bytes, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
-PROBATION = 3  # audits a device must pass in a row before it serves users
+PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
+PROBATION_DRAWS = 3  # audits waiting at most per device on probation
+PAUSE_AUDITS, REFUSE_AUDITS = 8, 32  # audits waiting: pause validation traffic, then refuse users
+IDLE_AUDIT_S = 10  # an idle auditor draws a paid miner at most this often, so that pay is released steadily
+REOPTIMIZE_S = 300  # replans for a gain alone (no device joined or broke) at most this often: a reload costs
+JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving layers: a device joined, or nothing did
+VALIDATION_TOKENS = 64  # per validation request: long enough to fill a line, short enough to vary prompts
+PROBATION_TOKENS = 16  # on a line with a device on probation: its 3 audits come 4 times sooner (it is unpaid)
+JOINS_PER_HOUR = 20  # phones registered on chain at the subnet's expense, at most: a registration costs 0.0005 test TAO
+CURVE = [1, 2, 3, 4, 6, 8, 12, 16, 24]  # questions asked at once when measuring how the network takes load
+CURVE_TOKENS = 32
+ED25519, SR25519 = 0, 1  # signature schemes of the hotkeys
 STATIC = Path(__file__).parent / "static"
+FRESH = {"Cache-Control": "no-cache"}  # or a browser keeps an old version
 # validation traffic: random task and topic, sampled with a fresh seed, so that miners can neither
-# precompute it nor tell it apart from user requests
-TASKS = ["Explain {} in two sentences.", "Écris un court poème sur {}.", "Give three facts about {}.",
-         "Résume en une phrase ce qu'est {}.", "¿Qué es {}? Responde en una frase.", "Write a haiku about {}.",
-         "Why does {} matter? Answer briefly.", "Raconte une anecdote sur {}."]
-TOPICS = ["the sky", "a Raspberry Pi", "volcanoes", "la photosynthèse", "black holes", "the Roman Empire", "bees",
-          "les réseaux pair-à-pair", "the ocean", "prime numbers", "jazz", "le chocolat", "mountains", "rain",
-          "the Moon", "coffee", "a lighthouse", "les trains", "autumn", "old laptops"]
+# precompute it nor tell it apart from user requests. Short questions people ask, in matched languages:
+# they are also what the dashboard shows
+PROMPTS = {
+    "en": (["Explain {} to a child in one short sentence.", "Tell me one surprising fact about {}, in one sentence.",
+            "Write a haiku about {}.", "Why do people love {}? Answer in one sentence.", "Describe {} in one vivid sentence.",
+            "Give me one catchy title for a podcast about {}.", "Write the first line of a novel about {}."],
+           ["rainbows", "black holes", "honey bees", "volcanoes", "jazz", "the Moon", "deep sea creatures", "coffee",
+            "old computers", "lighthouses", "thunderstorms", "chess", "bread", "the Roman Empire", "octopuses",
+            "bicycles", "northern lights", "cats", "time zones", "paper maps", "trains", "coral reefs"]),
+    "fr": (["Écris un haïku sur {}.", "Explique en une phrase ce que sont {}."],
+           ["les volcans", "les abeilles", "les trains", "les phares", "les nuages", "les étoiles"]),
+    "es": (["Escribe un haiku sobre {}.", "Cuéntame en una frase un dato curioso sobre {}."],
+           ["el mar", "las estrellas", "el café", "los gatos", "la Luna"]),
+}
 
 
 @dataclass
@@ -55,12 +80,20 @@ class Score:
     uid: int | None = None
     name: str = ""
     device: str = ""
-    work: float = 0.0  # layers x tokens served since the last epoch
+    earned: float = 0.0  # layers x tokens of completed requests, since the start
+    released: float = 0.0  # part of `earned` cleared by a passed audit (or wiped by a failed one)
+    work: float = 0.0  # layers x tokens released since the last epoch: what the score counts
     score: float = 0.0  # moving average of work per second
     audits_ok: int = 0
     audits_failed: int = 0
     streak: int = 0  # audits passed since joining or since the last failure
+    drawn: int = 0  # audits of this miner waiting or running
+    checked_at: float = 0.0  # time of its last passed audit: how long its pay has been waiting
     banned_until: float = 0.0
+
+    @property
+    def pending(self) -> float:
+        return self.earned - self.released
 
     @property
     def banned(self) -> bool:
@@ -76,19 +109,26 @@ def sse(kind: str, data) -> str:
     return f"event: {kind}\ndata: {json.dumps(data)}\n\n"
 
 
+def message(kind: str, data) -> str:
+    """The same over a WebSocket, which unlike server-sent events goes through every tunnel and proxy."""
+    return f"{kind}\n{json.dumps(data)}"
+
+
 class Validator:
     def __init__(self, a):
         self.a = a
         self.wallet = common.wallet(a.wallet, a.hotkey)
         self.hotkey = self.wallet.hotkey.ss58_address
         self.netuid = common.netuid()
-        self.router = Router(a.model, a.wire)
-        self.router.on_hop = self.paid
+        self.router = Router(a.model, a.wire, a.slots)
+        self.router.max_ctx = CTX_PER_SEQ
         self.router.on_failure = self.failed
         self.router.trusted = lambda w: self.score(w).streak >= PROBATION
-        self.prof = model_profile(a.model, a.quant)
+        self.prof = model_profile(a.model, a.quant, CTX_PER_SEQ * a.slots, a.slots)
         self.auditor = Auditor(gguf_path(a.model, a.quant), threads=a.audit_threads)
         self.pending_audits = 0
+        self.latest = {}  # hotkey -> the latest paid request of that miner, kept until it is drawn or replaced
+        self.idle_draw = 0.0
         self.audit_pool = ThreadPoolExecutor(max_workers=1)
         self.ref_lock = asyncio.Lock()  # audits and whole-model comparisons share the reference shards
         self.scores: dict[str, Score] = {}
@@ -100,12 +140,30 @@ class Validator:
         self.events = deque(maxlen=80)
         self.requests = deque(maxlen=30)
         self.tok_times = deque(maxlen=20000)
-        self.totals = {"requests": 0, "tokens": 0, "audits": 0}
+        self.totals = {"requests": 0, "tokens": 0, "audits": 0, "caught": 0}
+        self.last_audit = None
         self.subs: set[asyncio.Queue] = set()
         self.replan = asyncio.Event()
+        self.broken = False  # a device left, failed or was banned: replan whatever the gain
+        self.lines: list[list[tuple[str, int, int]]] = []  # the plan in force: (hotkey, l0, l1) of each device
+        self.manual: list[list[str]] | None = None  # demo: lines composed by hand, as miner hotkeys
+        self.paused = False  # demo: no device holds any layer, until the network is started again
         self.probe_lock = asyncio.Lock()
         self.started = self.last_epoch = time.time()
         self.ids = itertools.count(1)
+        # last measure of how the total time grows with the questions asked at once
+        self.curve_file = common.ROOT / ".localnet" / f"curve-{self.netuid}.json"
+        self.curve: dict | None = json.loads(self.curve_file.read_text()) if self.curve_file.exists() else None
+        # Phones sign with ed25519 (the scheme iOS provides), other hotkeys with sr25519. An address does not
+        # say which, and a request must not choose for itself: only the phones that joined here are on this list.
+        self.phones_file = common.ROOT / ".localnet" / f"phones-{self.netuid}.json"
+        self.phones: dict[str, str] = json.loads(self.phones_file.read_text()) if self.phones_file.exists() else {}
+        self.joining: dict[str, asyncio.Task] = {}
+        self.joins = deque(maxlen=JOINS_PER_HOUR)
+        self.sponsor = common.wallet(a.sponsor, "mac") if a.sponsor else None
+        self.router.testing = a.tests == "on"
+        self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
+        self.used = time.time()  # last request or audit
 
     # ---- live updates -------------------------------------------------------------------------
 
@@ -159,6 +217,9 @@ class Validator:
                     await self.epoch()
             except Exception as e:  # the chain may be briefly unreachable: keep serving
                 self.event(f"chain unreachable: {type(e).__name__} {e}", "warn")
+            if self.idle and self.auditor.shards and not self.pending_audits and time.time() - self.used > self.idle:
+                async with self.ref_lock:  # its copies of the audited layers load again at the next audit
+                    await asyncio.get_running_loop().run_in_executor(self.audit_pool, self.auditor.close)
             await asyncio.sleep(12)  # one testnet block; public RPC nodes allow about 1 request/s
 
     async def epoch(self):
@@ -191,8 +252,9 @@ class Validator:
 
     async def admit(self, ws: WebSocket) -> tuple[str | None, str]:
         try:
+            scheme = ED25519 if ws.headers.get(bt.http_auth.HEADER_HOTKEY) in self.phones else SR25519
             caller = bt.http_auth.verify(ws.headers, b"", method="GET", path="/ws",
-                                         self_hotkey_ss58=self.hotkey, expected_crypto_type=1)
+                                         self_hotkey_ss58=self.hotkey, expected_crypto_type=scheme)
         except bt.http_auth.AuthError as e:
             return None, f"authentication failed: {e}"
         hk = caller.hotkey_ss58
@@ -200,9 +262,50 @@ class Validator:
             await self.refresh()  # it may have registered a moment ago
         if hk not in self.uids:
             return None, "this hotkey is not registered on the subnet"
-        if any(w.hotkey == hk for w in self.router.workers):
-            return None, "this hotkey is already connected"
-        return hk, ""
+        for w in self.router.workers:
+            if w.hotkey == hk:  # it came back before we noticed it had left: the newest connection wins
+                await w.ws.close(code=4001, reason="replaced by a newer connection")
+        for _ in range(50):
+            if not any(w.hotkey == hk for w in self.router.workers):
+                return hk, ""
+            await asyncio.sleep(0.1)
+        return None, "this hotkey is already connected"
+
+    async def join(self, headers, body: bytes) -> dict:
+        """A phone asks for a place on the subnet. It proves its key; the sponsor wallet pays the registration."""
+        try:
+            hk = bt.http_auth.verify(headers, body, method="POST", path="/api/join", self_hotkey_ss58=self.hotkey,
+                                     expected_crypto_type=ED25519).hotkey_ss58
+        except bt.http_auth.AuthError as e:
+            raise HTTPException(401, f"authentication failed: {e}") from e
+        try:
+            name = str(json.loads(body or b"{}").get("name") or "iPhone")[:40]
+        except (ValueError, AttributeError) as e:
+            raise HTTPException(400, "send a JSON object with the name of the device") from e
+        if hk not in self.uids:
+            await self.refresh()
+        if hk in self.uids:
+            if hk not in self.phones:
+                raise HTTPException(403, "this address is on the subnet already, with another kind of key")
+            return {"status": "ready", "uid": self.uids[hk]}
+        task = self.joining.get(hk)
+        if task and not task.done():
+            return {"status": "registering"}
+        if task and not task.cancelled() and (task.exception() or not task.result().startswith(f"{name}: registered")):
+            self.joining.pop(hk)
+            raise HTTPException(502, "the chain refused the registration: try again")
+        if not self.sponsor:
+            raise HTTPException(403, "this validator does not register phones")
+        if len(self.joins) == JOINS_PER_HOUR and time.time() - self.joins[0] < 3600:
+            raise HTTPException(429, "many phones joined in the last hour: try again later")
+        self.joins.append(time.time())
+        self.phones[hk] = name
+        self.phones_file.parent.mkdir(exist_ok=True)
+        self.phones_file.write_text(json.dumps(self.phones))
+        self.event(f"{name} asks to join: registering it on subnet {self.netuid}", "join")
+        self.joining[hk] = asyncio.create_task(
+            self.chain(lambda c: devices.register(c, self.sponsor.get_coldkey(), hk, name)))
+        return {"status": "registering"}
 
     async def miner_socket(self, ws: WebSocket):
         hk, why = await self.admit(ws)
@@ -229,6 +332,7 @@ class Validator:
             await self.router.pump(w)
         finally:
             self.event(f"{w.name} left (uid {w.uid})", "leave", uid=w.uid)
+            self.broken = True
             self.replan.set()
 
     @staticmethod
@@ -236,14 +340,23 @@ class Validator:
         if w.role != "gone":
             w.role, w.failed_at = "failed", time.time()
 
-    def paid(self, w: Worker):
-        """A decode hop done: the miner earns its layers (the output head counts as ten layers)."""
-        if w.hotkey:  # not the validator's own copy of the model, when it compares
-            self.score(w).work += w.units
+    def assign(self, l0: int | None, l1: int | None) -> dict:
+        return {"op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
+                "n_ctx": CTX_PER_SEQ * self.a.slots, "n_seq": self.a.slots}
+
+    def check_shard(self, shard: dict, l0: int, l1: int):
+        """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
+        n = self.prof["n_layer"]
+        want = {"model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1, "n_layer": n,
+                "n_embd": self.prof["n_embd"], "first": l0 == 0, "last": l1 == n, "n_seq": self.a.slots}
+        wrong = {k: shard.get(k) for k, v in want.items() if shard.get(k) != v}
+        if wrong:
+            raise ValueError(f"loaded something else: {wrong}")
 
     def failed(self, w: Worker, error: Exception):
         self.fail(w)
         self.event(f"{w.name} failed a request ({error}): the request moves to another chain", "fail", uid=w.uid)
+        self.broken = True
         self.replan.set()
 
     async def probe(self, w: Worker):
@@ -252,38 +365,47 @@ class Validator:
         less the network's jitter blurs the cost of a layer."""
         per_layer = self.prof["layer_mib"][1] + self.prof["ctx_mib"][1]
         k = int(min(8, self.prof["n_layer"] - 2, max(2, (w.hello["mem_mib"] - OVERHEAD_MIB) / 2 / per_layer)))
+        while w.seqs:  # requests of a line it was on before it failed are still ending
+            await asyncio.sleep(0.2)
         self.event(f"measuring {w.name} on layers 1–{k} of the model", "probe", uid=w.uid)
         try:
             t = {}
             for n in (1, k):
-                h, _ = await w.call({"op": "assign", "model": self.a.model, "quant": self.a.quant,
-                                     "l0": 1, "l1": 1 + n}, timeout=1800)
+                h, _ = await w.call(self.assign(1, 1 + n), timeout=1800)
+                self.check_shard(h["shard"], 1, 1 + n)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probe_lock:  # one at a time: devices sharing a host slow each other down
                     t[n] = await self.measure(w)
-            w.unit_ms = max((t[k] - t[1]) / (k - 1), 0.01)
-            w.base_ms = max(t[1] - w.unit_ms, 0.0)
-            w.ms, w.role = t[k], "standby"
+            (h1, c1), (hk, ck) = t[1], t[k]
+            # A few layers of a fast device cost less than the jitter of its network: our clock alone could
+            # find them free, and hand it most of the model. Its own reports then set the cost (they can
+            # only make it look slower), and at least half of what it computes on k layers is the layers.
+            w.unit_ms = w.floor_ms = max((hk - h1) / (k - 1), (ck - c1) / (k - 1), ck / k / 2, 0.01)
+            w.base_ms = max(h1 - w.unit_ms, 0.0)
+            w.engine_ms = max(min(c1 - w.unit_ms, ck - k * w.unit_ms), 0.0)  # its fixed compute cost, as it reports it
+            w.ms, w.role = hk, "standby"
             self.event(f"{w.name}: {w.unit_ms:.2f} ms per layer, plus {w.base_ms:.1f} ms per hop", "probe", uid=w.uid)
         except Exception as e:
             self.fail(w)
             self.event(f"{w.name} could not load the model: {e}", "fail", uid=w.uid)
         self.replan.set()
 
-    async def measure(self, w: Worker, n: int = 8) -> float:
-        """Decode time of a worker's shard, on our clock: its own benchmark is not trusted."""
+    async def measure(self, w: Worker, n: int = 8) -> tuple[float, float]:
+        """Decode time of a worker's shard on our clock (its own benchmark is not trusted), and the
+        compute time it reports for it."""
         x = np.random.default_rng(0).normal(0, 0.1, (n, w.shard["n_embd"]))  # the probe shard takes hidden states
         step = lambda pos, rows: w.call({"op": "forward", "seq": 0, "pos": pos, "n": len(rows), "out": "h",
                                          "dtype": self.a.wire}, to_bytes(rows, self.a.wire), timeout=60)
         await step(0, x)  # prefill
-        times = []
-        for i in range(2 * n):  # the first half warms up the device (a GPU clocks down when idle)
+        times, computes = [], []
+        for i in range(4 * n):  # the first quarter warms up the device (a GPU clocks down when idle)
             t0 = time.perf_counter()
-            await step(n + i, x[i % n:i % n + 1])
+            h, _ = await step(n + i, x[i % n:i % n + 1])
             times.append((time.perf_counter() - t0) * 1000)
-        times = times[n:]
+            computes.append(float(h.get("ms") or 0.0))
         await w.call({"op": "reset", "seq": 0}, timeout=10)
-        return float(np.median(times))
+        # the rest of the network goes on working meanwhile: its queues only ever add time
+        return float(np.percentile(times[n:], 25)), float(np.percentile(computes[n:], 25))
 
     async def planner_loop(self):
         last = 0.0
@@ -293,6 +415,9 @@ class Validator:
             except TimeoutError:
                 pass
             await asyncio.sleep(1.0)  # devices that join together are planned together
+            if self.paused:
+                await self.empty()
+                continue
             for w in self.router.workers:
                 if w.role == "banned" and not self.score(w).banned or w.role == "failed" and time.time() - w.failed_at > 60:
                     w.role = "new"  # the ban is over, or it may have recovered: measure it again
@@ -301,31 +426,64 @@ class Validator:
                     asyncio.create_task(self.probe(w))
             if any(w.role in ("probing", "loading") for w in self.router.workers):
                 continue  # plan with every device measured and loaded; the request to replan stays set
-            forced = self.replan.is_set()
+            # broken lines are replanned at once; a device that joined (or came back) is placed if that pays
+            forced = self.broken or not self.router.chains()
+            due = self.replan.is_set()
+            self.broken = False
             self.replan.clear()
-            if forced or time.time() - last > 60:
+            if forced or due or time.time() - last > REOPTIMIZE_S:
                 last = time.time()
                 try:
-                    await self.apply_plan(forced)
+                    await self.apply_plan(0.0 if forced or self.manual is not None else JOIN_GAIN if due else REOPTIMIZE_GAIN)
                 except Exception as e:
                     self.event(f"planning failed: {type(e).__name__} {e}", "warn")
 
-    async def apply_plan(self, forced: bool):
+    async def apply_plan(self, gain: float):
         devs = [w for w in self.router.workers
                 if w.unit_ms is not None and w.role in ("serve", "standby") and not self.score(w).banned]
         if not devs:
+            self.lines = []
             return
-        chains, standby = plan([Device(w.hotkey, w.hello["mem_mib"], w.unit_ms, w.base_ms) for w in devs], self.prof)
+        dev = lambda w: Device(w.hotkey, w.hello["mem_mib"], w.unit_ms, w.base_ms)
+        if self.manual is None:
+            chains, standby = await asyncio.to_thread(plan, [dev(w) for w in devs], self.prof, self.a.slots)
+        else:  # a line that lost a device goes on without it if the others can hold the model
+            lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof) for line in self.manual]
+            chains = [c for c in lines if c]
+            used = {d.id for c in chains for d, _, _ in c}
+            standby = [dev(w) for w in devs if w.hotkey not in used]
+        if any(w.role not in ("serve", "standby") for w in devs):  # one left while we planned: plan again
+            self.broken = True
+            self.replan.set()
+            return
         target = {d.id: (a, b) for c in chains for d, a, b in c}
         current = {w.hotkey: (w.shard["l0"], w.shard["l1"]) for w in devs if w.role == "serve"}
-        if target == current:
-            return
         n = self.prof["n_layer"]
-        if not forced:  # moving layers costs a reload: only for a clear gain
-            now = sum(1000 / sum(w.ms for w in c) for c in self.router.chains())
-            if sum(1000 / chain_ms(c, n) for c in chains) < 1.25 * now:
+        # moving layers costs a reload: only for a clear gain, from the same measured values, or to give
+        # work to a device that has none
+        if gain and target != current and len(standby) >= sum(w.role == "standby" for w in devs):
+            now = sum(capacity([(dev(w), w.shard["l0"], w.shard["l1"]) for w in c], n, self.a.slots)
+                      for c in self.router.chains())
+            if sum(capacity(c, n, self.a.slots) for c in chains) < gain * now:
                 return
         by = {w.hotkey: w for w in devs}
+        # a phone downloads only the layers it will hold: before anything moves, while the lines go on working
+        fetch = [by[hk].call({**self.assign(*want), "op": "fetch"}, timeout=1800) for hk, want in target.items()
+                 if by[hk].hello.get("partial") and current.get(hk) != want]
+        if fetch:
+            fetching = asyncio.gather(*fetch, return_exceptions=True)
+            while not fetching.done() and not self.broken:
+                await asyncio.sleep(0.2)
+            fetching.cancel()
+            if self.broken or any(w.role not in ("serve", "standby") for w in devs):
+                self.broken = True
+                self.replan.set()
+                return
+        self.lines = [[(d.id, a, b) for d, a, b in c] for c in chains]
+        for w in devs:
+            w.line = next((i for i, line in enumerate(self.lines) if any(w.hotkey == hk for hk, _, _ in line)), None)
+        if target == current:
+            return
         names = lambda c: " → ".join(f"{by[d.id].name} [{a},{b})" for d, a, b in c)
         self.event(f"new plan: {len(chains)} chain(s)" + "".join(f"; {names(c)}" for c in chains)
                    + (f"; standby: {', '.join(by[d.id].name for d in standby)}" if standby else ""), "plan")
@@ -334,15 +492,47 @@ class Validator:
             if current.get(hk) != want and not (want is None and w.role == "standby"):
                 asyncio.create_task(self.reassign(w, want))
 
+    async def empty(self):
+        """Network stopped: every device drops its layers, the auditor its copies."""
+        self.lines = []
+        for w in self.router.workers:
+            if w.role in ("serve", "standby") and w.shard:
+                w.role = "loading"
+                asyncio.create_task(self.reassign(w, None))
+        if self.auditor.shards and not self.pending_audits:
+            async with self.ref_lock:
+                await asyncio.get_running_loop().run_in_executor(self.audit_pool, self.auditor.close)
+
+    def compose(self, lines: list[list[int]] | None):
+        """Demo: replaces the planner's lines by these (miner uids), or gives the planner back its job."""
+        if lines is None:
+            self.manual = None
+        else:
+            if self.router.testing:
+                raise HTTPException(409, "switch the automatic requests off first")
+            by = {w.uid: w for w in self.router.workers if w.unit_ms is not None and not self.score(w).banned}
+            used = [u for line in lines for u in line]
+            if len(used) != len(set(used)) or not set(used) <= set(by):
+                raise HTTPException(409, "a device is missing, not measured yet, or on two lines")
+            for i, line in enumerate(lines):
+                devs = [Device(by[u].hotkey, by[u].hello["mem_mib"], by[u].unit_ms, by[u].base_ms) for u in line]
+                if not devs or not balance(devs, self.prof):
+                    raise HTTPException(409, f"line {i + 1} cannot hold the model: add a device, or one with more "
+                                             "memory (both ends of a line need some extra)")
+            self.manual = [[by[u].hotkey for u in line] for line in lines]
+        self.broken = True
+        self.replan.set()
+
     async def reassign(self, w: Worker, want: tuple[int, int] | None):
-        w.role = "loading"  # leaves the chains now; a request it is serving finishes first
-        while w.busy:
-            await asyncio.sleep(0.2)
-        w.busy = True
+        w.role = "loading"  # leaves the lines now
+        w.moving = not self.paused  # users' answers go on on another line; network stopped: none left, they finish here
+        while w.seqs:
+            await asyncio.sleep(0.05)
+        w.moving = False
         try:
-            h, _ = await w.call({"op": "assign", "model": self.a.model, "quant": self.a.quant,
-                                 "l0": want and want[0], "l1": want and want[1]}, timeout=1800)
+            h, _ = await w.call(self.assign(want and want[0], want and want[1]), timeout=1800)
             if h["shard"]:
+                self.check_shard(h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
                 self.event(f"{w.name} serves layers [{want[0]},{want[1]})"
                            + (" + output head" if want[1] == self.prof["n_layer"] else ""), "assign", uid=w.uid)
@@ -353,25 +543,30 @@ class Validator:
             self.fail(w)
             self.event(f"{w.name} could not load layers {want}: {e}", "fail", uid=w.uid)
         finally:
-            w.busy = False
             await self.router.notify()
 
     # ---- requests ------------------------------------------------------------------------------
 
     async def run_request(self, req: GenerateRequest, organic: bool, emit=None, want: list[int] | None = None) -> dict:
         entry = {"id": next(self.ids), "t": time.time(), "kind": "user" if organic else "validation",
-                 "prompt": req.prompt[:120], "status": "running"}
+                 "prompt": req.prompt[:400], "status": "running", "text": "", "tokens": 0}
         self.requests.appendleft(entry)
-        self.publish("request", entry)
-        audit = {}  # every call is recorded; which miner, if any, is audited is drawn once the request is over
+        self.publish("request", dict(entry))
+        self.used = time.time()
+        audit = []  # every call is recorded; which miner, if any, is audited is drawn once the request is over
 
         def on(kind, **d):
             if kind == "chain":
                 entry["chain"] = [x["uid"] for x in d["chain"]]
-                self.publish("request", entry)
+                self.publish("request", dict(entry))
             elif kind == "token":
                 self.tok_times.append(time.time())
-                self.publish("pulse", {"chain": entry.get("chain"), "hops": d["hops"]})
+                entry["text"] = (entry["text"] + d["text"])[-4000:]
+                entry["tokens"] += 1
+                self.publish("pulse", {"req": entry["id"], "kind": entry["kind"], "chain": entry.get("chain"),
+                                       "detail": d["detail"], "n": d["n"], "text": d["text"]})
+            elif kind == "prefill":
+                self.publish("prefill", {"req": entry["id"], "kind": entry["kind"], "chain": entry.get("chain"), **d})
             elif kind == "failover":
                 entry["failovers"] = entry.get("failovers", 0) + 1
             if emit:
@@ -381,52 +576,117 @@ class Validator:
             res = await self.router.generate(req, on, audit, organic, want=want)
         except Exception as e:
             entry.update(status="failed", error=str(getattr(e, "detail", e)))
-            self.publish("request", entry)
+            self.publish("request", dict(entry))
             raise
         self.totals["requests"] += 1
         self.totals["tokens"] += res["tokens"]
         entry.update(status="done", tokens=res["tokens"], tok_s=res["decode_tok_s"], ttft_ms=res["ttft_ms"],
-                     text=res["text"][:200])
-        new = [w for w in audit if not self.router.trusted(w)]
-        # devices on probation are audited whenever the auditor has time, the least proven first
-        if self.pending_audits < 2 and (new or random.random() < self.a.audit_rate):
-            w = min(new, key=lambda w: (self.score(w).streak, random.random())) if new else random.choice(list(audit))
+                     text=res["text"][:4000])
+        draws = []
+        for w, l0, l1, calls in audit:  # the request is complete: its miners are owed their layers for every token they made
+            work = (w, l0, l1, calls, entry)
+            if self.router.trusted(w):
+                self.score(w).earned += units(l0, l1, self.prof["n_layer"]) * sum(1 for _, x, _, _ in calls if len(x) == 1)
+                self.latest[w.hotkey] = work
+            elif self.score(w).drawn < PROBATION_DRAWS:  # on probation: unpaid, and every request is drawn
+                draws.append(work)
+        # then, now and then or whenever the auditor is idle, one paid miner of the whole network, on its
+        # latest request, the longer its pay has waited the likelier: a small device is paid as often as a
+        # big one. Draws wait in line for the auditor, never skipped however busy it is: no moment is unchecked
+        now = time.time()
+        idle = self.pending_audits == 0 and now - self.idle_draw > IDLE_AUDIT_S
+        owed = [k for k in self.latest if self.scores[k].pending > 0 and not self.scores[k].drawn]
+        if owed and (idle or random.random() < self.a.audit_rate):
+            self.idle_draw = now if idle else self.idle_draw
+            wait = [now - self.scores[k].checked_at for k in owed]
+            draws.append(self.latest.pop(random.choices(owed, weights=wait)[0]))
+        for w, l0, l1, calls, e in draws:
+            s = self.score(w)
+            s.drawn += 1
             self.pending_audits += 1
-            entry["audit"] = {"uid": w.uid, "status": "running"}
-            asyncio.create_task(self.audit(w, w.shard["l0"], w.shard["l1"], audit[w], entry))
-        self.publish("request", entry)
+            e["audit"] = {"uid": w.uid, "status": "running"}
+            self.publish("audit", {"uid": w.uid, "l0": l0, "l1": l1, "status": "running", "req": e["id"]})
+            self.publish("request", dict(e))
+            asyncio.create_task(self.audit(w, l0, l1, calls, e, s.earned))
+        self.publish("request", dict(entry))
         return res
 
-    async def audit(self, w: Worker, l0: int, l1: int, calls: list, entry: dict):
+    async def audit(self, w: Worker, l0: int, l1: int, calls: list, entry: dict, mark: float):
+        """Replays one miner's part of a request. A pass releases what the miner earned up to the draw
+        (`mark`); a failure wipes what it is owed and its score, and bans it, longer each time."""
         try:
             async with self.ref_lock:
-                ok, why = await asyncio.get_running_loop().run_in_executor(
+                ok, why, seen = await asyncio.get_running_loop().run_in_executor(
                     self.audit_pool, self.auditor.replay, l0, l1, calls)
         except Exception as e:  # our reference failed, not the miner: no verdict
             entry["audit"] = {"uid": w.uid, "status": "error", "why": str(e)}
+            self.publish("audit", {"uid": w.uid, "l0": l0, "l1": l1, "status": "error", "req": entry["id"]})
             self.event(f"audit of {w.name} could not run: {e}", "warn", uid=w.uid)
             return
         finally:
+            self.used = time.time()
             self.pending_audits -= 1
+            self.score(w).drawn -= 1
         s = self.score(w)
         self.totals["audits"] += 1
         entry["audit"] = {"uid": w.uid, "status": "pass" if ok else "fail", "why": why}
-        self.publish("request", entry)
+        self.publish("request", dict(entry))
+        self.last_audit = {"uid": w.uid, "name": w.name, "l0": l0, "l1": l1, "status": entry["audit"]["status"],
+                           "why": why, "req": entry["id"], "t": time.time(), **seen}
+        self.publish("audit", self.last_audit)
         if ok:
             s.audits_ok += 1
             s.streak += 1
+            s.work += max(mark - s.released, 0.0)
+            s.released = max(s.released, mark)
+            s.checked_at = time.time()
             self.event(f"audit passed: {w.name} layers [{l0},{l1}): {why}"
-                       + (" (probation over: it now serves users)" if s.streak == PROBATION else ""), "audit", uid=w.uid)
+                       + (" (probation over: from now on it is paid and serves users)" if s.streak == PROBATION else ""),
+                       "audit", uid=w.uid)
+            return
+        if s.banned:  # already caught: other audits of the same work, waiting in line, are not new offences
+            s.released = s.earned
             return
         s.audits_failed += 1
+        self.totals["caught"] += 1
         s.streak = 0
-        s.banned_until = time.time() + self.a.ban
-        s.score = s.work = 0.0
+        ban = self.a.ban * 2 ** (s.audits_failed - 1)
+        s.banned_until = time.time() + ban
+        s.released, s.score, s.work = s.earned, 0.0, 0.0
         if w.role != "gone":
             w.role = "banned"
-        self.event(f"AUDIT FAILED: {w.name} layers [{l0},{l1}): {why}. Score reset, banned for "
-                   f"{self.a.ban // 60:.0f} min", "cheat", uid=w.uid)
+        self.event(f"AUDIT FAILED: {w.name} layers [{l0},{l1}): {why}. Score and unpaid work wiped, banned for "
+                   f"{ban / 60:.0f} min", "cheat", uid=w.uid)
+        self.broken = True
         self.replan.set()
+
+    async def measure_curve(self):
+        """How long N questions asked at the same moment take in all, next to N times one question: a line
+        works on several at once, each device on a different one."""
+        was, self.router.testing = self.router.testing, False
+        self.curve = {"points": [], "tokens": CURVE_TOKENS, "done": False, "t": time.time()}
+        try:
+            while any(w.seqs for w in self.router.workers):
+                await asyncio.sleep(0.1)
+            prompts = [f"Write a long article about {topic}." for topic in PROMPTS["en"][1]] * 4  # none ends early
+            for n in CURVE:
+                best = None
+                for _ in range(3):  # the best of three runs: whatever else these devices do only adds time
+                    t0 = time.perf_counter()
+                    res = await asyncio.gather(*(self.run_request(GenerateRequest(
+                        prompt=p, max_tokens=CURVE_TOKENS, temperature=0.8, seed=random.getrandbits(32)), organic=True)
+                        for p in random.sample(prompts, n)))
+                    s = (time.perf_counter() - t0) * CURVE_TOKENS * n / sum(r["tokens"] for r in res)  # some answers end early
+                    best = min(best or s, s)
+                self.curve["points"].append({"n": n, "s": round(best, 2)})
+                self.publish("curve", self.curve)
+        except Exception as e:
+            self.event(f"load measure stopped: {getattr(e, 'detail', e)}", "warn")
+        finally:
+            self.curve["done"] = True
+            self.curve_file.write_text(json.dumps(self.curve))
+            self.router.testing = was
+            self.publish("curve", self.curve)
 
     async def reference(self, req: GenerateRequest) -> dict:
         """The same request on the validator's own copy of the whole model."""
@@ -440,16 +700,27 @@ class Validator:
             return await self.router.generate(req, chain=[LocalWorker(engine, shard, self.audit_pool)])
 
     async def synthetic_loop(self):
-        """Validation traffic: keeps every chain busy enough to measure, pay and audit its miners."""
-        running: set[asyncio.Task] = set()
+        """Validation traffic keeps every line at its depth, whatever users do: every device works all
+        the time and earns what its speed allows. A user request takes the place of a validation one."""
         while True:
-            await asyncio.sleep(self.a.synthetic)
-            running = {t for t in running if not t.done()}
-            if self.router.waiting or len(running) >= len(self.router.chains()):
-                continue
-            req = GenerateRequest(prompt=random.choice(TASKS).format(random.choice(TOPICS)), max_tokens=24,
-                                  temperature=0.8, seed=random.getrandbits(32))
-            running.add(asyncio.create_task(self.quiet(self.run_request(req, organic=False))))
+            await asyncio.sleep(0.2 if self.a.slots > 1 else self.a.synthetic)
+            if self.paused or self.pending_audits >= PAUSE_AUDITS:
+                continue  # traffic never outgrows what the validator can audit
+            for line in self.router.chains():
+                inflight = max(len(w.seqs) for w in line)
+                if not self.router.tests_on(line) or not self.router.testing and inflight:
+                    continue  # switched off: one short test at a time, only to prove a new device
+                if self.a.slots == 1:  # version 0: one request per line, users first
+                    if self.router.waiting or inflight:
+                        continue
+                elif inflight >= depth(*self.router.line_ms(line), self.a.slots):
+                    continue
+                tasks, topics = PROMPTS[random.choices(["en", "fr", "es"], weights=[6, 1, 1])[0]]
+                size = PROBATION_TOKENS if not all(map(self.router.trusted, line)) else VALIDATION_TOKENS
+                req = GenerateRequest(prompt=random.choice(tasks).format(random.choice(topics)),
+                                      max_tokens=size if self.a.slots > 1 else 24,
+                                      temperature=0.8, seed=random.getrandbits(32))
+                asyncio.create_task(self.quiet(self.run_request(req, organic=False, want=[w.uid for w in line])))
 
     @staticmethod
     async def quiet(coro):
@@ -460,34 +731,75 @@ class Validator:
 
     # ---- dashboard -----------------------------------------------------------------------------
 
-    def snapshot(self) -> dict:
+    def operator(self, r: Request) -> bool:
+        """Who may stop, plug or rewire the network: anyone on a simulation; on a real network, only someone at
+        this computer, never a visitor who came through the public tunnel (it adds the headers below)."""
+        local = r.client and r.client.host in ("127.0.0.1", "::1")
+        return self.a.demo or bool(local and not {"cf-connecting-ip", "x-forwarded-for"} & set(r.headers))
+
+    def snapshot(self, operator: bool = False) -> dict:
         now = time.time()
         chains = self.router.chains()
         where = {w: i for i, c in enumerate(chains) for w in c}
-        devices = []
+        listed = []
+        speed = {w: 1000 / w.unit_ms for w in self.router.workers
+                 if w.unit_ms and w.role in ("serve", "standby", "loading") and not self.score(w).banned}
+        total_score = sum(s.score for s in self.scores.values()) or 1.0
         for w in self.router.workers:
             s = self.score(w)
-            devices.append({**w.describe(), "chain": where.get(w), "score": round(s.score, 2),
+            listed.append({**w.describe(), "chain": where.get(w), "score": round(s.score, 2),
                             "audits_ok": s.audits_ok, "audits_failed": s.audits_failed, "banned": s.banned,
-                            "probation": max(PROBATION - s.streak, 0),
+                            "probation": max(PROBATION - s.streak, 0), "in_flight": len(w.seqs),
+                            "pending": round(s.pending), "earned": round(s.earned), "drawn": s.drawn,
+                            "phone": w.hotkey in self.phones,
+                            "busy_share": self.busy(w, now),
+                            "pay_share": round(s.score / total_score, 4),
+                            "compute_share": round(speed[w] / sum(speed.values()), 4) if w in speed else None,
                             "weight": self.onchain.get(w.uid), "incentive": self.incentive.get(w.uid)})
         online = {w.hotkey for w in self.router.workers}
         for hk, s in self.scores.items():  # miners that left keep their score until it decays
             if hk not in online:
-                devices.append({"name": s.name, "device": s.device, "uid": s.uid, "hotkey": hk, "role": "offline",
+                listed.append({"name": s.name, "device": s.device, "uid": s.uid, "hotkey": hk, "role": "offline",
                                 "score": round(s.score, 2), "audits_ok": s.audits_ok,
                                 "audits_failed": s.audits_failed, "banned": s.banned,
                                 "weight": self.onchain.get(s.uid), "incentive": self.incentive.get(s.uid)})
-        recent = [t for t in self.tok_times if now - t < 10]
+        recent = [t for t in self.tok_times if now - t < 5]
+        by = {w.hotkey: w for w in self.router.workers}
+        # the plan, with the devices still loading their layers: how the lines form
+        lines = [[{"uid": self.uids.get(hk), "l0": a, "l1": b,
+                   "ready": (w := by.get(hk)) is not None and w.role == "serve" and (w.shard["l0"], w.shard["l1"]) == (a, b)}
+                  for hk, a, b in line] for line in self.lines]
         return {
-            "network": common.NETWORK, "netuid": self.netuid, "block": self.block, "model": self.a.model,
+            "network": common.NETWORK, "netuid": self.netuid, "testnet_netuid": common.TESTNET_NETUID,
+            "ui": max(int(p.stat().st_mtime) for p in STATIC.iterdir()),  # a page older than this reloads itself
+            "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit,
+            "need_mib": round(sum(self.prof["layer_mib"]) + sum(self.prof["ctx_mib"]) + self.prof["embed_mib"]
+                              + self.prof["head_mib"] + OVERHEAD_MIB), "block": self.block, "model": self.a.model,
             "model_name": MODELS[self.a.model]["hf"].split("/")[-1], "quant": self.a.quant,
-            "n_layer": self.prof["n_layer"], "wire": self.a.wire, "validator": {"hotkey": self.hotkey, "uid": self.my_uid},
-            "devices": devices, "chains": [{"uids": [w.uid for w in c], "ms": round(sum(w.ms for w in c), 1)} for c in chains],
+            "n_layer": self.prof["n_layer"], "wire": self.a.wire, "n_embd": self.prof["n_embd"],
+            "validator": {"hotkey": self.hotkey, "uid": self.my_uid, "auditing": self.pending_audits,
+                          "audit_rate": self.a.audit_rate, "probation": PROBATION, "slots": self.a.slots,
+                          "demo": self.a.demo, "operator": operator, "testing": self.router.testing, "paused": self.paused,
+                          "manual": self.manual is not None,
+                          "lab": bool(self.a.lab),
+                          "pause_audits": PAUSE_AUDITS, "refuse_audits": REFUSE_AUDITS},
+            "devices": listed, "curve": self.curve, "chains": [self.line_info(c) for c in chains],
             "requests": list(self.requests)[:20], "events": list(self.events)[-40:],
-            "stats": {**self.totals, "tok_s": round(len(recent) / 10, 1), "weights_block": self.weights_block,
+            "stats": {**self.totals, "tok_s": round(len(recent) / 5, 1), "weights_block": self.weights_block,
                       "uptime_s": round(now - self.started)},
         }
+
+    @staticmethod
+    def busy(w: Worker, now: float, window: float = 30.0) -> float:
+        """Share of the last 30 s a device spent computing for its lines."""
+        return round(min(sum(ms for t, ms in w.work if now - t < window) / 1000 / window, 1.0), 3)
+
+    def line_info(self, line: list[Worker]) -> dict:
+        c, L = self.router.line_ms(line)
+        d = depth(c, L, self.a.slots)
+        return {"uids": [w.uid for w in line], "ms": round(L, 1), "stage_ms": round(c, 1), "depth": d,
+                "in_flight": max(len(w.seqs) for w in line),
+                "tok_s": round(1000 / L if self.a.slots == 1 else min(d * 1000 / L, 1000 / c), 1)}
 
     def app(self) -> FastAPI:
         app = FastAPI(title="BLIN validator")
@@ -498,39 +810,114 @@ class Validator:
 
         @app.get("/")
         def index():
-            return FileResponse(STATIC / "index.html")
+            return FileResponse(STATIC / "index.html", headers=FRESH)
+
+        @app.get("/static/{name}")
+        def static(name: str):
+            if name not in {p.name for p in STATIC.iterdir()}:
+                raise HTTPException(404)
+            return FileResponse(STATIC / name, headers=FRESH)
 
         @app.get("/api/identity")
         def identity():
             return {"hotkey": self.hotkey, "netuid": self.netuid, "model": self.a.model, "quant": self.a.quant}
 
         @app.get("/api/state")
-        def state():
-            return self.snapshot()
+        async def state(request: Request):  # on the event loop: a thread would read what requests are writing
+            return self.snapshot(self.operator(request))
 
-        @app.get("/api/stream")
-        async def stream():
+        @app.websocket("/api/live")
+        async def live(ws: WebSocket, every: float = 1.0):  # a phone on a mobile network takes fewer states
+            op, every = self.operator(ws), min(max(every, 1.0), 30.0)
             q: asyncio.Queue = asyncio.Queue(maxsize=1000)
+            await ws.accept()
             self.subs.add(q)
+            gone, next_state = asyncio.create_task(ws.receive()), 0.0  # a viewer says nothing but that it leaves
+            try:
+                while not gone.done():
+                    if time.time() >= next_state:
+                        await ws.send_text(message("state", self.snapshot(op)))
+                        next_state = time.time() + every
+                    try:
+                        await ws.send_text(message(*await asyncio.wait_for(q.get(), max(next_state - time.time(), 0.01))))
+                    except TimeoutError:
+                        pass
+            except (WebSocketDisconnect, RuntimeError):
+                pass
+            finally:
+                gone.cancel()
+                self.subs.discard(q)
 
-            async def gen():
-                try:
-                    yield sse("state", self.snapshot())
-                    next_state = time.time() + 1
-                    while True:
-                        try:
-                            kind, data = await asyncio.wait_for(q.get(), max(next_state - time.time(), 0.01))
-                            yield sse(kind, data)
-                        except TimeoutError:
-                            yield sse("state", self.snapshot())
-                            next_state = time.time() + 1
-                finally:
-                    self.subs.discard(q)
+        def controls(request: Request):
+            if not self.operator(request):
+                raise HTTPException(403, "only the operator of this validator can do that, from its own computer")
 
-            return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+        operator_only = [Depends(controls)]
 
-        @app.post("/api/generate")
-        async def generate(req: ApiRequest):
+        @app.post("/api/join")
+        async def join(request: Request):
+            return await self.join(request.headers, await request.body())
+
+        @app.post("/api/curve", dependencies=operator_only)
+        async def curve(_: dict = Body()):
+            if self.curve and not self.curve["done"]:
+                raise HTTPException(409, "already measuring")
+            asyncio.create_task(self.measure_curve())
+            return {"ok": True}
+
+        @app.post("/api/testing", dependencies=operator_only)
+        async def testing(on: bool = Body(embed=True)):
+            self.router.testing = on
+            if on and self.manual is not None:
+                self.compose(None)
+            self.event(f"validator test requests switched {'on' if on else 'off'}")
+            return {"on": on}
+
+        @app.post("/api/lines", dependencies=operator_only)
+        async def lines(lines: list[list[int]] | None = Body(embed=True)):
+            self.compose(lines)
+            return {"ok": True}
+
+        @app.post("/api/pause", dependencies=operator_only)
+        async def pause(on: bool = Body(embed=True)):
+            self.paused = on
+            self.event("network stopped: every device frees its memory" if on else "network started: devices load their layers")
+            self.broken = True
+            self.replan.set()
+            return {"on": on}
+
+        def lab(path: str, body=None):
+            if not self.a.lab:
+                raise HTTPException(404, "this network is not a simulation")
+            req = urllib.request.Request(self.a.lab + path, None if body is None else json.dumps(body).encode(),
+                                         {"content-type": "application/json"})
+            try:
+                return json.load(urllib.request.urlopen(req, timeout=300))
+            except urllib.error.HTTPError as e:
+                raise HTTPException(e.code, json.load(e).get("detail")) from e
+            except OSError as e:
+                raise HTTPException(502, f"the simulation lab does not answer: {e}") from e
+
+        @app.get("/api/lab", dependencies=operator_only)
+        def lab_list():
+            return lab("/devices")
+
+        @app.post("/api/lab", dependencies=operator_only)
+        def lab_put(device: dict = Body()):  # checked by the lab
+            return lab("/devices", device)
+
+        @app.post("/api/lab/{name}/{action}", dependencies=operator_only)
+        def lab_act(name: str, action: str, _: dict = Body()):  # a JSON body: other sites cannot send one
+            return lab(f"/devices/{quote(name, safe='')}/{quote(action, safe='')}", {})
+
+        def answer(req: ApiRequest, operator: bool) -> asyncio.Queue:
+            """Starts a request. What happens to it comes in the queue, then None."""
+            if self.paused:
+                raise HTTPException(409, "the network is stopped: start it first")
+            if self.pending_audits >= REFUSE_AUDITS:
+                raise HTTPException(503, "the validator is checking work it already served: try again in a few seconds")
+            if not operator:  # picking a line or running the whole model here are for tests
+                req.line, req.compare = None, False
             q: asyncio.Queue = asyncio.Queue()
 
             async def run():
@@ -546,6 +933,26 @@ class Validator:
                     q.put_nowait(None)
 
             asyncio.create_task(run())
+            return q
+
+        @app.websocket("/api/generate")
+        async def ask(ws: WebSocket):
+            await ws.accept()
+            try:
+                q = answer(ApiRequest.model_validate_json(await ws.receive_text()), self.operator(ws))
+                while (item := await q.get()) is not None:
+                    await ws.send_text(message(*item))
+            except ValidationError:
+                await ws.send_text(message("error", {"message": "this question is not valid"}))
+            except HTTPException as e:
+                await ws.send_text(message("error", {"message": e.detail}))
+            except (WebSocketDisconnect, RuntimeError):
+                return
+            await ws.close()
+
+        @app.post("/api/generate")
+        async def generate(req: ApiRequest, request: Request):
+            q = answer(req, self.operator(request))
 
             async def gen():
                 while (item := await q.get()) is not None:
@@ -560,11 +967,14 @@ class Validator:
         if self.my_uid is None:
             raise SystemExit(f"validator hotkey {self.hotkey} is not registered on subnet {self.netuid}")
         await self.serve_endpoint()
+        if self.a.public_url:
+            ok = await self.chain(lambda c: common.publish_url(c, self.wallet, self.a.public_url))
+            self.event(f"public address {self.a.public_url} {'is' if ok else 'could NOT be written'} on chain")
         for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop()):
             asyncio.create_task(coro)
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
         config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning",
-                                ws_max_size=64 * 1024 * 1024, timeout_graceful_shutdown=2)  # SSE streams never end
+                                ws_max_size=64 * 1024 * 1024, timeout_graceful_shutdown=2)  # live feeds never end
         try:
             await uvicorn.Server(config).serve()
         finally:
@@ -582,11 +992,22 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--external-ip", help="address published on chain (default: this machine's)")
     ap.add_argument("--external-port", type=int)
+    ap.add_argument("--public-url", help="https address of this validator (a tunnel), written on chain for the miners")
+    ap.add_argument("--sponsor", metavar="WALLET", help="register the phones that ask to join, paid by this wallet "
+                                                       "(test networks only, see blin/devices.py)")
     ap.add_argument("--epoch", type=float, default=30, help="minimum seconds between weight updates (the "
                                                             "chain's rate limit applies on top)")
-    ap.add_argument("--audit-rate", type=float, default=0.3, help="share of requests audited")
-    ap.add_argument("--ban", type=float, default=600, help="seconds a cheater is excluded")
-    ap.add_argument("--synthetic", type=float, default=1.0, help="seconds between validation requests (per idle chain)")
+    ap.add_argument("--audit-rate", type=float, default=0.3, help="chance that a completed request draws one paid "
+                                                                 "miner for an audit (miners on probation: always)")
+    ap.add_argument("--ban", type=float, default=600, help="seconds a cheater is excluded, doubled at each new failure")
+    ap.add_argument("--slots", type=int, default=SLOTS, help="requests a line carries at once (1 = version 0: "
+                                                            "one request per line)")
+    ap.add_argument("--synthetic", type=float, default=1.0, help="with --slots 1: seconds between validation requests")
+    ap.add_argument("--demo", action="store_true", help="let dashboard users pick a line and compare with the "
+                                                       "whole model run here")
+    ap.add_argument("--tests", choices=["on", "off"], default="on", help="with --demo: start without the validator's "
+                                                                       "own requests, but those that prove new devices")
+    ap.add_argument("--lab", help="with --demo: URL of the simulation's controls (blin/lab.py)")
     ap.add_argument("--audit-threads", type=int, default=2)
     asyncio.run(Validator(ap.parse_args()).run())
 

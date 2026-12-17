@@ -62,10 +62,23 @@ def main():
     failures = 0
     for what, chain, i, should in cases:
         log = record(chain, ids)
-        ok, why = auditor.replay(chain[i].l0, chain[i].l1, log[i])
-        good = ok == should
+        ok, why, seen = auditor.replay(chain[i].l0, chain[i].l1, log[i])
+        sent, found = np.array(seen["sent"]), np.array(seen["found"])  # what the dashboard draws
+        gap = np.linalg.norm(sent - found) / np.linalg.norm(found)
+        good = ok == should and len(sent) == len(found) and ((gap < 0.1) == ok or "4-bit" in what)
         failures += not good
-        print(f"{'ok  ' if good else 'FAIL'} {what}: {'pass' if ok else 'caught'} ({why})")
+        print(f"{'ok  ' if good else 'FAIL'} {what}: {'pass' if ok else 'caught'} ({why}; sample off by {gap:.1%})")
+    rng = np.random.default_rng(0)
+
+    def off_by(log, which, size):  # the same work, with some calls off by `size`
+        noise = lambda y: (d := rng.normal(0, 1, y.shape)) * np.linalg.norm(y, axis=1, keepdims=True) / np.linalg.norm(d, axis=1, keepdims=True)
+        return [(p, x, out, (y + size * noise(y)).astype(np.float32) if i in which else y) for i, (p, x, out, y) in enumerate(log)]
+    log = record([a, b, c], ids)[1]
+    for what, which, size, should in [("honest, one odd token", {5}, 0.12, True), ("cheats on one call in five", set(range(0, 24, 5)), 0.15, False),
+                                      ("cheats on a single call, for good", {5}, 0.5, False), ("a lone call, 4-bit", {0}, 0.15, False)]:
+        ok, why, _ = auditor.replay(8, 16, off_by(log[:1] if "lone" in what else log, which, size))
+        failures += ok != should
+        print(f"{'ok  ' if ok == should else 'FAIL'} {what}: {'pass' if ok else 'caught'} ({why})")
     auditor.close()
     sys.exit(1 if failures else 0)
 

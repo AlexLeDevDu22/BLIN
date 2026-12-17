@@ -27,7 +27,8 @@ can run a different engine**:
 |---|---|---|
 | Apple Silicon GPU | MLX | fastest on Apple GPUs: 209 tok/s on an M5 |
 | CPUs, ARM boards, Android, CUDA/Vulkan GPUs | llama.cpp with our layer-range patch | 15 tok/s on a Raspberry Pi 5, 25× MLX on the same CPU |
-| Browsers, phones (planned) | WebGPU (onnxruntime-web / transformers.js) | runs without installing anything |
+| iPhone GPU | the same llama.cpp engine, inside the BLIN app (`ios/`) | the same numbers as every other device, so the same audit |
+| Browsers (planned) | WebGPU (onnxruntime-web / transformers.js) | runs without installing anything |
 | Tests only | PyTorch / transformers, float32 | numerical reference |
 
 - **Our llama.cpp patch** (`engines/llamacpp/blin-layer-range.patch`, ~100 lines) loads, caches and
@@ -61,6 +62,27 @@ the direction**: validators publish their endpoint on chain, miners dial out ove
 all traffic flows on that connection. A Raspberry Pi behind a home router serves its layers to a
 validator on another network with zero configuration.
 
+The validator itself may sit behind a home router too: it opens a tunnel (`--public-url`) and writes that
+https address on chain, signed by its hotkey, as a commitment (`blin:https://…`). The standard endpoint
+record only takes an IP address. Miners and phones read the commitment first. Everything a phone or a
+dashboard receives live goes over WebSockets, because free tunnels hold back server-sent events.
+
+### Phones
+
+The iPhone app is a miner like the others, with three differences:
+
+- **Its key is ed25519**, made on the phone and kept in its Keychain: Apple ships that signature scheme, not
+  Bittensor's default sr25519. The validator remembers which hotkeys are phones and requires that scheme from
+  them; it never believes the scheme a request declares.
+- **It does not pay to register.** The app asks the validator for a place (`/api/join`, signed); on the test
+  network a sponsor wallet that holds only test TAO registers it, at most 20 phones an hour.
+- **It downloads only its layers.** The validator announces the layers before it changes any line (`fetch`);
+  the phone reads the table of the model file, then requests just the byte ranges of those layers. The lines
+  go on working meanwhile.
+
+iOS stops an app in the background, so a phone serves while the app is on screen and leaves cleanly when it
+is not: its line is planned again, and the answers in progress go on elsewhere (section 5).
+
 ## 4. The validator is the router (star topology) — *proven*
 
 Every hop goes through the validator: miner → validator → next miner. This costs two network legs
@@ -75,21 +97,37 @@ per shard instead of one, and buys three things:
 A chain mode (miner → miner with signed activation receipts) is designed for groups of miners on
 the same low-latency network.
 
-## 5. Capability-aware planning — *proven*
+## 5. Capability-aware planning, pipelined lines — *proven*
 
-- **Measured, not declared.** When a device joins, the validator times it on 1 then 4 layers: a
-  cost per layer and a fixed cost per hop (network, engine). What miners say about their speed is
-  ignored: a device can look slower than it is, never faster.
-- **Lines.** The validator cuts the model into **lines**: each line is a full copy of the model
-  spread over a few devices, each device holding the layers its memory allows. A line's time per
-  token is `Σ (hop_i + n_i · layer_i)`. The planner (`blin/planner.py`) builds two candidate plans
-  (greedy, and "big devices serve alone first") and keeps the one with the most tokens per second
-  in total. Devices that cannot complete a line wait on standby. It replans when a device joins,
-  leaves, or is banned.
+- **Measured, not declared.** When a device joins, the validator times it on 1 then up to 8 layers:
+  a cost per layer and a fixed cost per hop (network, engine). Then it times every decode hop that
+  had nothing queued ahead of it: its layers cost what the device computed, never less than that
+  first measurement, and the rest of the hop is a cost per hop (charged per layer, the validator's
+  own overhead made a 4-layer device look 8 times slower). A device can look slower than it is,
+  never faster.
+- **Lines carry several requests at once.** A line is a full copy of the model spread over a few
+  devices. Every shard holds 6 sequence slots (llama.cpp `n_seq_max`, 1 024 tokens each, bit-exact:
+  `tests/test_pipeline.py`), so up to 6 requests ride a line together, like an assembly line. A full
+  line makes a token every `c = max stage` ms, not every `L = Σ stages + hops` ms: network time
+  overlaps with computing.
+- **Balanced lines (water-filling).** Every device of a line gets as many layers as it computes in
+  the same stage time; the planner (`blin/planner.py`) searches the smallest such time that holds
+  the model, for every choice of token-table and head holders. Lines are formed by speed tiers
+  (whole-model devices alone, the others grouped by speed, leftovers join the line they speed up
+  most), and the plan with the most tokens per second in total wins. On the demo network it equals
+  the best of all 203 groupings, and every device is busy 78–96 % of the time instead of 0–44 %.
+- **Traffic.** Validation requests keep every line at its depth `min(5, ⌈L / c⌉)`; a user request
+  takes the line that will make its tokens soonest, on a slot validation never uses. Why this makes
+  each device earn its own speed is in [INCENTIVE.md](INCENTIVE.md) §2–3.
 - The **output head** (the projection onto the 248k-word vocabulary) is a unit of work of its own:
-  it costs as much as about ten layers of the 0.8B model, and goes to the fastest device of a line.
-- Still designed: an exact planner (dynamic programming) to measure how far the greedy plans are
-  from the optimum.
+  it costs as much as about ten layers of the 0.8B model.
+- The validator replans at once when a line breaks (a device leaves, fails or is banned). A device
+  that joins is placed if the plan gains at least 10 %, and a replan for the gain alone (25 %)
+  happens at most every 5 minutes: each move costs a reload. Designed for Jan 12: local repairs instead of
+  global replans.
+- **Answers move, they are not lost.** When the lines change or a device disappears, the requests in
+  progress stop at the next token and go on, from the words already made, on another line. Each line is
+  credited for the tokens it made, and each part is audited on its own (`tests/test_move.py`).
 
 ## 6. Latency is the enemy: speculative decoding across the pipeline — *designed*
 
@@ -143,11 +181,17 @@ squeeze a model into 4 bits; a network of small devices, each holding a fraction
 | `blin/planner.py` | measured speed model, plans the lines |
 | `blin/audit.py` | audit by replay on the validator's CPU |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
-| `blin/static/index.html` | the live dashboard |
+| `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
+| `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
+| `blin/lab.py`, `scripts/engine_host.py` | the simulation's controls, and the Mac's GPU lent to its devices |
+| `engines/llamacpp/blin_engine.*` | the engine as a C library, for the app and for `blin-shard` |
+| `ios/` | the iPhone app (SwiftUI); `scripts/build_engine_ios.sh` builds its engine |
+| `scripts/testnet.sh` | starts the real network on the testnet subnet |
 | `docker/`, `scripts/demo.sh` | the Docker simulation: local chain, validator, 6 simulated devices |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
 | `tests/test_audit.py`, `tests/test_planner.py` | audits catch cheats; lines fit their devices |
+| `tests/test_join.py` | phones that join, refusals, and who may command a validator |
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |

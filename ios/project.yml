@@ -1,0 +1,65 @@
+name: BLIN
+options:
+  bundleIdPrefix: com.alexgarin
+  deploymentTarget: {iOS: "18.0"}
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ZCDL6FFZ96
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
+targets:
+  BLIN:
+    type: application
+    platform: iOS
+    sources:
+      - BLIN
+      - {path: ../blin/static/models.json, buildPhase: resources}  # the same list as the dashboard
+    dependencies:
+      - framework: BlinEngine.xcframework
+        embed: false
+      - sdk: Accelerate.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: libc++.tbd
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alexgarin.blin
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_EMIT_LOC_STRINGS: YES
+        CODE_SIGN_ENTITLEMENTS: BLIN/BLIN.entitlements
+    entitlements:
+      path: BLIN/BLIN.entitlements
+      properties:
+        com.apple.developer.kernel.increased-memory-limit: true
+    info:
+      path: BLIN/Info.plist
+      properties:
+        CFBundleDisplayName: BLIN
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {UIColorName: LaunchInk}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: BLIN uses your local network only if you enter the address of a test network that runs at home.
+        NSAppTransportSecurity: {NSAllowsLocalNetworking: true}
+  BLINTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{target: BLIN}]
+    settings:
+      base: {GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: com.alexgarin.blin.tests}
+schemes:
+  BLIN:
+    build: {targets: {BLIN: all, BLINTests: [test]}}
+    run: {config: Release}
+    test: {targets: [BLINTests]}
+    archive: {config: Release}

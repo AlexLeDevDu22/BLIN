@@ -4,6 +4,8 @@ Workers dial in. The router finds chains of workers that together cover every la
 (shortest paths over layer boundaries, weighted by measured hop times), runs each generation
 through one chain, and moves it to another chain if a worker fails: every activation goes through
 the router (star topology), so it can restart the request anywhere from the tokens already made.
+A chain (a line) carries up to `slots` requests at once, one per sequence slot of its shards: while
+one device computes a token of a request, the next computes a token of another (blin/planner.py).
 
     uv run python -m blin.router --port 8765
     curl -s localhost:8765/v1/generate -H 'content-type: application/json' -d '{"prompt": "Hello"}'
@@ -14,6 +16,7 @@ import asyncio
 import itertools
 import random
 import time
+from collections import deque
 
 import numpy as np
 import uvicorn
@@ -21,17 +24,19 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from blin.engines import MODELS, TOP_K
-from blin.planner import units
+from blin.planner import O_MS, units
 from blin.wire import from_bytes, pack, to_bytes, unpack
 from blin.worker import forward_frame
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
+SLO_MS = 250  # users prefer lines that make a token faster than this
 _ids = itertools.count()
 
 
 def ema(old: float | None, new: float) -> float:
     return new if old is None else (1 - ALPHA) * old + ALPHA * new
 
+WAKE_AFTER_S = 20  # a device without work for this long may have freed its weights
 
 class HopError(Exception):
     def __init__(self, worker, error: Exception):
@@ -46,12 +51,17 @@ class Worker:
         self.ws, self.hello, self.name = ws, hello, str(hello.get("name") or "device")[:40]  # chosen by the miner
         self.pending: dict[int, asyncio.Future] = {}
         self.uid = self.hotkey = None
-        self.busy = False  # in a request, or being reassigned
+        self.seqs: set[int] = set()  # sequence slots taken by requests in flight
+        self.moving = False  # about to hold other layers: the answers it is writing go on elsewhere
         self.role = "new"  # new, probing, loading, serve, standby, banned
         self.ms = self.unit_ms = None  # decode hop time; time of one more layer
         self.base_ms = 0.0  # time of a hop besides its layers: network, engine overhead (a GPU's is large)
+        self.floor_ms = 0.01  # time of a layer measured by the validator itself: in service, never less
+        self.engine_ms = 0.0  # compute time of a hop besides its layers, as the device reports it
         self.rtt_ms = 0.0
         self.failed_at = 0.0
+        self.work = deque(maxlen=4000)  # (time, compute ms) of its recent hops, for the dashboard
+        self.line = None  # the line of the plan it belongs to
         self.shard = None
         self.set_shard(hello.get("shard"))
 
@@ -92,16 +102,21 @@ class Worker:
         return h, body
 
     def record(self, hop_ms: float, compute_ms: float):
-        """A decode hop, timed by the router: a worker can look slower than it is, never faster."""
+        """A decode hop, timed by the router. Its layers cost what the device computed, never less than
+        the validator measured itself (a device can look slower than it is, never faster); the rest of
+        the hop (network, the validator's own work) is a cost per hop, not per layer, else devices
+        holding few layers would be charged the validator's overhead many times over."""
         self.ms = ema(self.ms, hop_ms)
-        self.unit_ms = ema(self.unit_ms, max(hop_ms - self.base_ms, 0.01) / self.units)
-        self.rtt_ms = ema(self.rtt_ms, max(hop_ms - compute_ms, 0.0))  # compute time as reported: display only
+        compute = min(compute_ms, hop_ms) - self.engine_ms
+        self.unit_ms = ema(self.unit_ms, max(compute / self.units, self.floor_ms))
+        self.base_ms = ema(self.base_ms, max(hop_ms - self.unit_ms * self.units, 0.0))
+        self.rtt_ms = ema(self.rtt_ms, max(hop_ms - compute_ms, 0.0))
 
     def describe(self) -> dict:
         s = self.shard
         r = lambda v: None if v is None else round(v, 2)
         return {**{k: self.hello.get(k) for k in ("name", "device", "os", "arch", "cpus", "ram_mib", "mem_mib", "gpu")},
-                "uid": self.uid, "hotkey": self.hotkey, "role": self.role, "busy": self.busy,
+                "uid": self.uid, "hotkey": self.hotkey, "role": self.role, "busy": len(self.seqs),
                 "engine": s and s["engine"], "layers": s and [s["l0"], s["l1"]],
                 "hop_ms": r(self.ms), "unit_ms": r(self.unit_ms), "base_ms": r(self.base_ms), "rtt_ms": r(self.rtt_ms)}
 
@@ -125,10 +140,20 @@ class LocalWorker(Worker):
 
 class GenerateRequest(BaseModel):
     prompt: str
-    max_tokens: int = Field(64, ge=1, le=512)
+    max_tokens: int | None = Field(64, ge=1)  # None: until the model stops, or its context is full
     temperature: float = Field(0.0, ge=0.0, le=2.0)
     seed: int | None = None
     chat: bool = True
+
+
+def check_output(y: np.ndarray, last: bool):
+    """Rejects output no honest shard returns; whether the numbers are right is for the audits."""
+    if not np.isfinite(y).all():
+        raise ValueError("non-finite output")
+    if last:
+        ids, logits = y[:TOP_K], y[TOP_K:2 * TOP_K]
+        if len(y) < 2 * TOP_K or (ids < 0).any() or (ids != np.floor(ids)).any() or (np.diff(logits) > 0).any():
+            raise ValueError(f"malformed top-{TOP_K}")
 
 
 def shortest_chain(workers: list[Worker]) -> list[Worker] | None:
@@ -158,7 +183,7 @@ def disjoint_chains(workers: list[Worker]) -> list[list[Worker]]:
 
 
 class Router:
-    def __init__(self, model: str, wire: str = "float16"):
+    def __init__(self, model: str, wire: str = "float16", slots: int = 1):
         from transformers import AutoTokenizer
 
         self.model, self.wire = model, wire
@@ -166,16 +191,25 @@ class Router:
         self.eos = {self.tok.eos_token_id, self.tok.convert_tokens_to_ids("<|endoftext|>")}
         self.workers: list[Worker] = []
         self.changed = asyncio.Condition()
-        self.waiting = 0  # user requests waiting for a chain: synthetic traffic yields to them
-        self.on_hop = None  # callback(worker) after each decode hop: the validator pays for it
+        self.slots = slots  # requests a line carries at once (sequence slots of every shard)
+        self.max_ctx = 4096  # tokens per request, prompt and answer
+        self.waiting = 0  # user requests waiting for a chain: with one slot, synthetic traffic yields to them
         self.on_failure = None  # callback(worker, error) when a worker fails a request
         self.trusted = lambda w: True  # whether a worker may serve user requests
+        self.testing = True  # the validator's own requests, which a demo can switch off
+
+    def tests_on(self, line: list[Worker]) -> bool:
+        """Switched off, tests still prove a line with a new device: before that, it cannot serve users."""
+        return self.testing or not all(map(self.trusted, line))
 
     def ready(self) -> list[Worker]:
         return [w for w in self.workers if w.role == "serve" and w.shard and w.shard["model"] == self.model]
 
     def chains(self) -> list[list[Worker]]:
-        return disjoint_chains(self.ready())
+        by_line = {}  # the lines of a plan never swap members; without a plan (line None) any chain will do
+        for w in self.ready():
+            by_line.setdefault(w.line, []).append(w)
+        return [c for k in sorted(by_line, key=lambda k: (k is None, k or 0)) for c in disjoint_chains(by_line[k])]
 
     async def notify(self):
         async with self.changed:
@@ -201,28 +235,48 @@ class Router:
                     fut.set_exception(ConnectionError(f"{w.name} disconnected"))
             await self.notify()
 
-    async def acquire(self, organic: bool = True, timeout: float = 60.0, want: list[int] | None = None) -> list[Worker]:
-        """Takes a free chain: the one asked for (by miner uids) if it still exists, else the fastest
-        for a user request, a random one for synthetic traffic."""
+    def line_ms(self, chain: list[Worker]) -> tuple[float, float]:
+        """(stage, latency) of a line from measured times: it makes a token every `stage` ms when full,
+        and one request's token takes `latency` ms (blin/planner.py)."""
+        return max(w.unit_ms * w.units for w in chain) + O_MS, sum(w.ms for w in chain)
+
+    @staticmethod
+    def free_slot(chain: list[Worker], top: int) -> int | None:
+        used = set().union(*(w.seqs for w in chain))
+        return next((k for k in range(top) if k not in used), None)
+
+    async def acquire(self, organic: bool = True, timeout: float = 60.0,
+                      want: list[int] | None = None) -> tuple[list[Worker], int]:
+        """Takes a free slot on a line: the line asked for (by miner uids) if it still exists; else, for
+        a user, the proven line that will make its tokens soonest, for validation a random line.
+        Validation never takes the last slot of a line, so a user always finds one."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
+        top = self.slots if organic else max(self.slots - 1, 1)
+
+        def eta(line_slot):  # expected ms per token on a line with `a` requests already in flight
+            line = line_slot[0]
+            c, L = self.line_ms(line)
+            a = max(len(w.seqs) for w in line)
+            return L > SLO_MS, max(L, (a + 1) * c)
+
         self.waiting += organic
         try:
             async with self.changed:
                 while True:
+                    lines = self.chains()
                     if want:
-                        line = next((c for c in self.chains() if [w.uid for w in c] == want), None)
-                        free = [line] if line and not any(w.busy for w in line) else []
+                        line = next((c for c in lines if [w.uid for w in c] == want), None)
+                        lines = [line] if line else lines
                         want = want if line else None  # that line is gone (new plan): any line will do
-                    if not want:
-                        free = disjoint_chains([w for w in self.ready() if not w.busy])
-                        if organic and any(all(map(self.trusted, c)) for c in self.chains()):
-                            free = [c for c in free if all(map(self.trusted, c))]  # users ride proven lines
+                    if not want and organic and any(all(map(self.trusted, c)) for c in lines):
+                        lines = [c for c in lines if all(map(self.trusted, c))]  # users ride proven lines
+                    free = [(c, k) for c in lines if (k := self.free_slot(c, top)) is not None]
                     if free:
-                        chain = free[0] if organic else random.choice(free)
+                        chain, k = min(free, key=eta) if organic else random.choice(free)
                         for w in chain:
-                            w.busy = True
-                        return chain
+                            w.seqs.add(k)
+                        return chain, k
                     left = deadline - loop.time()
                     if left <= 0:
                         raise HTTPException(503, "no complete chain of miners is available")
@@ -233,9 +287,9 @@ class Router:
         finally:
             self.waiting -= organic
 
-    async def release(self, chain: list[Worker]):
+    async def release(self, chain: list[Worker], k: int):
         for w in chain:
-            w.busy = False
+            w.seqs.discard(k)
         await self.notify()
 
     def encode(self, req: GenerateRequest) -> list[int]:
@@ -245,25 +299,40 @@ class Router:
                                                 add_generation_prompt=True, enable_thinking=False)
         return self.tok(text)["input_ids"]
 
-    async def generate(self, req: GenerateRequest, emit=None, audit: dict | None = None, organic: bool = True,
+    async def generate(self, req: GenerateRequest, emit=None, audit: list | None = None, organic: bool = True,
                        chain: list[Worker] | None = None, want: list[int] | None = None) -> dict:
-        """Runs one generation. emit(kind, **data) streams progress; `audit`, if given, receives every
-        call of the chain that completed the request: {worker: [(pos, input, out, output)]}."""
+        """Runs one generation. emit(kind, **data) streams progress; `audit`, if given, receives the work
+        of every device on the lines that wrote the answer: (worker, l0, l1, [(pos, input, out, output)])."""
         emit = emit or (lambda kind, **data: None)
         ids = self.encode(req)
+        if req.max_tokens is None:
+            req = req.model_copy(update={"max_tokens": max(self.max_ctx - len(ids), 1)})
+        if len(ids) + req.max_tokens > self.max_ctx:  # before any miner sees it: a full context is not their fault
+            raise HTTPException(400, f"the prompt ({len(ids)} tokens) and max_tokens ({req.max_tokens}) exceed "
+                                     f"the {self.max_ctx} tokens of a request")
         rng = np.random.default_rng(req.seed)
         out: list[int] = []
         timing = {"t0": time.perf_counter(), "t_first": None, "decode_s": 0.0, "decoded": 0}
         failovers = 0
         while True:
-            c = chain or await self.acquire(organic, want=want)
+            c, k = (chain, 0) if chain else await self.acquire(organic, want=want)
             log = {} if audit is not None else None
-            emit("chain", chain=[w.describe() for w in c])
+            emit("chain", chain=[w.describe() for w in c], slot=k)
+            # when its line is replanned a validation request ends there, and a user's goes on on another line:
+            # the devices never wait for an answer to end before they take their new layers
+            stop = (lambda c=c: any(w.moving for w in c)) if organic else (
+                lambda c=c: not self.tests_on(c) or any(w.role != "serve" for w in c))
+            if not chain:  # idle devices may have freed their weights: all of them load at once, not in turn
+                for w in c:
+                    if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:
+                        asyncio.create_task(self._wake(w))
             try:
-                hops = await self._run(c, ids, out, req, rng, emit, log, timing)
+                hops, done = await self._run(c, k, ids, out, req, rng, emit, log, timing, stop)
                 if audit is not None:
-                    audit.update(log)
-                break
+                    audit += [(w, w.shard["l0"], w.shard["l1"], calls) for w, calls in log.items()]
+                if done or not organic:
+                    break
+                emit("moved", tokens=len(out))
             except HopError as e:
                 failovers += 1
                 if self.on_failure:
@@ -273,9 +342,9 @@ class Router:
                 if chain or failovers > 3:
                     raise HTTPException(502, f"generation failed: {e}") from e
             finally:
-                await self._reset(c)
+                await self._reset(c, k)
                 if not chain:
-                    await self.release(c)
+                    await self.release(c, k)
         per_worker = []
         for w in c:
             hs = hops[w] or [(0.0, 0.0)]
@@ -289,6 +358,7 @@ class Router:
             "token_ids": out,
             "prompt_tokens": len(ids),
             "tokens": len(out),
+            "cut": len(out) >= req.max_tokens,
             "ttft_ms": round((t_first - timing["t0"]) * 1000, 1),
             "decode_tok_s": round(timing["decoded"] / timing["decode_s"], 2) if timing["decoded"] else None,
             "wire_bytes_per_token_per_hop": c[0].shard["n_embd"] * np.dtype(self.wire).itemsize,
@@ -296,35 +366,40 @@ class Router:
             "chain": per_worker,
         }
 
-    async def _run(self, chain, ids, out, req, rng, emit, log, timing) -> dict:
-        """Prefills the prompt and the tokens made so far, then decodes until done."""
+    async def _run(self, chain, k, ids, out, req, rng, emit, log, timing, stop=None) -> tuple[dict, bool]:
+        """Prefills the prompt and the tokens made so far, then decodes until done, or until stop() (False)."""
         n_embd = chain[0].shard["n_embd"]
         x, pos = np.array(ids + out, np.int32), 0
         hops = {w: [] for w in chain}
         shown = self.tok.decode(out)
         while len(out) < req.max_tokens:
-            n, t_step, step = len(x), time.perf_counter(), []
+            if stop and stop():
+                return hops, False
+            n, t_step, detail = len(x), time.perf_counter(), []
             for w in chain:
-                header = {"op": "forward", "seq": 0, "pos": pos, "n": n, "out": "k" if w.last else "h", "dtype": self.wire}
+                header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "k" if w.last else "h", "dtype": self.wire}
+                queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
                 t0 = time.perf_counter()
                 try:
+                    # a decode hop that waits behind other requests (a prompt being read takes long) gets more time
                     h, body = await w.call(header, to_bytes(x, "int32" if w.first else self.wire),
-                                           timeout=120 if n > 1 else 20)
+                                           timeout=120 if n > 1 or queued else 20)
                     y = np.frombuffer(body, np.float32) if w.last else from_bytes(body, self.wire, (n, n_embd))
-                    if w.last and len(y) < 2 * TOP_K:
-                        raise ValueError(f"{len(y)} values instead of the top {TOP_K}")
+                    check_output(y, w.last)
                 except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
                     raise HopError(w, e) from e
                 dt = (time.perf_counter() - t0) * 1000
+                w.work.append((time.time(), min(dt, float(h.get("ms") or dt))))
                 if log is not None:
                     log.setdefault(w, []).append((pos, x, header["out"], y))
                 if n == 1:
-                    w.record(dt, h["ms"])
+                    if not queued:
+                        w.record(dt, h["ms"])
                     hops[w].append((dt, h["ms"]))
-                    if self.on_hop:
-                        self.on_hop(w)
-                step.append(round(dt, 1))
+                detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
                 x = y
+            if n > 1:
+                emit("prefill", n=n, detail=detail)
             pos += n
             tok = self.sample(x, req.temperature, rng)
             if timing["t_first"] is None:
@@ -337,16 +412,23 @@ class Router:
             out.append(tok)
             text = self.tok.decode(out)
             if not text.endswith("�"):  # wait for the rest of a multi-byte character
-                emit("token", text=text[len(shown):], hops=step)
+                emit("token", text=text[len(shown):], detail=detail, n=n)
                 shown = text
             x = np.array([tok], np.int32)
-        return hops
+        return hops, True
 
     @staticmethod
-    async def _reset(chain: list[Worker]):
+    async def _wake(w: Worker):
+        try:
+            await w.call({"op": "wake"}, timeout=120)
+        except Exception:  # the request itself will meet the failure, and report it
+            pass
+
+    @staticmethod
+    async def _reset(chain: list[Worker], k: int):
         for w in chain:
             try:
-                await w.call({"op": "reset", "seq": 0}, timeout=10)
+                await w.call({"op": "reset", "seq": k}, timeout=10)
             except Exception:  # a worker that failed is dropped anyway
                 pass
 

@@ -1,117 +1,237 @@
 # BLIN incentive mechanism
 
-**BLIN pays for verified useful work.** It does not pay for what a miner says about itself, how
-small or large its hardware is, or how long it has been around. Everything below is implemented in
-`blin/validator.py`, `blin/router.py`, `blin/audit.py` and `blin/planner.py`. Each defense points to
-the test or live run that proves it.
+**BLIN pays for verified useful work, and each device earns its own speed.** It does not pay for
+what a miner says about itself, how small or large its hardware is, or how long it has been around.
+A Raspberry Pi earns what it computes, not what the big machines leave over. Everything marked
+*in code* is implemented in `blin/validator.py`, `blin/router.py`, `blin/audit.py` and
+`blin/planner.py`, with the test or live run that proves it.
 
-## 1. What a miner earns
+This is version 1. Version 0 paid the same price but served one request per line, so a line's fast
+devices did nearly all the work and every device waited most of the time: on the six-device demo, the
+two smallest had no work at all and the fastest was busy 44 % of the time. Version 1 changes who gets to
+work and when work counts as verified, not the price.
 
-The validator splits the model into **lines**. A line is a chain of devices that together hold every
-layer once (see [ARCHITECTURE.md](ARCHITECTURE.md)). Requests ride the lines. Each time a miner
-computes its layers for one generated token (a *decode hop*), it earns **work units**:
-
-```
-units(miner) = layers it holds  (+ 10 if it holds the output head)
-```
-
-The output head (the projection onto the 248k-word vocabulary) is measured to cost about as much as
-ten layers of Qwen3.5-0.8B: 10 on an M5, 13 on a Raspberry Pi 5 ([MEASURES.md](MEASURES.md) §5).
-Prompt processing is not paid. Its cost depends on prompt length, which the requester controls. The
-generated token is the unit a user consumes.
-
-Every epoch (30 s, or longer when the chain's weight rate limit requires it), each miner's score
-becomes a moving average of its work rate:
+## 1. Price
 
 ```
-score ← α · work / epoch_seconds + (1 − α) · score        α = 0.3
-score = 0 while the miner is banned
+units(miner) = layers it holds  (+ HEAD_UNITS = 10 if it holds the output head)
+work         = Σ units over the tokens of completed requests, released by a passed audit (§4)
+score       ← 0.3 · work / epoch_seconds + 0.7 · score        (0 while banned)
+weights      ∝ score
 ```
 
-Weights on chain are proportional to the scores. They carry `version_key = SPEC_VERSION`, so the
-subnet's `weights_version` can reject validators that run outdated scoring. Weights are written as
-often as the chain allows (`weights_rate_limit`: 100 blocks, about 20 minutes on testnet), through
-`bt.SetWeights`, which handles commit-reveal.
+The output head (the projection onto the 248k-word vocabulary) costs about as much as ten layers of
+Qwen3.5-0.8B: 10 on an M5, 13 on a Raspberry Pi 5 ([MEASURES.md](MEASURES.md) §5). User tokens and
+validation tokens pay the same. Prompt processing is not paid: its cost depends on prompt length,
+which the requester controls.
 
-What a miner earns therefore grows with:
-- **layers held**, bounded by the memory it really has;
-- **speed**: a faster line serves more tokens, and the planner puts the fastest devices on lines;
-- **availability**: no work while disconnected, and the average decays.
+Every epoch (30 s, or longer when the chain's weight rate limit requires it), scores become weights
+on chain through `bt.SetWeights`, which handles commit-reveal. They carry
+`version_key = SPEC_VERSION`, so the subnet can reject validators that run outdated scoring.
 
-## 2. How the work is verified
+## 2. A line carries several requests at once
 
-The validator is the hub: every activation goes miner → validator → next miner. So the validator
-records, for every hop, **what went in and what came out**.
+A line is one copy of the model spread over a few devices ([ARCHITECTURE.md](ARCHITECTURE.md)). In
+version 0 it served one request at a time: while one device computed, every other device of the line
+waited, and every network round trip was added to every token. The demo's Raspberry Pi held one
+layer and was busy 4 % of the time.
 
-- **Audit by replay.** After a request, the validator draws at most one miner of the line. It then
-  recomputes that miner's layers on the recorded inputs, on its own CPU copy of the model, and
-  compares the results.
-  - For a hidden-state shard, the check is the relative error of every call.
-  - For the last shard, the miner returns the top-20 next tokens with their logits. Its top token
-    must be within 0.5 logit of the best one, every logit within 2.0, and the request's median
-    error within 0.6.
-- **Unannounced.** Who gets audited is drawn *after* the request is over. A miner cannot behave
-  well only when watched. Audits cover user requests and validation requests alike (random prompts,
-  random seeds), so telling them apart gains a miner nothing.
+Now every shard holds **6 sequence slots** (llama.cpp `n_seq_max`, 1 024 tokens each). A request
+takes one slot on every device of its line, so the line works like an assembly line: while the
+tablet computes a token of request A, the Pi computes a token of request B. With u_i the measured
+time of one layer on device i, k_i its layers and rtt_i its fixed hop cost (network, engine):
+
+```
+stage time  s_i = (k_i + 10 · head_i) · u_i + 0.8 ms
+bottleneck  c   = max_i s_i                         a full line makes a token every c ms
+latency     L   = Σ_i ((k_i + 10 · head_i) · u_i + rtt_i)      one request's token, end to end
+depth       d   = min(5, ⌈L / c⌉)                   requests in flight that keep every stage busy
+capacity    X   = min(d · 1000 / L, 1000 / c)        tokens per second
+```
+
+Network time overlaps with computing, so a Pi on a home connection loses nothing to its round trip.
+Slots are exact: a shard serving 6 interleaved sequences returns bit-identical logits and hidden
+states to a shard serving one, on CPU and on Metal, and resetting one slot leaves the others
+untouched (`tests/test_pipeline.py`: difference 0.0000). *In code.*
+
+## 3. Balanced lines
+
+Within a line, every device gets as many layers as it computes in the same stage time c
+(water-filling). The planner searches the smallest c for which the line holds the whole model, for
+every choice of which devices hold the token table and the output head. Memory is a hard limit,
+counting the cache of all 6 slots (28.9 MiB per layer). Lines are formed by speed tiers: a device
+that can hold the whole model serves alone; the others, sorted by speed, are grouped until a group
+holds the model; a device left over joins the line it speeds up most. The version 0 plan and a few
+random ones are built too, then each is improved by moving or swapping one device at a time. The plan
+with the highest total capacity wins, where every device left without work counts as a loss of 15 %:
+it would earn nothing and leave. On the demo network the result equals the
+best of all 203 ways to group the devices (`tests/test_planner.py`). *In code.*
+
+So a slow device never caps a fast line, and a fast device never leaves a slow one a one-layer
+scrap. In a balanced, full line every stage takes about c, and device i earns about
+
+```
+W_i / Δt ≈ (1000 / u_i) · (1 − 0.8 ms / c)
+```
+
+its own measured speed in layer-tokens per second, times 96–98 %, whoever its line-mates are.
+
+**Traffic keeps every line full.** Every 0.2 s, a line with fewer than d requests in flight gets
+one more validation request (64 tokens, random prompt and seed). A user request takes a free slot
+on the proven line that will make its tokens soonest, `max(L, (a + 1) · c)` with a requests in
+flight. Validation never takes the sixth slot, so a user always finds one; a user stream counts
+toward the depth, so it replaces a validation request and never pauses validation elsewhere. Every
+line therefore runs at its capacity whoever sends the traffic: users cannot move pay between lines,
+and the validator has no traffic to steer. *In code.*
+
+Demo network, modelled from `docker/compose.yml` (`tests/test_planner.py` prints this table):
+
+| Device | Pay v0 | Pay v1 | Compute share | Busy v0 | Busy v1 |
+|---|---:|---:|---:|---:|---:|
+| gaming-pc | 51.6 % | 34.1 % | 33.7 % | 44 % | 94 % |
+| laptop | 15.9 % | 25.0 % | 25.3 % | 18 % | 92 % |
+| phone | 17.2 % | 17.1 % | 16.8 % | 30 % | 95 % |
+| raspberry-pi | 15.3 % | 13.0 % | 12.6 % | 35 % | 96 % |
+| tablet | 0 % | 8.1 % | 8.4 % | 0 % | 90 % |
+| pi-zero | 0 % | 2.6 % | 3.2 % | 0 % | 78 % |
+| **Network** | 28.0 tok/s | 90.5 tok/s | | | |
+
+The four small devices go from 33 % to 41 % of the rewards, matching their 41 % of the computing power;
+the two smallest had no work at all; and the network gets 3.2 times faster. These are the planner's
+figures, each device on its own hardware; live numbers are in [MEASURES.md](MEASURES.md).
+
+### Why pay stays linear
+
+We pay no bonus to small devices. Any rule that pays a device more than its verified compute is
+farmed by a big operator splitting itself:
+
+| Rule we rejected | How it gets farmed |
+|---|---|
+| Concave pay (√work) | split into k hotkeys: pay × √k |
+| Small-device bonus | the big box registers as many 1 GB hotkeys |
+| Flat pool per device holding layers | weights are memory-mapped, so N hotkeys on one box share one copy of them |
+| Bonus for being needed in a line | announce just-too-small memory to be needed |
+| Cap per coldkey | coldkeys are free |
+
+With linear pay and the same planner (`tests/test_planner.py`, demo network): the gaming-pc split
+into two half-speed hotkeys sharing its memory earns 33.8 % instead of 34.1 %, and 13.5 % into three;
+posing as four 576 MB devices, with 2.4 times its memory, earns 35.6 % (whole layers do not divide
+evenly; three more registrations and unpaid probations cost more); announcing itself 2× slower earns
+19.6 %; a Pi announcing itself 2× slower earns 5.3 % instead of 13.0 %.
+Small devices win because version 1 removed what starved them, not because of a bonus.
+
+## 4. Verification (Q6)
+
+The validator is the hub: every activation goes miner → validator → next miner. So it records, for
+every call, what went in and what came out.
+
+- **What is replayed.** One miner's shard over a whole request, recomputed on the validator's CPU
+  from the exact inputs the validator sent it. Hidden-state shards: relative error of every call; the request's median
+  and all its calls but a few (2, plus 1 in 32) must be within 8 %, and no call beyond 30 %.
+  Last shard (it returns the top-20 next tokens and their logits): its top token within 0.5 logit
+  of the best, every logit within 2.0, the request's median error within 0.6. *In code.*
 - **Calibrated tolerances.** Different chips give slightly different numbers (Metal GPU vs CPU
-  reference), so exact equality is impossible across devices. Over 448 calls of 14 requests:
+  reference), and an honest device is very rarely further off on one call. Over 28,500 calls:
 
   | Shard | Honest miner, worst case | Mildest cheat measured | Threshold |
   |---|---|---|---|
-  | Hidden states (relative error per call) | 3.7 % | 13 % | 8 % |
-  | Last shard (median logit error per request) | 0.18 | 1.53 (4-bit weights instead of 8) | 0.6 |
+  | Hidden states (median relative error per request) | 2–3 % | 16 % (4-bit weights instead of 8) | 8 % |
+  | Hidden states (one call) | 12 %, about 1 call in 8,000 above 8 % | 13 %, on every call | 8 % but for a few calls, 30 % for any |
+  | Last shard (median logit error per request) | 0.18 | 1.10 (4-bit weights instead of 8) | 0.6 |
   | Last shard (largest logit error per call) | 0.97 | | 2.0 |
-- **Probation.** A device that joins, or that failed an audit, does not serve users yet. It serves
-  validation traffic and is audited on *every* request until it passes 3 audits in a row. Users
-  only ride lines made of proven devices.
-- **Penalty.** A failed audit resets the score to 0 (the miner loses everything it had earned, not
-  just the cheated request), bans the hotkey for 10 minutes, and restarts its probation. The
-  validator then replans the lines without it.
+- **Who is drawn, and when.** After each completed request: every member still on probation (at
+  most 3 audits waiting each), then one paid miner of the whole network, on the latest request it
+  served, weighted by how long its pay has been waiting: a small device is checked, and so paid, as
+  often as a big one (weighted by what is owed, the fastest device was drawn most and the small ones
+  waited minutes). A miner with an audit already waiting is skipped. That paid draw happens with
+  probability 0.3, and also whenever the auditor is idle (at most once every 10 s), so that pay is
+  released steadily even when traffic is light.
+  The draw happens after the request is over,
+  on user and validation requests alike, so a miner cannot behave only when watched. Draws wait in
+  line for the auditor and are never skipped: there is no audit-free moment to exploit, even for a
+  miner watching the dashboard. *In code.*
+- **Paid only after a check.** A completed request credits its miners' layers × decode tokens to a
+  pending balance. A passed audit releases everything earned up to its draw into work, which the
+  score counts. A slow auditor delays pay but never pays unverified work, and a miner that cheats on
+  every request is never paid at all. A failed attempt (disconnect, timeout, malformed output)
+  credits no one. *In code.*
+- **Probation, unpaid.** A device that joins, or that failed an audit, is drawn on every request and
+  earns nothing until it passes 3 audits in a row; users only ride lines of proven devices. That is
+  the entry price of every new identity. *In code.*
+- **Penalty.** A failed audit wipes the score and everything pending, restarts probation, and bans
+  the hotkey for 10 min × 2^(failures − 1). The validator replans the lines without it. *In code.*
+- **Governor.** Traffic never outgrows the auditor: validation pauses while 8 audits are waiting,
+  and users get HTTP 503 while 32 are waiting. *In code.*
+- **Cheap checks on every call.** Non-finite numbers, negative or fractional token ids, or logits
+  out of order fail the hop at once: the producer is blamed and the request moves to another line.
+  What the miner says it loaded must equal its assignment (model, quantization, layers, slots),
+  else the load counts as failed: its pay is computed from the validator's own record. *In code.*
 
-Audits cost the validator one CPU replay per audited request: 30 % of requests are drawn, with at
-most 2 audits running at once. Measured on localnet: 22 audits in the first 88 s with 5 devices,
-including 4 probations.
+## 5. Attacks and defenses
 
-## 3. Attacks and defenses
+Reviewed by a red team of three agents (protocol, economics, systems) on 15 December 2026. "Jan 12"
+marks what is designed and scheduled before the final submission.
 
-| Attack | Defense | Evidence |
+| Attack | Defense | Status |
 |---|---|---|
-| Skip its layers (hand the input on unchanged) | Replay: hidden states off by 79 % (threshold 8 %) | `tests/test_audit.py`: "middle shard skips its layers" |
-| Send noise instead of computing | Replay: off by 1 660 % | `tests/test_audit.py`: "first shard sends noise" |
-| Invent the next token (last shard) | Replay: top token 24 logits below the best | `tests/test_audit.py`: "last shard invents its answer" |
-| Run a smaller or more quantized model (4-bit weights instead of 8-bit) | Median logit error over a request: 1.53 or more vs 0.18 at most for honest miners | `tests/test_audit.py`: "last shard runs 4-bit weights"; calibration in §2 |
-| Cheat from the first request | Probation: audited on every request until 3 passes, no user traffic meanwhile | Live: a cheating miner was banned 3 s after it served its first request, before any user request reached it (`scripts/demo.sh cheat`) |
-| Behave well, then cheat | Unannounced post-hoc audits; one failure wipes the whole score and bans for 10 min | `tests/test_subnet.py`: a miner honest for 90 s passed probation and earned a weight of 0.067 on chain, then was caught at its first cheated audit and fell back to 0 |
-| Cheat on a small fraction of tokens | Each audit replays every call of the request (24+), so one bad call fails it | `blin/audit.py`: `Auditor.replay` |
-| Two consecutive miners collude (one cheats, the next covers) | Every shard is replayed alone on the inputs the validator itself sent it | Star topology, `tests/test_audit.py` (each case audits one shard of a 3-shard line) |
-| Claim to be faster than it is | Self-reported speed is ignored: the validator times each device itself, on its own clock (two-point probe, then every hop). A miner can look slower, never faster. | `blin/validator.py`: `probe`, `blin/router.py`: `Worker.record` |
-| Claim more memory than it has | It gets a bigger shard, fails to load or serve it, and is marked failed. It earns nothing until the validator measures it again 60 s later. | `blin/validator.py`: `reassign`, `planner_loop` |
-| Sybil: one machine registers as many small devices | Pay is per verified layer-token, not per device: splitting a machine into N hotkeys earns the same work minus the extra hops. Each hotkey pays a registration and goes through probation. There is no "small device bonus" to farm. | Formula in §1 |
-| Re-register after a ban | A new hotkey pays the registration again, starts at score 0, and goes through probation | `blin/validator.py`: `Score.streak`, `PROBATION` |
-| Go offline mid-generation | The request is replayed on another line from the tokens already generated: the user gets the full answer. The dropped miner earns nothing while away, and its average decays. | `tests/test_subnet.py`: a device unplugged mid-answer, 1 failover, 200 of 200 tokens delivered; its weight on chain fell from 0.382 to 0.206 while it was away |
-| Serve someone else's validator, or an impostor | Mutual authentication: the miner signs its connection with its hotkey, and the validator proves its own hotkey back. Miners only serve validators with a permit on chain. | `blin/miner.py`: `find_validator`, `welcome` |
-| Copy another validator's weights | Commit-reveal (on by default on testnet) hides weights until they are revealed a tempo later | Chain setting, `SetWeights` |
+| Skip its layers, send noise, invent the next token | Replay: hidden states off by 79 % / 1 660 % (threshold 8 %), top token 24 logits below the best | in code, `tests/test_audit.py` |
+| Run 4-bit weights instead of 8-bit | Request-median logit error 1.10 or more, vs 0.18 at most for honest miners (threshold 0.6) | in code, `tests/test_audit.py` |
+| Lighter quantization inside the tolerance (Q6_K, Q5), truncated context | Measure these cheat cases and set the thresholds from them; per-request median on hidden states; 1 audit in 20 replays the whole line; 1 validation request in 20 near 1 024 tokens | Jan 12 |
+| Cheat from the first request, or rotate identities | Unpaid probation, drawn on every request; ban doubles at each failure | in code; live: a cheater banned 3 s after its first request |
+| Behave well, then cheat, or cheat on a fraction of tokens | Draws after the fact, never skipped; each audit replays every call of the request; one failure wipes score and pending | in code; `tests/test_subnet.py` |
+| Abort before the audit (disconnect, garbage final frame) | Only completed requests are credited; malformed output fails the hop | in code; Jan 12: a disconnect with requests in flight counts as a failure |
+| Lie about the shard held, to earn the head's 10 units | Units come from the validator's assignment; a mismatching load fails | in code |
+| Switch audits off: flood, dilute, wait for an audit-free moment | Draws never skipped; pay released only by a later passed audit; governor 8 / 32; picking a line or comparing only with `--demo` | in code |
+| Steer paid traffic through the public API | Validation keeps every line at its depth whatever users do; a user replaces one validation stream | in code |
+| Long prompts to tax a rival line (prefill is unpaid) | 1 024-token context per request, checked before any miner sees it; one user slot per line | in code; Jan 12: per-client rate limit |
+| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −1 %, three −60 %; each extra hotkey pays a registration and an unpaid probation | in code, `tests/test_planner.py` |
+| Look slower or faster than it is | The validator times every device itself; a device that looks slower gets fewer layers and earns less (Pi faking 2× slower: 5.3 % instead of 13.0 %); in-service times are measured only on hops with nothing queued ahead | in code; Jan 12: plan with the slower of probe and in-service values, keep measurements per hotkey across reconnections |
+| Claim more memory than it has | Bigger shard, then it fails to load or serve and earns nothing until measured again | in code |
+| Pivotal griefer slows a line of small devices | It loses its own pay; Jan 12: a line below 0.8 × its planned capacity is rebalanced, a member above 1.5 × its planned stage goes to standby | Jan 12 |
+| Churn: join and leave to force reshuffles | A join is placed only for a 1.1 × gain; a leave, failure or ban replans at once; gain-only replans at most every 5 min; validation requests on a line being reloaded stop at once. Jan 12: leaves repair only their line | partly in code |
+| Lazy output head: exact top token, cheap shortlist for the other 19 | Jan 12: every reference token above the 20th returned logit + 2.0 must be returned; head cost measured per device | Jan 12; residual accepted |
+| Cached or duplicated deterministic requests | Validation prompts are random with random seeds; Jan 12: identical user requests credited once per hour | partly in code |
+| Two consecutive miners collude | Each shard is replayed alone, on the inputs the validator itself sent | in code |
+| Serve an impostor validator | Mutual hotkey authentication; miners serve only validators with a permit | in code |
+| Go offline mid-generation | Failover to another line from the tokens already made; the failed attempt credits no one | in code; `tests/test_subnet.py` |
+| Re-register after a ban | New registration, score 0, unpaid probation | in code |
+| Weight copying | Commit-reveal; weights are stable by design, so copying stays possible | accepted limit (§7) |
 
-## 4. Parameters
+## 6. Parameters
 
 | Parameter | Value | Why |
 |---|---|---|
-| `ALPHA` | 0.3 | one lucky or unlucky epoch moves a score by 30 % at most |
-| `HEAD_UNITS` | 10 | measured cost of the output head, in layers |
-| `PROBATION` | 3 audits in a row | enough to catch a cheat from the start, cheap: 3 replays per new device |
-| `--audit-rate` | 0.3 | share of requests drawn for an audit after probation |
-| `--ban` | 600 s | a cheater loses its score and 10 minutes of work |
-| `TOL_HIDDEN`, `TOL_TOP1_GAP`, `TOL_LOGIT`, `TOL_LOGIT_MEDIAN` | 8 %, 0.5, 2.0, 0.6 | between the honest worst case and the mildest cheat (§2) |
+| `SLOTS` (`--slots`) | 6 | depth ≤ 5 covers every demo line, plus one slot always free for a user; `--slots 1` runs version 0 |
+| `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
+| `O_MS` | 0.8 ms | fixed device cost per hop in the stage model |
+| `VALIDATION_TOKENS` | 64 | long enough to fill a line, short enough to vary prompts |
+| `--audit-rate` | 0.3 | chance that a completed request draws one paid miner, on top of probation draws |
+| `IDLE_AUDIT_S` | 10 s | an idle auditor draws a paid miner at most this often: pay keeps flowing at low traffic |
+| `PAUSE_AUDITS`, `REFUSE_AUDITS` | 8, 32 | traffic never outgrows what the validator can audit |
+| `PROBATION` | 3 audits in a row, unpaid | entry price of a new identity |
+| `--ban` | 600 s × 2^(failures − 1) | repeat offenders are excluded for longer and longer |
+| Replan gate | 1.1 × capacity when a device joins (`JOIN_GAIN`), 1.25 × for a gain alone, at most every 5 min (`REOPTIMIZE_S`); none for a broken line | moving layers costs a reload; on the demo, the cheater adds 24 % |
+| `SLO_MS` | 250 ms | users prefer lines faster than this; slower lines still earn on validation |
+| `ALPHA`, `HEAD_UNITS` | 0.3, 10 | one epoch moves a score by 30 % at most; measured head cost |
+| Tolerances | 8 % (30 % for a few calls), 0.5, 2.0, 0.6 | between the honest worst case and the mildest cheat (§4) |
 
-## 5. Limits we know of (next steps)
+## 7. Limits we know of
 
-- **The validator audits with its own CPU.** Auditing capacity grows with validator hardware, not
-  with the network. Designed next: auditor miners that replay other miners' shards. Each verdict is
-  cross-checked, so auditors need no trust.
-- **Standby devices earn nothing.** A device the planner does not need waits on standby. Designed: a
-  coverage term that pays for holding layers that are scarce, so that small devices always have a
-  place.
-- **Each validator runs its own audits.** With several validators, Yuma consensus combines their
-  weights. Validators do not share audit verdicts yet.
-- **Planned before testnet:** a red-team review of this mechanism (roadmap, holiday break), with
-  one test per defense.
+1. **One planning validator.** Until miners serve several validators at once (designed: one shard,
+   seq slots per validator; stretch goal before Jan 12), the top-stake validator is the only one
+   that measures the miners, so Yuma consensus has nothing to clip against. Its planner, fill rule
+   and draw rule are deterministic and published.
+2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless.
+   Commit-reveal and multi-homed miners reduce it; validators also earn as paid API gateways.
+3. **Audit capacity is the validator's CPU.** When it lags, pay is delayed, never unverified.
+   Auditor miners are on the roadmap.
+4. **The validator relays every activation**: one process handles about 90 devices. Sharded hubs,
+   or forwarding between miners with signed receipts, are on the roadmap.
+5. **Big operators earn their verified compute share** (44 % on the demo). This is deliberate: any
+   rule that gives them less is beaten by splitting.
+6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
+   pruning removes the lowest-earning, so the smallest, devices first.
+7. **User latency.** Validation never yields, so a user stream shares its line with test requests.
+   Priority dispatch (user frames first) is designed and does not change pay.
+8. **The demo numbers in §3 are a model** of `docker/compose.yml`, where devices sleep instead of
+   computing; [MEASURES.md](MEASURES.md) publishes what is measured live.

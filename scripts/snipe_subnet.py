@@ -50,7 +50,13 @@ async def window(c):
     return b, last + int(await c.query(S.NetworkRateLimit))
 
 
-async def main(signer, hotkey_ss58):
+async def owned(c, coldkey_ss58):
+    """NetUID of a subnet this coldkey already owns, or None."""
+    owners = await asyncio.gather(*[c.query(S.SubnetOwner, [n]) for n in range(1, 1025)])
+    return next((n for n, o in enumerate(owners, 1) if str(o) == coldkey_ss58), None)
+
+
+async def main(signer, hotkey_ss58, coldkey_ss58):
     intent = bt.RegisterSubnet(hotkey_ss58=hotkey_ss58)
     async with bt.Subtensor(args.network) as c:
         if args.dry:
@@ -59,7 +65,12 @@ async def main(signer, hotkey_ss58):
             log(f"cost: {(await c.subnets.subnet_registration_cost()).tao} TAO")  # same call as the real run
             log(f"plan: {await c.plan(intent, signer)}")
             return
-        notify("BLIN sniper armed", "Waiting for the window. You can close the terminal.", "low")
+        # Also after a lost connection: the submission may have gone through, never pay for a second subnet.
+        netuid = await owned(c, coldkey_ss58)
+        if netuid is not None:
+            log(f"REGISTERED: this coldkey owns subnet {netuid}")
+            notify("BLIN subnet registered!", f"NetUID {netuid}. Details in {args.log}", "urgent")
+            return
         announced = None
         while True:
             b, open_at = await window(c)
@@ -106,9 +117,19 @@ if not args.dry:
     f = open(args.log, "a", buffering=1)
     os.dup2(f.fileno(), 1), os.dup2(f.fileno(), 2)
     sys.stdin = open(os.devnull)
-try:
-    asyncio.run(main(signer, hotkey_ss58))
-except Exception as e:
-    log(f"crashed: {e!r}")
-    notify("BLIN sniper crashed", repr(e)[:300], "high")
-    raise
+if not args.dry:
+    notify("BLIN sniper armed", "Waiting for the window. You can close the terminal.", "low")
+errors = 0
+while True:
+    try:
+        asyncio.run(main(signer, hotkey_ss58, wallet.coldkeypub.ss58_address))
+        break
+    except Exception as e:
+        errors += 1
+        log(f"error {errors}: {e!r}")
+        if args.dry or errors >= 100:
+            notify("BLIN sniper crashed", repr(e)[:300], "high")
+            raise
+        if errors == 1:  # one alert is enough, the log has the rest
+            notify("BLIN sniper: error, retrying", repr(e)[:300], "high")
+        time.sleep(5)

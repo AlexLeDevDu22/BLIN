@@ -47,6 +47,7 @@ root AdminUtils.sudo_set_admin_freeze_window '{"window": 0}'
 
 tx transfer --dest owner --amount-tao 2000 -w alice -y -q
 tx transfer --dest validator --amount-tao 1000 -w alice -y -q
+tx transfer --dest miner --amount-tao 10 -w alice -y -q  # it pays for the phones that join
 
 # A fresh chain has forgotten the subnet of a previous run: create it again.
 subnet_exists() { btcli query subnets --json | python3 -c "import sys,json;n=int(sys.argv[1]);sys.exit(0 if any(int(s['netuid'])==n for s in json.load(sys.stdin)) else 1)" "$1"; }

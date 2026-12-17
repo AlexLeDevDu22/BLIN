@@ -135,5 +135,7 @@ def cheater() -> bool:
 
 
 if __name__ == "__main__":
+    urllib.request.urlopen(urllib.request.Request(f"{URL}/api/testing", b'{"on": true}',
+                                                  {"content-type": "application/json"})).close()
     results = [split_answer(), unplug_mid_answer(), cheater()]
     sys.exit(0 if all(results) else 1)

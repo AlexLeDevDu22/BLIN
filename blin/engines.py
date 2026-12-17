@@ -9,6 +9,9 @@ Every engine has the same interface, so one pipeline can mix devices and runtime
     reset(seq)  forget a sequence
 """
 
+import json
+import os
+import socket
 import subprocess
 from pathlib import Path
 
@@ -39,11 +42,12 @@ def gguf_path(model: str, quant: str | None = None) -> str:
 HEAD_UBATCH = 64  # tokens per micro-batch on the last shard (blin_shard.cpp): sizes its logits buffer
 
 
-def model_profile(model: str, quant: str, n_ctx: int = 4096) -> dict:
+def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> dict:
     """Memory of every part of a model, in MiB, read from its GGUF tensor table: what a shard costs.
 
-    ctx_mib is the per-sequence memory of a layer at n_ctx tokens: a KV cache for attention layers,
-    a fixed recurrent state for linear-attention layers (Gated DeltaNet in Qwen3.5).
+    ctx_mib is the memory of a layer for n_seq sequences sharing n_ctx tokens: a KV cache for
+    attention layers, one fixed recurrent state per sequence for linear-attention layers (Gated
+    DeltaNet in Qwen3.5).
     """
     from gguf import GGUFReader
 
@@ -70,20 +74,42 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096) -> dict:
     if interval:
         state, inner, groups = meta("ssm.state_size"), meta("ssm.inner_size"), meta("ssm.group_count")
         rec = (meta("ssm.time_step_rank") * state * state + (meta("ssm.conv_kernel") - 1) * (inner + 2 * groups * state)) * 4 * mib
-        ctx = [kv if (i + 1) % interval == 0 else rec for i in range(n_layer)]
+        ctx = [kv if (i + 1) % interval == 0 else rec * n_seq for i in range(n_layer)]
     else:
         ctx = [kv] * n_layer
     return {"model": model, "quant": quant, "n_layer": n_layer, "n_embd": meta("embedding_length"),
             "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head}
 
 
+class RemoteEngine:
+    """Simulation only: a blin-shard process on the computer that runs the containers, which see no GPU
+    (scripts/engine_host.py). Looks like the Popen of a local one."""
+
+    def __init__(self, address: str, args: list[str]):
+        host, port = address.rsplit(":", 1)
+        self.sock = socket.create_connection((host, int(port)), timeout=60)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.stdin, self.stdout = self.sock.makefile("wb"), self.sock.makefile("rb")
+        self.stdin.write(json.dumps(args).encode() + b"\n")
+
+    def poll(self):
+        return None
+
+    def wait(self, timeout=None):
+        for f in (self.stdin, self.stdout, self.sock):
+            f.close()
+
+
 class LlamaCppShard:
     """A blin-shard process (patched llama.cpp): Metal on Apple GPUs, native CPU kernels elsewhere."""
 
-    def __init__(self, gguf: str, l0: int, l1: int, n_ctx=4096, gpu_layers=99, threads=0, log=None):
-        args = [str(SHARD_BIN), gguf, str(l0), str(l1), str(n_ctx), str(gpu_layers), str(threads)]
-        self.p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=log or subprocess.DEVNULL)
+    def __init__(self, gguf: str, l0: int, l1: int, n_ctx=4096, gpu_layers=99, threads=0, log=None, n_seq=1):
+        args = [gguf, str(l0), str(l1), str(n_ctx), str(gpu_layers), str(threads), str(n_seq)]
+        if remote := os.environ.get("BLIN_ENGINE"):
+            self.p = RemoteEngine(remote, args)
+        else:
+            self.p = subprocess.Popen([str(SHARD_BIN), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=log or subprocess.DEVNULL)
         info = self._call("I\n").astype(int)
         self.n_embd, self.n_vocab, self.n_layer, self.l0, self.l1 = map(int, info[:5])
         self.first, self.last = bool(info[5]), bool(info[6])

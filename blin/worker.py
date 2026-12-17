@@ -67,12 +67,16 @@ def capabilities(label: str | None, mem_mib: float | None) -> dict:
             "gpu": "metal" if apple else None}
 
 
-def load_shard(engine: str, model: str, quant: str, l0: int, l1: int, threads: int, gpu_layers: int):
-    """Loads layers [l0, l1); returns (engine, backend description)."""
+def load_shard(engine: str, model: str, quant: str, l0: int, l1: int, threads: int, gpu_layers: int,
+               n_ctx: int = 4096, n_seq: int = 1):
+    """Loads layers [l0, l1) with n_seq sequence slots sharing n_ctx tokens; returns (engine, backend)."""
     if engine == "mlx":
+        if n_seq > 1:
+            raise ValueError("the mlx engine serves one sequence at a time")
         return MlxShard(MODELS[model]["mlx"], l0, l1), "mlx 4-bit"
     log = open(Path(tempfile.gettempdir()) / f"blin-shard-{os.getpid()}.log", "w")
-    shard = LlamaCppShard(gguf_path(model, quant), l0, l1, gpu_layers=gpu_layers, threads=threads, log=log)
+    shard = LlamaCppShard(gguf_path(model, quant), l0, l1, n_ctx=n_ctx, gpu_layers=gpu_layers, threads=threads,
+                          log=log, n_seq=n_seq)
     gpu = gpu_layers > 0 and platform.system() == "Darwin"
     return shard, f"llama.cpp {quant} " + ("metal" if gpu else f"cpu ×{threads or os.cpu_count()}")
 
@@ -90,10 +94,10 @@ def self_benchmark(engine, n_tokens=16) -> float:
     return (time.perf_counter() - t0) * 1000 / n_tokens
 
 
-def shard_info(engine, backend: str, model: str, quant: str, ms: float) -> dict:
+def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: int = 1) -> dict:
     return {"model": model, "quant": quant, "engine": backend, "l0": engine.l0, "l1": engine.l1,
             "n_layer": engine.n_layer, "n_embd": engine.n_embd, "first": engine.first, "last": engine.last,
-            "ms_per_token": round(ms, 2)}
+            "n_seq": n_seq, "ms_per_token": round(ms, 2)}
 
 
 class Cheat:
@@ -119,11 +123,11 @@ class Slow:
     """Simulation only: computes `factor` times slower, as a slower device would. Docker can cap a
     container's CPU time, not slow a core down: a capped container still runs a short burst at full speed.
 
-    A decode step is stretched from the best time seen on this host, so that the hiccups of other
-    containers sharing the host are added once, not multiplied by the factor."""
+    A call is stretched from the best time per token seen on this host (decode and prompt apart), so
+    that the hiccups of other containers sharing the host are added once, not multiplied by the factor."""
 
-    def __init__(self, engine, factor: float):
-        self.engine, self.factor, self.best = engine, factor, float("inf")
+    def __init__(self, engine, factor: float, best: dict):
+        self.engine, self.factor, self.best = engine, factor, best
 
     def __getattr__(self, name):
         return getattr(self.engine, name)
@@ -131,10 +135,9 @@ class Slow:
     def forward(self, seq, pos0, x, out):
         t0 = time.perf_counter()
         y = self.engine.forward(seq, pos0, x, out)
-        dt = time.perf_counter() - t0
-        if len(x) == 1:
-            dt = self.best = min(self.best, dt)
-        time.sleep(dt * (self.factor - 1))
+        kind = len(x) == 1
+        per_token = self.best[kind] = min(self.best.get(kind, float("inf")), (time.perf_counter() - t0) / len(x))
+        time.sleep(per_token * len(x) * (self.factor - 1))
         return y
 
 
@@ -151,27 +154,61 @@ def forward_frame(engine, h: dict, payload: bytes) -> bytes:
 class Holder:
     """The shard this worker holds, if any, and how to load another one."""
 
-    def __init__(self, engine_kind="llama", threads=0, gpu_layers=99, cheat: float | None = None, slow=1.0):
+    def __init__(self, engine_kind="llama", threads=0, gpu_layers=99, cheat: float | None = None, slow=1.0,
+                 idle: float = 0.0):
         self.kind, self.threads, self.gpu_layers, self.slow = engine_kind, threads, gpu_layers, slow
+        self.idle = idle  # seconds without work after which the weights leave the memory (0: never)
+        self.args, self.best, self.active, self.used = None, {}, set(), time.monotonic()
         self.cheat_at = None if cheat is None else time.monotonic() + cheat  # test only: when cheating starts
         self.engine, self.info = None, None
 
-    def load(self, model, quant, l0, l1) -> dict | None:
+    def load(self, model, quant, l0, l1, n_ctx=4096, n_seq=1) -> dict | None:
         self.unload()
         if l0 is None:
             return None
-        engine, backend = load_shard(self.kind, model, quant, l0, l1, self.threads, self.gpu_layers)
-        if self.slow > 1:
-            engine = Slow(engine, self.slow)
+        self.args, self.best = (self.kind, model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx, n_seq), {}
+        engine, backend = self._open()
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
-        self.info = shard_info(engine, backend, model, quant, ms)
+        self.info = shard_info(engine, backend, model, quant, ms, n_seq)
+        self.used = time.monotonic()
         return self.info
+
+    def _open(self):
+        engine, backend = load_shard(*self.args)
+        return Slow(engine, self.slow, self.best) if self.slow > 1 else engine, backend
 
     def unload(self):
         if self.engine is not None:
             self.engine.close()
-        self.engine, self.info = None, None
+        self.engine, self.info, self.args = None, None, None
+        self.active.clear()
+
+    def wake(self):
+        """The engine, its weights read again if they had left the memory."""
+        self.used = time.monotonic()
+        if self.engine is None and self.args:
+            engine, _ = self._open()
+            self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
+            print(f"awake: layers back in memory in {time.monotonic() - self.used:.1f} s", flush=True)
+        return self.engine
+
+    def rest(self):
+        """Frees the weights of an idle device. It keeps its layers: the next request brings them back."""
+        if self.idle and self.engine and not self.active and time.monotonic() - self.used > self.idle:
+            self.engine.close()
+            self.engine = None
+            print("idle: layers out of memory until the next request", flush=True)
+
+    def forward(self, h: dict, payload: bytes) -> bytes:
+        engine = self.wake()
+        self.active.add(h["seq"])
+        return forward_frame(engine, h, payload)
+
+    def reset(self, seq: int):
+        self.active.discard(seq)
+        if self.engine:
+            self.engine.reset(seq)
 
 
 async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0):
@@ -182,6 +219,20 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
     """
     compute = ThreadPoolExecutor(max_workers=1)  # one compute thread: engines are not re-entrant
     loop = asyncio.get_running_loop()
+
+    async def rest():
+        while True:
+            await asyncio.sleep(5)
+            await loop.run_in_executor(compute, holder.rest)
+
+    resting = asyncio.create_task(rest())
+    try:
+        await _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop)
+    finally:
+        resting.cancel()
+
+
+async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop):
     failures = 0
     while True:
         try:
@@ -190,6 +241,7 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
                 await ws.send(pack({"op": "hello", **hello, "shard": holder.info}))
                 print(f"connected to {url}", flush=True)
                 failures = 0
+                holder.active.clear()  # requests of a lost connection never come back
                 async for frame in ws:
                     h, payload = unpack(frame)
                     if h["op"] == "welcome":
@@ -199,14 +251,17 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
                     reply, body, t0 = {"id": h.get("id"), "ok": True}, b"", time.perf_counter()
                     try:
                         if h["op"] == "forward":
-                            body = await loop.run_in_executor(compute, forward_frame, holder.engine, h, payload)
+                            body = await loop.run_in_executor(compute, holder.forward, h, payload)
                         elif h["op"] == "reset":
-                            await loop.run_in_executor(compute, holder.engine.reset, h["seq"])
+                            await loop.run_in_executor(compute, holder.reset, h["seq"])
+                        elif h["op"] == "wake":
+                            await loop.run_in_executor(compute, holder.wake)
                         elif h["op"] == "assign":
                             print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
                                   if h["l0"] is not None else "standby", flush=True)
                             reply["shard"] = await loop.run_in_executor(
-                                compute, holder.load, h["model"], h["quant"], h["l0"], h["l1"])
+                                compute, holder.load, h["model"], h["quant"], h["l0"], h["l1"],
+                                h.get("n_ctx", 4096), h.get("n_seq", 1))
                         else:
                             raise ValueError(f"unknown op {h['op']}")
                     except Exception as e:  # report to the validator, keep serving

@@ -8,3 +8,10 @@ vendor/
 engines/llamacpp/build/
 tests/shards.log
 *.npz
+demo-video/
+
+# iOS app: built by scripts/build_engine_ios.sh and xcodegen
+ios/BlinEngine.xcframework/
+ios/BLIN.xcodeproj/
+ios/BLIN/Info.plist
+ios/BLIN/BLIN.entitlements

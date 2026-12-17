@@ -10,6 +10,7 @@ loads and serves whatever layers the validator assigns to it, sized to this devi
 import argparse
 import asyncio
 import json
+import os
 import platform
 import urllib.request
 
@@ -23,15 +24,19 @@ async def find_validator(netuid: int, url: str | None) -> tuple[str, str]:
     """(WebSocket URL, hotkey) of the validator to serve: the one given, or the biggest on chain."""
     async with bt.Subtensor(common.NETWORK) as client:
         mg = await client.subnets.metagraph(netuid=netuid)
-    permitted = {n.hotkey for n in mg.validators}
+        validators = sorted(mg.validators, key=lambda n: -n.total_stake.rao)
+        if not url:
+            for n in validators:  # an https name first: it is reachable from anywhere
+                if public := await common.published_url(client, n.hotkey):
+                    return public.replace("https", "wss", 1) + "/ws", n.hotkey
+    permitted = {n.hotkey for n in validators}
     if url:
         base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
         hotkey = json.load(urllib.request.urlopen(f"{base}/api/identity", timeout=10))["hotkey"]
     else:
-        listed = [n for n in mg.validators if n.axon and not n.axon.startswith("0.0.0.0")]
-        if not listed:
+        best = next((n for n in validators if n.axon and not n.axon.startswith("0.0.0.0")), None)
+        if not best:
             raise LookupError("no validator has published an endpoint on this subnet yet")
-        best = max(listed, key=lambda n: n.total_stake.rao)
         url, hotkey = f"ws://{best.axon}/ws", best.hotkey
     if hotkey not in permitted:  # only a validator with a permit can pay: never work for anyone else
         raise LookupError(f"{hotkey} is not a validator of subnet {netuid}")
@@ -43,10 +48,12 @@ async def run(a):
     me = wallet.hotkey.ss58_address
     netuid = common.netuid()
     cpus = device_resources()[0]
-    apple = platform.system() == "Darwin" and platform.machine() == "arm64"
+    gpu = platform.system() == "Darwin" and platform.machine() == "arm64" or bool(os.environ.get("BLIN_ENGINE"))
     # shortcut: miners serve GGUF weights with llama.cpp only; MLX miners need an MLX auditor (stage 3)
-    holder = Holder("llama", a.threads or max(1, round(cpus)), 99 if apple and not a.cpu else 0, cheat=a.cheat,
-                    slow=a.slow)
+    # BLIN_SIM_SCALE: a whole simulation runs that many times slower, so that one laptop can run every device
+    slow = a.slow * float(os.environ.get("BLIN_SIM_SCALE") or 1)
+    holder = Holder("llama", a.threads or max(1, round(cpus)), 99 if gpu and not a.cpu else 0, cheat=a.cheat,
+                    slow=slow, idle=float(os.environ.get("BLIN_IDLE_UNLOAD") or 0))
     hello = capabilities(a.label, a.mem_mib)
     if not holder.gpu_layers:
         hello["gpu"] = None

@@ -1,0 +1,85 @@
+"""Phones that join from the app, and who may command a validator: uv run python tests/test_join.py"""
+
+import json
+import sys
+import tempfile
+import time
+from argparse import Namespace
+from collections import deque
+from pathlib import Path
+
+import bittensor as bt
+from bittensor.wallet import Keypair
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blin import devices, validator
+from blin.validator import ED25519, JOINS_PER_HOUR, SR25519, Validator
+
+me = Keypair.create_from_uri("//validator", crypto_type=SR25519)
+v = Validator.__new__(Validator)
+v.a = Namespace(demo=False, lab=None, sponsor="devices")
+v.hotkey, v.netuid, v.event = me.ss58_address, 733, lambda *a, **k: None
+v.uids, v.phones, v.joining, v.joins = {}, {}, {}, deque(maxlen=JOINS_PER_HOUR)
+v.phones_file = Path(tempfile.mkdtemp()) / "phones.json"
+paid = []
+
+
+async def refresh():
+    pass
+
+
+async def chain(call):  # no chain here: the registration succeeds at once
+    return await call(None)
+
+
+async def register(c, coldkey, hotkey, name):
+    paid.append(hotkey)
+    v.uids[hotkey] = 40 + len(paid)
+    return f"{name}: registered, uid {v.uids[hotkey]}"
+
+
+v.refresh, v.chain, devices.register = refresh, chain, register
+v.sponsor = Namespace(get_coldkey=lambda: None)
+
+
+def ask(key, body=b'{"name": "iPhone"}', to=me.ss58_address, signed=None):
+    headers = bt.http_auth.sign(key, body=signed or body, method="POST", path="/api/join", receiver_ss58=to)
+    return client.post("/api/join", content=body, headers=headers)
+
+
+with TestClient(v.app()) as client:
+    phone = Keypair.create_from_uri("//phone", crypto_type=ED25519)
+    assert ask(phone).json() == {"status": "registering"}
+    time.sleep(0.1)
+    assert ask(phone).json() == {"status": "ready", "uid": 41} and paid == [phone.ss58_address]
+    assert json.loads(v.phones_file.read_text()) == {phone.ss58_address: "iPhone"}
+
+    # refused: another key, another body than the signed one, a message meant for another validator
+    assert ask(Keypair.create_from_uri("//phone", crypto_type=SR25519)).status_code == 401
+    assert ask(phone, signed=b"{}").status_code == 401
+    assert ask(phone, to=phone.ss58_address).status_code == 401
+    assert ask(phone, body=b"[]").status_code == 400
+
+    # a hotkey that is on the subnet with a normal key cannot become a phone
+    other = Keypair.create_from_uri("//other", crypto_type=ED25519)
+    v.uids[other.ss58_address] = 3
+    assert ask(other).status_code == 403 and other.ss58_address not in v.phones
+
+    # the subnet pays for a limited number of phones each hour
+    v.joins.extend([time.time()] * JOINS_PER_HOUR)
+    assert ask(Keypair.create_from_uri("//late", crypto_type=ED25519)).status_code == 429 and len(paid) == 1
+
+# on a real network, only someone at the validator's own computer commands it: not a visitor, nor one who
+# comes through the tunnel, which also connects from this computer
+here, tunnel = Namespace(host="127.0.0.1"), {"cf-connecting-ip": "203.0.113.9"}
+assert v.operator(Namespace(client=here, headers={}))
+assert not v.operator(Namespace(client=here, headers=tunnel))
+assert not v.operator(Namespace(client=Namespace(host="192.168.1.9"), headers={}))
+v.a.demo = True
+assert v.operator(Namespace(client=here, headers=tunnel)), "a simulation is everyone's"
+v.a.demo = False
+client = TestClient(v.app())
+for path, body in (("testing", {"on": False}), ("pause", {"on": True}), ("lines", {"lines": None}), ("curve", {}), ("lab", {})):
+    assert client.post(f"/api/{path}", json=body).status_code == 403, path
+print("ok")
