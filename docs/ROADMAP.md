@@ -178,6 +178,8 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 
 ## 6. Plan par étapes (calé sur le calendrier du hackathon)
 
+> **Ordre revu le 18 déc.** (demande d'Alex) : 3 optimisation → 4 mécanisme → 5 supports → 6 vidéo → 7 soumission → 8 après la présentation. Dans les journaux plus anciens, « étape 3 » désigne le mécanisme (aujourd'hui l'étape 4) et « étape 4 » la présentation (aujourd'hui 5 à 7).
+
 ### 6.0 Règles du jeu (à relire avant chaque séance)
 1. **On ne passe pas à l'étape suivante tant que tous les critères « ✅ Pour valider l'étape » ne sont pas cochés.** Si tu dis « on passe à la suite » alors qu'il reste un point ouvert, Claude doit le signaler et dire précisément ce qui manque, même si on est en retard. Seule exception : tu décides en connaissance de cause de reporter un point. On l'écrit alors dans le journal des écarts (§6.7) avec la raison.
 2. **Chaque choix important est justifié.** Avant de valider une étape, on vérifie qu'on a comparé les alternatives et gardé la meilleure, pas la première qui marche. La décision et sa raison vont dans le journal des décisions (§6.8).
@@ -275,18 +277,71 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 
 ---
 
-### Étape 3 — Le vrai mécanisme (3–8 janv.) — niveau par défaut : **Extra**
+### Étape 3 — Le réseau le plus optimisé (18 déc.–2 janv.) — niveau par défaut : **Max**
+Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équations et algorithmes : [`docs/OPTIMIZATIONS.md`](OPTIMIZATIONS.md) (les codes A1, B1… y renvoient). Résultats mesurés, un par un, et courbe : [`docs/PERFORMANCE.md`](PERFORMANCE.md). Constat de départ, **mesuré** sur le testnet : le réseau fait 80 % du temps d'un token.
+
+**Règle du jeu** : une optimisation à la fois. On mesure avant, on l'ajoute, on mesure après, sur le même banc. Elle reste si elle accélère **et** si la réponse est la même ; sinon on la retravaille ou on l'enlève, et on l'écrit. **Arrêt le 2 janv.** quoi qu'il arrive : ce qui n'est pas fini passe à l'étape 8, l'étape 4 ne doit pas en souffrir.
+
+**3.0 Le point de départ**
+- [ ] Banc de mesure reproductible sur le simulateur (mêmes prompts, mêmes appareils) : tokens/s pour une question, tokens/s au total avec plusieurs questions, temps avant le premier mot, octets par token — *Extra*
+- [ ] Performances de départ notées dans `docs/PERFORMANCE.md` — *Medium*
+
+**3.1 Plusieurs tokens par aller-retour (décodage spéculatif)**
+- [ ] B2 — Tête MTP de Qwen3.5 sur le dernier appareil : il propose les mots suivants, la ligne les vérifie en un passage — *Max*
+- [ ] B5 — Brouillon sans modèle : relecture du prompt et des réponses passées (suffixes) — *Extra*
+- [ ] B6 — Longueur de brouillon choisie en direct pour chaque ligne et chaque question — *Max*
+- [ ] B1 — Brouillon par un petit modèle de la famille (Qwen3.5-0.8B) pour les gros modèles — *Max*
+- [ ] B3 — Arbres de brouillons : plusieurs suites possibles vérifiées en un passage — *Max*
+- [ ] B4 — Spéculation en continu : le passage suivant part avant le retour du précédent — *Max*
+
+**3.2 Moins d'octets, prompts en morceaux**
+- [ ] D1 — États cachés en int8 par groupes de 64 sur le fil (déjà mesuré : même token suivant 99,0–99,3 %) — *Extra*
+- [ ] C1 — Prompt découpé en morceaux qui avancent en même temps dans la ligne (Sarathi) — *Extra*
+- [ ] D4 — Activations sous 8 bits : seulement si la réponse tient le test de D1 — *Max*
+
+**3.3 Plusieurs questions à la fois**
+- [ ] E1 — Vrais lots : un appareil calcule en un seul passage les morceaux de plusieurs questions, plafonnés à ce qui est gratuit pour lui — *Max*
+- [ ] C4 — Cache des préfixes : un début de prompt déjà calculé n'est pas recalculé, et la question va vers la ligne qui le détient — *Max*
+
+**3.4 L'orchestrateur**
+- [ ] A6 — Coordonnées réseau (Vivaldi) : estimer la distance entre deux appareils sans mesurer chaque paire — *Extra*
+- [ ] A5 — Ordre des appareils d'une ligne selon le plus court chemin réseau — *Extra*
+- [ ] C2 — Coût de chaque appareil selon la phase : calcul pour le prompt, bande passante mémoire pour la génération — *Max*
+- [ ] A9 — Chaque question prend la ligne qui la finit le plus tôt, files d'attente comprises — *Extra*
+- [ ] A10 — Placement global sur un réseau énorme (flot maximal), vérifié en simulation à grande échelle — *Max*
+- [ ] F4 — Menu de modèles par région — *Max*
+
+**3.5 Le bon modèle pour le réseau**
+- [ ] F1 — Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (MoE) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE — *Max*
+- [ ] D2 — Quantification par appareil et par couche (8 bits aux extrémités et sur la tête, 4 bits au milieu) — *Extra*
+- [ ] C5 — Le meilleur moteur par puce et par phase (MLX sur Mac pour les prompts) — *Extra*
+
+**3.6 Le résultat**
+- [ ] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra*
+- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra*
+
+**✅ Pour valider l'étape 3**
+- [ ] Chaque optimisation gardée a un gain **mesuré**, comparé au modèle de `scripts/split_cost.py` quand il existe.
+- [ ] Le test de référence passe toujours (la spéculation ne change aucun mot ; l'int8 reste dans l'écart mesuré et noté).
+- [ ] Les contrôles par rejeu restent valides avec tout activé.
+- [ ] Ce qui n'a pas marché est écrit, avec la raison.
+- [ ] `docs/OPTIMIZATIONS.md` est à jour : ✅ avec le chiffre mesuré, ou ❌ avec la raison.
+
+---
+
+### Étape 4 — Le vrai mécanisme (3–8 janv.) — niveau par défaut : **Extra**
+Elle passe après l'optimisation pour une raison technique : la spéculation, les lots et l'int8 changent ce qu'un appareil calcule, donc ce qu'on paie et ce qu'on contrôle. On écrit la version finale du mécanisme sur le moteur final. **Elle reste obligatoire avant la présentation : 30 % de la note.**
 - [ ] Fonction de score complète, conforme à `INCENTIVE.md` — *Max*
+- [ ] Paie et contrôles adaptés à la spéculation : seuls les tokens **gardés** sont payés, le contrôle rejoue aussi les retours en arrière — *Max*
+- [ ] Endpoint compatible OpenAI (le point d'entrée des clients) — *Extra*
 - [x] Vérification par recalcul ponctuel d'une tranche — *Max* → `blin/audit.py`, période d'essai, seuils calibrés (`docs/INCENTIVE.md` §2)
 - [x] Mineur tricheur de démo, détecté et pénalisé — *Extra* → `scripts/demo.sh cheat` : honnête 90 s (poids 0,067 gagné), puis attrapé au premier contrôle, poids retombé à 0 *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [x] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max* : programmation dynamique sur les couches sous contrainte mémoire, la tête de sortie comme unité à part, temps **mesurés** en conditions réelles (le GPU du Mac ralentit quand il attend) *(15 déc. : lignes équilibrées par remplissage sous contrainte mémoire, tête comptée comme 10 couches, temps mesurés par le validateur puis suivis en service ; **égale l'optimum exact** sur les 203 regroupements possibles des 6 appareils de démo, `tests/test_planner.py`)*
 - [x] Tolérance aux pannes (rejeu sur un nœud de remplacement) — *Extra* → la requête repart sur une autre ligne depuis les tokens déjà produits *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [x] Simulation Docker : profils matériels, latences, pannes provoquées — *Extra* → `docker/compose.yml` + `scripts/demo.sh` : 6 profils (vitesse, mémoire sans swap, latence réseau), pannes avec `unplug`/`plug`, tricheur avec `cheat`. *Avancée pour le Checkpoint #2.*
-- [ ] Bonus si l'étape est validée avant le 7 janv. : décodage spéculatif à travers la chaîne avec la tête MTP de Qwen3.5 (le levier n°1 mesuré à l'étape 1) — *Max* ; endpoint compatible OpenAI — *Extra*
-- [ ] Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (~20 Go en 4 bits) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE (`qwen35moe`, patchée mais pas encore testée) — *Extra*
 - [x] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium* *(18 déc. : validateur du Mac derrière un tunnel, adresse sur la chaîne ; le Mac (app), le Pi (client `blin --plain`) et l'iPhone (app) inscrits sur le subnet 733, ligne formée, contrôles réussis, poids écrits sur la chaîne à 06:17 et 06:38. Avancé pour le Checkpoint #2)*
 
-**✅ Pour valider l'étape 3**
+**✅ Pour valider l'étape 4**
 - [ ] Chaque parade de `INCENTIVE.md` a un test automatique qui passe.
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent.
@@ -294,58 +349,78 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 
 ---
 
-### Étape 4 — Présentation (8–12 janv.) → **soumission avant le 12 janv. 08:59 (Paris)** — niveau par défaut : **Extra**
+### Étape 5 — Les supports de présentation (8–9 janv.) — niveau par défaut : **Extra**
 - [x] Tableau de bord de démo — *Extra* → `blin/static/index.html`, servi par le validateur. *Avancé pour le Checkpoint #2.*
-- [ ] README : installation en une commande, explication du mécanisme, schémas — *Extra*
+- [ ] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max*
-- [ ] Deck : problème → solution → démo → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
-- [ ] Vidéo démo (3–5 min) : réseau simulé, chaîne qui génère, panne et reprise, tricheur détecté, poids sur la chaîne, NetUID — *Extra*
-- [ ] **Revue finale** (code, README, deck, cohérence code ↔ mécanisme) — *Ultracode*
-- [ ] Soumission sur HackQuest, au plus tard le 11 janv. au soir — *toi*
+- [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
 
-**✅ Pour valider l'étape 4**
+**✅ Pour valider l'étape 5**
 - [ ] Une personne extérieure installe et lance BLIN à partir du README seul.
+- [ ] Chaque chiffre du deck se retrouve dans `docs/` avec sa mesure.
+
+---
+
+### Étape 6 — La vidéo (9–10 janv.) — niveau par défaut : **Extra**
+Faite en dernier, quand tout le reste est figé : elle montre le vrai produit final.
+- [ ] Scénario technique (3–5 min) : le réseau, une question qui traverse la ligne, panne et reprise, tricheur détecté, poids sur la chaîne, NetUID — *Max*
+- [ ] **La courbe d'amélioration** : on part de la performance de départ, puis chaque optimisation s'ajoute avec son nom technique (MTP, prompt lookup, int8, chunked prefill, batching…) et son gain mesuré — *Extra*
+- [ ] **Un réseau énorme** : image ou animation d'un réseau de très nombreux appareils sur une carte du monde, annoncée comme une simulation, pour que les gens voient autre chose que 6 appareils — *Extra*
+- [ ] Les technologies derrière BLIN, nommées (Petals, Helix, SpecExec, Sarathi, TOPLOC…) — *Medium*
+- [ ] Tournage, montage, voix, son, relecture — *Extra*
+
+**✅ Pour valider l'étape 6**
+- [ ] Alex a regardé la vidéo en entier et l'a validée.
+- [ ] Tout ce qui est montré comme fait est fait ; ce qui est simulé ou prévu est annoncé comme tel.
+
+---
+
+### Étape 7 — Soumettre le projet (10–11 janv.) → **avant le 12 janv. 08:59 (Paris)** — niveau par défaut : **Medium**
+- [ ] **Revue finale** (code, README, deck, vidéo, cohérence code ↔ mécanisme) — *Ultracode*
+- [ ] Check-list de soumission du §6.9 entièrement cochée — *Medium*
+- [ ] Validateur et appareils actifs sur le testnet jusqu'à la fin du jugement (16 janv.) — *Medium*
+- [ ] Soumission sur HackQuest : dépôt, vidéo, deck, NetUID, au plus tard le 11 janv. au soir — *toi*
+
+**✅ Pour valider l'étape 7**
 - [ ] La revue finale ne laisse aucun problème bloquant ouvert.
 - [ ] La soumission est confirmée sur HackQuest (capture d'écran gardée).
 
-### Étape 5 — Le réseau le plus optimisé (après la validation de l'étape 3, puis après le 12 janv.) — niveau par défaut : **Max**
-Catalogue complet, équations et algorithmes : [`docs/OPTIMIZATIONS.md`](OPTIMIZATIONS.md) (les codes A1, B1… y renvoient). Constat de départ, **mesuré** sur le testnet : le réseau fait 80 % du temps d'un token. Ordre fixé par le gain sur internet et le coût à construire. On ne commence pas tant que l'étape 3 n'est pas validée.
+---
 
-**5.1 Plusieurs tokens par aller-retour (décodage spéculatif)**
-- [ ] B1 — Brouillon par Qwen3.5-0.8B pour les gros modèles de la famille, vérifié en une passe par la ligne (×2,7 modélisé) — *Max*
-- [ ] B2 — Têtes MTP de Qwen3.5 sur le dernier appareil (vérifier le support llama.cpp) — *Max*
-- [ ] B5 — Brouillon sans modèle : recherche dans le prompt et automate de suffixes — *Extra*
-- [ ] B6 — Longueur de brouillon adaptée à chaque ligne — *Extra*
-- [ ] Mesure réelle de τ (tokens acceptés par passe) sur testnet — *Extra*
+### Étape 8 — Après la présentation : un réseau sûr et vraiment déployable (à partir du 12 janv.) — niveau par défaut : **Max**
+Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent leurs appareils.
 
-**5.2 Moins d'octets, prompts en morceaux**
-- [ ] D1 — États cachés en int8 par groupes de 64 sur le fil (déjà mesuré : même token suivant 99,0–99,3 %) — *Extra*
-- [ ] C1 — Prompt découpé en morceaux qui avancent en même temps dans la ligne (Sarathi) — *Extra*
+**8.1 Être sûr que ça marche**
+- [ ] Une semaine sans arrêt sur le testnet, avec des pannes provoquées chaque jour (appareils coupés, réseau lent, validateur redémarré) — *Extra*
+- [ ] Plusieurs validateurs indépendants en même temps, d'accord sur les notes — *Max*
+- [ ] Des centaines d'appareils réels ou simulés sur plusieurs machines — *Extra*
+- [ ] Surveillance et alertes : on sait qu'une panne arrive avant qu'un utilisateur le dise — *Medium*
 
-**5.3 Le bon modèle pour le réseau**
-- [ ] F1 — Qwen3.5-35B-A3B (MoE) comme premier gros modèle : 4,6× plus rapide que le 27B dense sur téléphones et Pi (modélisé) ; qualité comparée sur un jeu de questions — *Max*
-- [ ] D2 — Quantification par appareil et par couche (8 bits aux extrémités et sur la tête, 4 bits au milieu, imatrix) — *Extra*
+**8.2 Qu'on ne puisse pas tricher**
+- [ ] Revue par des personnes extérieures, avec une récompense pour qui trouve une triche — *Ultracode*
+- [ ] Collusion entre appareils, identités multiples, validateur malhonnête : chaque attaque jouée en vrai — *Max*
+- [ ] G2 — Contrôles moins chers par engagement d'activations (TOPLOC), nécessaires pour A7 — *Max*
 
-**5.4 L'orchestrateur, étapes 3 et 4 (`docs/OPTIMIZATIONS.md` §3)**
-- [ ] A6 — Coordonnées réseau Vivaldi, portées par les battements de cœur — *Extra*
-- [ ] A5 — Ordre des appareils d'une ligne selon le plus court chemin réseau — *Extra*
-- [ ] C2 — Coût de chaque étage selon la phase : calcul pour le prompt, bande passante mémoire pour la génération — *Max*
-- [ ] A9 — Chaque requête prend la ligne qui la finit le plus tôt, files d'attente comprises — *Extra*
-- [ ] C4 — Cache des préfixes (arbre radix) et routage vers la ligne qui le détient — *Max*
-- [ ] E1 — Lots plafonnés au b* de chaque appareil — *Extra*
+**8.3 Que ce soit sécurisé**
+- [ ] Confidentialité des questions : ce qu'un appareil peut deviner des états cachés qu'il reçoit, et comment le réduire — *Max*
+- [ ] Le client n'exécute que du code signé ; mises à jour signées ; limites contre les abus (débit, taille, déni de service) — *Max*
+- [ ] Clés : rotation, coldkey hors ligne, aucun secret sur un serveur — *Extra*
 
-**5.5 Le réseau qui grandit**
-- [ ] C3 — Prompt calculé par un appareil riche en calcul (Mac M5 + MLX), état envoyé tranche par tranche aux appareils de génération — *Max*
+**8.4 Que ce soit déployable**
+- [ ] Installation sans terminal sur iPhone, Mac, Windows, Linux et Android ; apps signées et sur les stores — *Extra*
+- [ ] Validateur sur un serveur loué, installable par un tiers avec une seule commande — *Extra*
+- [ ] Passage sur mainnet : coût, budget, règles d'inscription sans identités gratuites — *Max*
+
+**8.5 Les optimisations à plus long terme**
+- [ ] A7 — Routage direct entre appareils (les états ne passent plus par le validateur) — *Max*
 - [ ] A8 — Groupes locaux : tensor parallèle dans une maison, pipeline entre maisons — *Max*
-- [ ] F4 — Menu de modèles par région (sac à dos) — *Max*
-- [ ] A7 + G2 — Routage direct entre appareils, contrôles par engagements d'activations (TOPLOC) — *Max*
-- [ ] A10, B3, B4, D3, D4, G3, G4 — placement par flot maximal, arbres de brouillons, spéculation pipelinée continue, KV en 2 bits, activations sous 8 bits, réplication d'état, étages doublés — *Max*
+- [ ] C3 — Prompt calculé par un appareil riche en calcul, état envoyé aux autres — *Max*
+- [ ] D3 — Cache KV en 2 bits pour les longs contextes — *Max*
+- [ ] G3 — Réplication de l'état d'une session (reprise sans recalcul) — *Max*
+- [ ] G4 — Étage doublé quand un appareil prend du retard — *Max*
 
-**✅ Pour valider chaque sous-étape**
-- [ ] Le gain est **mesuré** sur testnet (ou en simulation Docker) et comparé au modèle de `scripts/split_cost.py`.
-- [ ] Le test de référence passe toujours (spéculation et int8 ne changent pas la réponse au-delà de l'écart mesuré et noté).
-- [ ] Les contrôles par rejeu restent valides.
-- [ ] `docs/OPTIMIZATIONS.md` passe l'entrée en ✅ avec le chiffre mesuré.
+**✅ Pour valider l'étape 8**
+- [ ] Un mois sur le testnet avec des appareils d'inconnus, sans intervention manuelle et sans triche réussie.
 
 ---
 
@@ -420,7 +495,8 @@ Catalogue complet, équations et algorithmes : [`docs/OPTIMIZATIONS.md`](OPTIMIZ
 | 17 déc. | Inscription d'un téléphone | **Le validateur inscrit le téléphone**, payé par un portefeuille à part qui ne contient que des TAO de test (`blin-devices`), 20 par heure au plus. | Demander au jury un portefeuille et des TAO de test : personne n'essaierait l'app. *À ne jamais faire sur mainnet : des identités gratuites.* |
 | 17 déc. | Adresse publique du validateur | **Tunnel https + adresse écrite sur la chaîne**, signée par la hotkey. Tout le direct passe en WebSocket : les tunnels gratuits retiennent les flux SSE (vu dans la doc de Cloudflare avant de lancer). | Ouvrir un port de la box : impossible sur beaucoup de connexions. VPS : un coût de plus, pas nécessaire pour le test. |
 | 18 déc. | Mac et Linux sur le réseau de test | **L'app existe aussi en app Mac native** (cible `BLINMac`, même code, grande fenêtre : l'appareil à gauche, le réseau ou Ask à droite ; elle se nomme d'après sa puce) et **un client terminal `blin`** pour Linux et macOS, installé en une ligne depuis GitHub, avec une vue en direct ou des lignes simples (`--plain`, le Pi). Même chemin que le téléphone : sa propre clé ed25519, place demandée au validateur, pas de portefeuille. Il télécharge le fichier du modèle avant de se connecter. Chaque app et le client s'ouvrent sur un avertissement : démo sur le subnet de test, questions générées, pas encore stable, rien à gagner. | L'app iPhone telle quelle sur Mac (« Designed for iPhone ») : une petite fenêtre de téléphone, moche sur un écran de Mac. Garder le mineur Python à portefeuille pour le public : il faut une coldkey, un mot de passe et payer l'inscription, trop pour un test. |
-| 18 déc. | Comment découper et optimiser | **Pipeline par couches sur internet, et tout le reste pour réduire les allers-retours** : décodage spéculatif, int8 sur le fil, MoE à peu de paramètres actifs, orchestrateur qui place modèles, couches et phases (`docs/SPLITTING.md`, `docs/OPTIMIZATIONS.md`, étape 5). | Tensor ou experts parallèles par internet : 2 attentes par couche, 5 à 12× plus lent (modélisé) ; gardé à l'intérieur d'une maison (A8). Modèles de diffusion : pas encore mûrs. Top-k sur les activations : erreurs qui s'accumulent. |
+| 18 déc. | Comment découper et optimiser | **Pipeline par couches sur internet, et tout le reste pour réduire les allers-retours** : décodage spéculatif, int8 sur le fil, MoE à peu de paramètres actifs, orchestrateur qui place modèles, couches et phases (`docs/SPLITTING.md`, `docs/OPTIMIZATIONS.md`, étape 3). | Tensor ou experts parallèles par internet : 2 attentes par couche, 5 à 12× plus lent (modélisé) ; gardé à l'intérieur d'une maison (A8). Modèles de diffusion : pas encore mûrs. Top-k sur les activations : erreurs qui s'accumulent. |
+| 18 déc. | Ordre des étapes | **L'optimisation avant le mécanisme final, puis les supports, la vidéo et la soumission comme étapes à part**, et une étape 8 après la présentation (sécurité, triche, déploiement). Limite : l'optimisation s'arrête le 2 janv. | **Tout optimiser après le 12 janv.** (ordre précédent) : le jury n'aurait vu que des promesses. **Optimiser sans date de fin** : le mécanisme d'incitation (30 % de la note) en aurait payé le prix. |
 
 ### 6.9 Check-lists testnet et soumission (reprises du dépôt « master repo » du Track 1)
 
@@ -434,7 +510,7 @@ Catalogue complet, équations et algorithmes : [`docs/OPTIMIZATIONS.md`](OPTIMIZ
 - [ ] Neurones (validateur + mineurs) actifs **jusqu'au 16 janv.**, pendant le jugement.
 - [ ] Après la création : changer le mot de passe de la coldkey et retirer la coldkey du Pi.
 
-**Soumission (étape 4)**
+**Soumission (étape 7)**
 - [ ] README : installation, démo en une commande, section « Hackathon disclosure » (ce qui existait avant le hackathon, ce qui vient de tiers : llama.cpp patché, SDK Bittensor).
 - [ ] Vidéo de 5 min maximum : le problème → le métagraphe en direct → un tour du validateur → un tricheur ramené à 0 → le pitch.
 - [ ] NetUID testnet dans le README et sur HackQuest.

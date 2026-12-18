@@ -2,7 +2,7 @@
 
 Every way BLIN makes open models run well on a crowd of small devices linked by the internet: what
 each one does, what it gains, how to build it, and its state. It is the reference for the code, the
-roadmap (`docs/ROADMAP.md`, stage 5) and the pitch. Started 18 December 2026; [SPLITTING.md](SPLITTING.md)
+roadmap (`docs/ROADMAP.md`, stage 3) and the pitch. Started 18 December 2026; [SPLITTING.md](SPLITTING.md)
 has the first comparison (pipeline, tensor, experts, speculation) in detail.
 
 **State of each entry:** ✅ done and measured · 🔬 measured, not built · 🔜 next · 🧭 later · ❌ rejected,
@@ -127,7 +127,7 @@ proportion to memory (a phone lends 3 GB, a Pi 6 GB, a Mac 10 GB), 40 ms per wai
 
 | ID | Finding / technique | State |
 |---|---|---|
-| F1 | **On weak devices, take a MoE with few active parameters.** 35B-A3B reads 1.7 GB per token against 15 GB for the 27B dense: **4.6× faster on phones and Pis** for one more device. Memory decides the line's length, not speed. (The dense 27B may answer better: the menu must weigh quality too.) | 🔜 demo planned in stage 3 |
+| F1 | **On weak devices, take a MoE with few active parameters.** 35B-A3B reads 1.7 GB per token against 15 GB for the 27B dense: **4.6× faster on phones and Pis** for one more device. Memory decides the line's length, not speed. (The dense 27B may answer better: the menu must weigh quality too.) | 🔜 demo planned in stage 3 of the roadmap |
 | F2 | **Prefer hybrid linear attention** (Qwen3.5: Gated DeltaNet in 3 layers of 4). KV cache only in 1 layer of 4, fixed-size recurrent state: long contexts cheap, a session's state small enough to move (G1) or ship (C3) | ✅ the family BLIN runs |
 | F3 | **Small hidden size** means small hops: 35B-A3B sends 4 KB per token per hop, 27B ~10 KB | in the menu's score |
 | F4 | **Model menu per region**: each group of devices serves the models it runs fastest (knapsack in the orchestrator, §3) | 🔜 |
@@ -185,7 +185,7 @@ what changed (a device's layers, not the whole network); sessions resume (G1) or
 
 ## 4. Order of work
 
-By gain on the internet and cost to build, after stage 3 (the mechanism) is validated:
+By gain on the internet and cost to build (roadmap stage 3, results in [PERFORMANCE.md](PERFORMANCE.md)):
 1. **B1 + B2 + B5 + B6**: speculation on the lines (×2.7, more with prompt lookup).
 2. **D1 + C1**: int8 hidden states and chunked prompts (long prompts on home uploads).
 3. **F1**: Qwen3.5-35B-A3B as the first big model (4.6× faster than the 27B dense on weak devices).
