@@ -10,9 +10,25 @@ Status: **stage 2**. The subnet runs end to end on a local chain: hotkey-authent
 measured planning, balanced pipelined lines (each device works on several requests at once), audits by
 replay, pay released only after a check, weights on chain, a live dashboard and a Docker simulation of
 six devices. No device of the six can hold the model alone; the planner gives every one of them its
-share of work, and pays the four small ones 41 % for 41 % of the computing power. Testnet subnet: **NetUID 733**, created; the validator and miners are not deployed there yet. How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Incentive
+share of work, and pays the four small ones 41 % for 41 % of the computing power. Testnet subnet: **NetUID 733**, live: a validator and real devices (a MacBook Air, a Raspberry Pi 5, an iPhone 15) serve it, and anyone can join with the test clients below. How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Incentive
 mechanism and attacks: [docs/INCENTIVE.md](docs/INCENTIVE.md). Numbers: [docs/MEASURES.md](docs/MEASURES.md).
 Plan: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Join the test network
+
+Lend a computer or a phone to BLIN's test subnet (733). No wallet, no password, no account: each client makes
+its own key and the validator registers it on the subnet. **Test version: the points have no value.**
+
+- **Linux (a PC, a Raspberry Pi) or macOS, in a terminal**:
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh
+  blin              # a live view: what your computer runs, its audits, the whole line of devices
+  blin --plain      # plain log lines, for a server or a Raspberry Pi over SSH
+  ```
+
+  It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB).
+- **iPhone and Mac, the BLIN app**: the same client with a screen, in [ios/](ios/) (a native Mac app, scheme `BLINMac`). Join, then watch your device take its layers and answer.
 
 ## Try it: the whole subnet on one machine
 
@@ -62,18 +78,18 @@ A miner gives BLIN half of the machine's memory by default (`--mem-mib` to choos
 connection itself, so it needs no open port. To run a miner on another machine, copy its hotkey from
 `.localnet/wallets/miner/hotkeys/` and point it at the chain: `BLIN_NETWORK=ws://HOST:9944`.
 
-## The public testnet, and the iPhone app
+## Running the public testnet, and the app
 
 BLIN is subnet **733** on Bittensor's public testnet. Its tokens are worthless, on purpose: this is a test.
 
 ```bash
 brew install cloudflared                  # the validator's public address, from behind a home router
 uv run python -m blin.devices             # once: a wallet for your devices, registered on the subnet
-scripts/testnet.sh up                     # validator, public address on chain, and this computer as a miner
-PI=user@host scripts/testnet.sh pi        # a Raspberry Pi joins, from any network
+scripts/testnet.sh up                     # validator and its public address on chain
+PI=user@host scripts/testnet.sh pi        # a Raspberry Pi joins with the test client, from any network
 ```
 
-The iPhone app ([ios/](ios/)) turns a phone into a miner of the same subnet: it finds the validator on chain,
+The app ([ios/](ios/), for iPhone and, as scheme `BLINMac`, for Mac) turns a device into a miner of the same subnet: it finds the validator on chain,
 downloads only the layers it is given, computes them on its own GPU, and shows the network live. It holds
 no wallet and no money: the points it earns are for the test. To build it, with Xcode and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen):

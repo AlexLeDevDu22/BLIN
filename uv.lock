@@ -176,7 +176,7 @@ wheels = [
 [[package]]
 name = "blin"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "bittensor" },
     { name = "fastapi" },
@@ -184,6 +184,7 @@ dependencies = [
     { name = "huggingface-hub" },
     { name = "jinja2" },
     { name = "numpy" },
+    { name = "rich" },
     { name = "tokenizers" },
     { name = "transformers" },
     { name = "uvicorn" },
@@ -210,6 +211,7 @@ requires-dist = [
     { name = "mlx", marker = "extra == 'mlx'", specifier = ">=0.32.5" },
     { name = "mlx-lm", marker = "extra == 'mlx'", specifier = ">=0.32.2" },
     { name = "numpy", specifier = ">=2.5.5" },
+    { name = "rich", specifier = ">=15" },
     { name = "safetensors", marker = "extra == 'reference'", specifier = ">=0.8.0" },
     { name = "tokenizers", specifier = ">=0.23.3" },
     { name = "torch", marker = "extra == 'reference'", specifier = ">=2.15.0" },

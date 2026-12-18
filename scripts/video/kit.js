@@ -207,10 +207,10 @@ function show(o, r) {  // the last picture filmed before the moment r
   while (a < b) { const m = (a + b + 1) >> 1; times[m] <= r ? a = m : b = m - 1; }
   if (o.shown !== a) { o.shown = a; o.img.src = `${o.src.dir}/${o.src.files[a]}`; loading.push(o.img.decode().catch(() => {})); }
 }
-class Phone {  // the app, filmed on the phone, in a phone
-  constructor(parent, scene, pins) {
+class Phone {  // the app, filmed on its device, in a phone (or a Mac window: frame "mac")
+  constructor(parent, scene, pins, frame = "") {
     this.src = FOOTAGE[scene]; this.pins = pins.map(([t, mark, off]) => [t, this.src.marks[mark].t + off]);
-    this.el = add(parent, "div", "shot"); this.body = add(this.el, "div", "handset"); this.img = add(this.body, "img"); this.img.decoding = "sync";
+    this.el = add(parent, "div", "shot"); this.body = add(this.el, "div", `handset ${frame}`); this.img = add(this.body, "img"); this.img.decoding = "sync";
   }
   draw(t, {x, y, ry = 0, s = 1}) { show(this, keys(this.pins, t, E.lin)); this.body.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotateY(${ry}deg) scale(${s})`; }
 }

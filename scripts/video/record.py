@@ -17,6 +17,7 @@ import asyncio
 import json
 import subprocess
 import time
+import os
 import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -24,7 +25,7 @@ from pathlib import Path
 from cdp import Chrome
 
 ROOT = Path(__file__).resolve().parents[2]
-URL = "http://localhost:8765"
+URL = os.environ.get("BLIN_URL", "http://localhost:8765")  # the real network: http://localhost:8766 (scripts/testnet.sh)
 DEVICES = ["laptop", "raspberry-pi", "phone", "gaming-pc", "tablet", "pi-zero"]  # in the order they join
 SCENES = ["join", "ask", "proof", "flow", "grow", "unplug", "cheat"]  # on the simulation
 QUESTION = "In two sentences, why is it useful to split a big task among many small computers?"
@@ -292,8 +293,8 @@ async def real(f: Film):
     await f.open(settle=6)
     async with f.scene("real") as facts:
         s = api("/api/state")
-        name = {d["uid"]: "iphone" if d.get("phone") else "pi" if "pi" in d["name"].lower() else "mac" for d in s["devices"]}
-        facts["line"] = [[name[x["uid"]], x["l0"], x["l1"]] for x in max(s["lines"], key=len)]
+        name = {d["uid"]: "iphone" if "iphone" in d["name"].lower() else "pi" if "pi" in d["name"].lower() else "mac" for d in s["devices"]}
+        facts["line"] = [[name[x["uid"]], x["l0"], x["l1"], x["uid"]] for x in max(s["lines"], key=len)]
         print("  line:", facts["line"], flush=True)
         await asyncio.sleep(2)
         await f.mark("all", "#stage")
@@ -306,7 +307,7 @@ def phone(out: Path, video: Path, marks: list[str]):
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.jpg"):
         old.unlink()
-    subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", "fps=30,scale=-2:1920", "-q:v", "3", str(folder / "n%06d.jpg")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf", r"fps=30,scale=-2:min(1920\,ih)", "-q:v", "3", str(folder / "n%06d.jpg")], check=True)
     for n, picture in enumerate(sorted(folder.glob("n*.jpg"))):
         picture.rename(folder / f"{n / 30:.3f}.jpg")
     index = out / "scenes.json"

@@ -27,8 +27,9 @@ struct PhoneScreen: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("My \(Miner.name)").font(.sign(34, .largeTitle)).foregroundStyle(Color.ivory)
                     Spacer()
-                    Button("Settings", systemImage: "gearshape") { settings = true }.labelStyle(.iconOnly).font(.system(size: 20)).foregroundStyle(Color.muted).frame(width: 44, height: 44)
+                    Button("Settings", systemImage: "gearshape") { settings = true }.labelStyle(.iconOnly).font(.system(size: 20)).foregroundStyle(Color.muted).frame(width: 44, height: 44).buttonStyle(.plain)
                 }
+                .padding(.top, Platform.isMac ? 30 : 0)  // below the window's buttons
                 TestNotice().padding(.top, 2)
                 StageView(lane: lane, sparks: sparks, style: .mine, mine: miner.uid ?? -1, filled: filled)
                     .frame(height: 330).padding(.horizontal, -24)

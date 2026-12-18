@@ -2,13 +2,16 @@ import CryptoKit
 import Foundation
 import Security
 
-/// This iPhone's identity on the network: an ed25519 key made here, which never leaves the Keychain.
+/// This device's identity on the network: an ed25519 key made here, which never leaves the Keychain.
 struct Identity: Sendable {
     let key: Curve25519.Signing.PrivateKey, address: String
     init(key: Curve25519.Signing.PrivateKey) { (self.key, address) = (key, SS58.encode(key.publicKey.rawRepresentation)) }
 
     static func load() throws -> Identity {
-        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "blin.hotkey"]
+        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "blin.hotkey"]
+        #if os(macOS)
+        query[kSecUseDataProtectionKeychain] = true  // the same Keychain as on the iPhone, not the Mac's older one
+        #endif
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query.merging([kSecReturnData: true]) { $1 } as CFDictionary, &item)
         if status == errSecSuccess, let data = item as? Data {

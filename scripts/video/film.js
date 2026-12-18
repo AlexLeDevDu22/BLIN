@@ -337,25 +337,30 @@ scene("cheat", 20, "wipe", (el, cue) => {
 });
 
 // ---------------------------------------------------------------- 14. the real network
+const UIDS = ["#2FC4AE", "#C9DA62", "#4FC3F7", "#FF9A5A", "#A98BF5", "#6CCB6A", "#F07FB0", "#5C82F5"];  // the dashboard's colour of each uid
+const team = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : a[0]).replace(/^a/, "A") + ".";  // ["a Mac", "a Pi"] → "A Mac and a Pi."
 if (FOOTAGE.real && FOOTAGE.phone) scene("real", 28, "wipe", (el, cue) => {  // filmed on the public testnet, on real devices
   const F = FOOTAGE.real.facts, g = new Glass(el), front = [new Words(el, "That was the simulation.", {...CENTER, y: 440, size: 130, at: 0.2, out: 1.7, step: 0.05}), new Words(el, "This is the real one.", {...CENTER, y: 420, size: 200, at: 2, out: 3.7, kind: "slam", step: 0.08, color: C.gold})];
-  const parts = F.line, kinds = {mac: ["laptop", "MacBook Air"], pi: ["raspberry-pi", "Raspberry Pi 5"], iphone: ["phone", "iPhone 15"]}, say = [
-    new Words(el, "A MacBook, a Raspberry Pi and an iPhone.", {x: 120, y: 96, size: 92, at: 4.1, out: 8.4, step: 0.06, tint: {MacBook: C.laptop, Raspberry: C["raspberry-pi"], Pi: C["raspberry-pi"], iPhone: C.phone}}),
+  const parts = F.line, kinds = {mac: ["laptop", "MacBook Air"], pi: ["raspberry-pi", "Raspberry Pi 5"], iphone: ["phone", "iPhone 15"]};
+  // each device in the colour of its uid, as the dashboard and the app show it
+  const tint = (n) => { const p = parts.find((q) => q[0] === n); return p && p[3] != null ? UIDS[p[3] % 8] : C[kinds[n][0]]; };
+  const say = [
+    new Words(el, team(parts.map(([n]) => ({mac: "a MacBook", pi: "a Raspberry Pi", iphone: "an iPhone"})[n])), {x: 120, y: 96, size: 92, at: 4.1, out: 8.4, step: 0.06, tint: {MacBook: tint("mac"), Raspberry: tint("pi"), Pi: tint("pi"), iPhone: tint("iphone")}}),
     new Words(el, "One model, on Bittensor's public test network.", {x: 124, y: 206, size: 44, body: true, at: 5.6, out: 8.4, step: 0.04}),
-    new Words(el, "The iPhone joins\nwith our app.", {x: 120, y: 250, w: 1000, size: 120, at: 9.2, out: 12.7}), new Words(el, "One tap. No account, no wallet.", {x: 126, y: 530, w: 900, size: 44, body: true, at: 10, out: 12.7, step: 0.03}),
-    new Words(el, "It downloads\nonly its layers.", {x: 120, y: 250, w: 1000, size: 120, at: 13, out: 16.2}), new Words(el, "Not the whole model: the part it will run.", {x: 126, y: 530, w: 900, size: 44, body: true, at: 13.8, out: 16.2, step: 0.03}),
-    new Words(el, "And it gets\nto work.", {x: 120, y: 250, w: 1000, size: 120, at: 16.5, out: 19.7, tint: {work: C.phone}}), new Words(el, "Every flash is a word crossing its layers.", {x: 126, y: 530, w: 900, size: 44, body: true, at: 17.3, out: 19.7, step: 0.03})];
-  const icons = parts.map(([n]) => new Icon(el, kinds[n][0], 0, 0, 120, 1)), labels = parts.map(([n, a, b]) => add(el, "div", "label", `${kinds[n][1]}<small>${b - a} layers</small>`));
-  const phone = new Phone(el, "phone", [[8.8, "join", -1.5], [10.6, "join", 0], [12.9, "download", 0.2], [16, "download", 8], [16.4, "work", 0], [20.2, "work", 3.8]]);
-  const shot = new Shot(el, "real", [[19.8, "all", 1], [28, "all", 9.2]], {tilt: swoop(19.8), cam: [[19.8, [960, 540, 1]], [21.4, [960, 600, 1.04]], [28, [960, 610, 1.1]]]});
-  const caps = [new Caption(el, "Live, on subnet 733.", "Registered on the chain, checked by the validator, paid for their work.", 20.8, 27.6)], s = scrim(el, caps), t1 = tag(el, "Real devices, public testnet, real time", 20.8, 27.6, C.phone);
+    new Words(el, "The Mac joins with our app.", {x: 120, y: 44, w: 1700, size: 84, at: 9.2, out: 12.7}), new Words(el, "One click. No account, no wallet.", {x: 124, y: 150, w: 1700, size: 40, body: true, at: 10, out: 12.7, step: 0.03}),
+    new Words(el, "It downloads only its layers.", {x: 120, y: 44, w: 1700, size: 84, at: 13, out: 16.2}), new Words(el, "Not the whole model: the part it will run.", {x: 124, y: 150, w: 1700, size: 40, body: true, at: 13.8, out: 16.2, step: 0.03}),
+    new Words(el, "And it gets to work.", {x: 120, y: 44, w: 1700, size: 84, at: 16.5, out: 19.7, tint: {work: tint("mac")}}), new Words(el, "Every flash is a word crossing its layers, on the Mac and on the whole line.", {x: 124, y: 150, w: 1700, size: 40, body: true, at: 17.3, out: 19.7, step: 0.03})];
+  const icons = parts.map(([n]) => { const i = new Icon(el, kinds[n][0], 0, 0, 120, 1); i.el.style.setProperty("--c", tint(n)); return i; }), labels = parts.map(([n, a, b]) => add(el, "div", "label", `${kinds[n][1]}<small>${b - a} layers</small>`));
+  const phone = new Phone(el, "phone", [[8.8, "join", -1.5], [10.6, "join", 0], [12.9, "download", 0.2], [16, "download", 8], [16.4, "work", 0], [20.2, "work", 3.8]], "mac wide");
+  const shot = new Shot(el, "real", [[19.8, "all", 1], [28, "all", 9.2]], {tilt: swoop(19.8), cam: [[19.8, [960, 540, 1]], [21, [960, 650, 1.1]], [28, [960, 670, 1.16]]]});
+  const caps = [new Caption(el, "Live, on subnet 733.", "Registered on the chain, checked by the validator, paid for their work.", 20.8, 27.6)], s = scrim(el, caps), t1 = tag(el, "Real devices, public testnet, real time", 20.8, 27.6, tint("mac"));
   el.append(caps[0].a.el, caps[0].b.el);
   cue(0.2, "tick"); cue(2, "hit", 1); [4.4, 4.9, 5.4].forEach((t, i) => cue(t, "pop", i)); cue(8.6, "whoosh"); cue(10.6, "click"); cue(13, "tick"); cue(16.5, "hit", 0.8); cue(19.7, "whoosh"); cue(20.8, "hit", 0.6);
   return (t) => {
     all(front, t); all(say, t);
     const group3 = (i) => parts.findIndex(([, a, b]) => i >= a && i < b), gap = keys([[3.8, 60], [4.2, 60], [5.6, 250]], t), x = (i) => line(i, 44) + (group3(i) - (parts.length - 1) / 2) * gap, sparks = [], plates = [], on = seg(t, 3.7, 0.5) * (1 - seg(t, 8.4, 0.4));
     for (let s = 0; s < 14; s++) { const q = (t - 4.3 - s * 0.45) / 1.4; if (q > 0 && q < 1) sparks.push({x: lerp(x(0) - 220, x(23) + 220, q), c: WHITE, size: 190, tail: 240, a: on * Math.min(1, q * 8, (1 - q) * 8)}); }
-    for (let i = 0; i < N; i++) plates.push({x: x(i), h: 330, w: 240, c: rgb(C[kinds[parts[group3(i)][0]][0]]), a: on * seg(t, 3.7 + i * 0.02, 0.4)});
+    for (let i = 0; i < N; i++) plates.push({x: x(i), h: 330, w: 240, c: rgb(tint(parts[group3(i)][0])), a: on * seg(t, 3.7 + i * 0.02, 0.4)});
     const cuts = [0, ...parts.map((p) => p[2])];
     cuts.forEach((c, j) => plates.push({x: j === 0 ? x(0) - 130 : j === parts.length ? x(23) + 140 : (x(c - 1) + x(c)) / 2, h: 430, w: 320, c: GOLD, gate: true, a: on * seg(t, 5.2, 0.4)}));
     plates.forEach((p) => p.lit = near(p, sparks, p.gate ? 60 : 70));
@@ -363,7 +368,7 @@ if (FOOTAGE.real && FOOTAGE.phone) scene("real", 28, "wipe", (el, cue) => {  // 
     g.draw(cam, plates, sparks, {floor: -185});
     parts.forEach(([, a, b], j) => { const p = g.project(cam, (x(a) + x(b - 1)) / 2, -190, 120), k = seg(t, 4.4 + j * 0.5, 0.5) * on; icons[j].draw({drawn: k, a: k, x: p[0], y: 748}); Object.assign(labels[j].style, {left: `${p[0]}px`, top: "800px", opacity: k}); });
     const up = seg(t, 8.6, 0.9, E.out) * (1 - seg(t, 19.5, 0.4, E.in));
-    phone.el.style.opacity = up; phone.draw(clamp(t, 8.8, 20.2), {x: 1430, y: 540 + (1 - up) * 700, ry: lerp(-38, -14, up) + Math.sin(t * 0.7) * 3, s: 1});
+    phone.el.style.opacity = up; phone.draw(clamp(t, 8.8, 20.2), {x: 960, y: 650 + (1 - up) * 760, ry: lerp(-16, 0, up) + Math.sin(t * 0.6) * 1.5, s: lerp(0.94, 1, up)});
     shot.el.style.opacity = seg(t, 19.7, 0.3, E.lin); if (t > 19.6) shot.draw(Math.max(t, 19.8));
     s.draw(t); all(caps, t); t1.draw(t);
   };

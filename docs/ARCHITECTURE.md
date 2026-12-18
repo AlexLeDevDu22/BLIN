@@ -83,6 +83,13 @@ The iPhone app is a miner like the others, with three differences:
 iOS stops an app in the background, so a phone serves while the app is on screen and leaves cleanly when it
 is not: its line is planned again, and the answers in progress go on elsewhere (section 5).
 
+The same code builds a native Mac app (target `BLINMac`, Apple silicon): a wide window with the device on the left and the network or Ask on the right. It names itself after the chip. Every app and client opens with a notice: this is a demo on the test subnet, its questions are generated, it is not stable yet, and there is nothing to earn. Linux and
+macOS computers have a terminal client, `blin` ([blin/client.py](../blin/client.py)), that joins the same way:
+its own ed25519 key in `~/.config/blin`, a place asked with `/api/join`, no wallet. It downloads the model
+file before it connects (the validator does not wait for a download), then serves as a miner and shows what
+the app shows: its state, its layers, tokens computed, audits passed, test points, and the lines of the
+network. `blin --plain` prints the same as log lines, for a Raspberry Pi over SSH.
+
 ## 4. The validator is the router (star topology) — *proven*
 
 Every hop goes through the validator: miner → validator → next miner. This costs two network legs
@@ -177,6 +184,7 @@ squeeze a model into 4 bits; a network of small devices, each holding a fraction
 | `blin/wire.py` | binary frames between validator and miners |
 | `blin/worker.py` | the miner's side: holds a shard, dials the validator, answers `forward` |
 | `blin/miner.py` | the miner: finds the validator on chain, signs its connection with its hotkey |
+| `blin/client.py`, `scripts/install.sh` | the test client for Linux and macOS (`blin`), and its one-line installer |
 | `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
 | `blin/planner.py` | measured speed model, plans the lines |
 | `blin/audit.py` | audit by replay on the validator's CPU |
@@ -185,7 +193,7 @@ squeeze a model into 4 bits; a network of small devices, each holding a fraction
 | `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
 | `blin/lab.py`, `scripts/engine_host.py` | the simulation's controls, and the Mac's GPU lent to its devices |
 | `engines/llamacpp/blin_engine.*` | the engine as a C library, for the app and for `blin-shard` |
-| `ios/` | the iPhone app (SwiftUI); `scripts/build_engine_ios.sh` builds its engine |
+| `ios/` | the app for iPhone and Mac (SwiftUI); `scripts/build_engine_ios.sh` builds its engine |
 | `scripts/testnet.sh` | starts the real network on the testnet subnet |
 | `docker/`, `scripts/demo.sh` | the Docker simulation: local chain, validator, 6 simulated devices |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |

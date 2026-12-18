@@ -48,7 +48,7 @@ final class Shard: @unchecked Sendable {
                     let tokens = raw.loadArray(Int32.self)
                     return blin_forward(engine, Int32(sequence), Int32(position), Int32(n), tokens, nil, CChar(o), &result, &size)
                 }
-                let states = half ? raw.loadArray(Float16.self).map(Float.init) : raw.loadArray(Float.self)
+                let states = half ? raw.loadArray(Float16.self).map { Float($0) } : raw.loadArray(Float.self)
                 return blin_forward(engine, Int32(sequence), Int32(position), Int32(n), nil, states, CChar(o), &result, &size)
             }
             if let error { throw Failure(String(cString: error)) }

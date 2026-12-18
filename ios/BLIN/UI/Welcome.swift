@@ -22,7 +22,7 @@ struct Welcome: View {
             Opening(lane: lane, sparks: sparks, spread: split ? 1 : 0).frame(maxWidth: .infinity).frame(height: 250)
             Spacer(minLength: 0)
             Text("One AI, spread\nover many devices").font(.sign(38, .largeTitle)).foregroundStyle(Color.ivory)
-            Text("BLIN cuts an open AI model into layers. A laptop runs a few, a Raspberry Pi a few more, your \(Miner.name) the rest. Together, they answer.")
+            Text("BLIN cuts an open AI model into layers. A Raspberry Pi runs a few, \(Miner.name == "Mac" ? "a phone" : "a laptop") a few more, your \(Miner.name) the rest. Together, they answer.")
                 .font(.text(18)).foregroundStyle(Color.muted).padding(.top, 14).fixedSize(horizontal: false, vertical: true)
             Button("Continue") { withAnimation(.smooth(duration: 0.5)) { page = 1 } }.buttonStyle(MainButton()).padding(.top, 30)
         }

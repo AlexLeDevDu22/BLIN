@@ -124,8 +124,9 @@ actor Weights {
     }
 
     private func open() async throws {
-        guard size == 0 else { return }
         let files = FileManager.default
+        if size > 0, !files.fileExists(atPath: local.path) { (size, done, table) = (0, [], nil) }  // erased in Settings: start again
+        guard size == 0 else { return }
         if files.fileExists(atPath: local.path), let data = try? Data(contentsOf: index), let saved = try? JSONDecoder().decode(Set<Int>.self, from: data) {
             size = try files.attributesOfItem(atPath: local.path)[.size] as? UInt64 ?? 0
             done = saved

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import os
-import UIKit
 
 /// This phone at work on the subnet: it joins, downloads the layers it is given, computes them, and answers.
 @MainActor @Observable final class Miner {
@@ -34,21 +33,21 @@ import UIKit
 
     init(me: Identity) { self.me = me }
 
-    static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
+    static var name: String { Platform.deviceName }
     /// Memory the phone lends: what a model part may take, out of what iOS lets one app use.
     static let memoryChoices = [512, 1024, 1536, 2048]
 
     func start(custom: String, memory: Int) {
         guard loop == nil else { return }
         (frames, phase) = (0, .searching)
-        UIApplication.shared.isIdleTimerDisabled = true  // the screen stays on: iOS stops an app whose screen goes dark
+        Platform.keepAwake(true)
         loop = Task { await run(custom: custom, memory: memory) }
     }
 
     func stop() {
         loop?.cancel()
         loop = nil
-        UIApplication.shared.isIdleTimerDisabled = false
+        Platform.keepAwake(false)
         leave()
         phase = .off
     }
@@ -60,15 +59,14 @@ import UIKit
 
     /// Why this phone should not work now, if any.
     private static var reason: String? {
-        let info = ProcessInfo.processInfo, battery = UIDevice.current
+        let info = ProcessInfo.processInfo
         if info.thermalState == .serious || info.thermalState == .critical { return "Your \(name) is hot. It rests and comes back by itself." }
         if info.isLowPowerModeEnabled { return "Low Power Mode is on." }
-        if battery.batteryState == .unplugged, (0..<0.2).contains(battery.batteryLevel) { return "The battery is below 20%. Plug in your \(name)." }
+        if Platform.lowBattery { return "The battery is below 20%. Plug in your \(name)." }
         return nil
     }
 
     private func run(custom: String, memory: Int) async {
-        UIDevice.current.isBatteryMonitoringEnabled = true
         var tries = 0
         while !Task.isCancelled {
             do {
@@ -100,7 +98,7 @@ import UIKit
         let socket = try endpoint.socket(me)
         socket.resume()
         defer { socket.cancel(with: .goingAway, reason: nil); leave() }
-        try await socket.send(.data(Frame(["op": "hello", "name": Self.name, "device": Self.hardware, "os": "iOS", "arch": "arm64",
+        try await socket.send(.data(Frame(["op": "hello", "name": Self.name, "device": Self.hardware, "os": ProcessInfo.processInfo.isiOSAppOnMac ? "macOS" : "iOS", "arch": "arm64",
                                            "cpus": ProcessInfo.processInfo.activeProcessorCount,
                                            "ram_mib": Int(ProcessInfo.processInfo.physicalMemory >> 20), "mem_mib": memory,
                                            "gpu": "metal", "partial": true]).packed()))
@@ -199,6 +197,14 @@ import UIKit
         var info = utsname()
         uname(&info)
         let code = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        if Platform.isMac {  // uname says "iPad8,6" or "arm64" there: ask for the chip instead
+            var size = 0
+            sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
+            var chip = [CChar](repeating: 0, count: max(size, 1))
+            sysctlbyname("machdep.cpu.brand_string", &chip, &size, nil, 0)
+            let name = String(cString: chip)
+            return name.isEmpty ? "Mac" : name
+        }
         return ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"].map { "\($0) (simulator)" } ?? code
     }()
 }

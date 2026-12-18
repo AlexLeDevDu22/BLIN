@@ -966,7 +966,8 @@ class Validator:
         await self.refresh()
         if self.my_uid is None:
             raise SystemExit(f"validator hotkey {self.hotkey} is not registered on subnet {self.netuid}")
-        await self.serve_endpoint()
+        if not self.a.public_url:  # behind a tunnel, the address on chain is a name: no need for this one
+            await self.serve_endpoint()
         if self.a.public_url:
             ok = await self.chain(lambda c: common.publish_url(c, self.wallet, self.a.public_url))
             self.event(f"public address {self.a.public_url} {'is' if ok else 'could NOT be written'} on chain")
