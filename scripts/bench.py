@@ -168,6 +168,9 @@ class Engine:
     def reset(self, seq):
         self.texts.pop(seq, None)
 
+    def close(self):
+        pass
+
 
 class Link:
     """A device's connection: what it sends waits its turn on the upload, then travels for a round trip, as in Docker."""

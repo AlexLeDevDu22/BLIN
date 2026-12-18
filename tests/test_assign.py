@@ -50,7 +50,8 @@ async def main():
     v.prof = model_profile(MODEL, QUANT, CTX_PER_SEQ * SLOTS, SLOTS)
     v.router, v.scores, v.lines, v.manual = Router(MODEL, slots=SLOTS), {}, [], None
     v.paused = v.broken = False
-    v.replan, v.probe_lock, events = asyncio.Event(), asyncio.Lock(), []
+    v.turn = 0
+    v.replan, v.probes, events = asyncio.Event(), asyncio.Semaphore(), []
     v.event = lambda text, *a, **k: events.append(text)
     loop, tasks = asyncio.get_running_loop(), []
     for name in ("a", "b"):

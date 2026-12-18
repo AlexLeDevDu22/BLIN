@@ -13,6 +13,7 @@ one device computes a token of a request, the next computes a token of another (
 
 import argparse
 import asyncio
+import heapq
 import itertools
 import math
 import random
@@ -28,9 +29,9 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, model_validator
 
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
-from blin.planner import Device, chain_ms, pass_ms, stage_ms, units
+from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
-from blin.wire import from_bytes, pack, row_bytes, to_bytes, unpack
+from blin.wire import Packed, pack, row_bytes, unpack
 from blin.worker import forward_frame
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
@@ -48,6 +49,7 @@ OPTIMIZATIONS = {
 CHUNKS = (32, 64, 128, 256, 512)  # tokens of a piece of prompt
 KEEP_S = 600  # a conversation is kept this long after its last answer, if no other request needs its place
 GAP = "a gap"  # what an engine says when it no longer holds the text a pass goes on from (blin_engine.cpp)
+SAMPLE, SHORT = 64, 4  # lines looked at for a request, and weighed in full: the best of 64 is almost the best of a thousand
 MIN_COPY = 3  # tokens that must match for the text after them to be proposed
 LONG_COPY = 9  # after a match of this many tokens, the copy goes on by itself: the last device drafts nothing
 COPY_P = [0, .20, .48, .57, .62, .66, .71, .74, .77, .80, .82, .84, .86, .88, .90, .92, .95]  # chance that a copied token
@@ -68,14 +70,15 @@ class HopError(Exception):
 
 class Worker:
     """A connected device, seen from the router."""
+    changes = 0  # of role, layers or line, in all: until the next one the lines stay the same
 
     def __init__(self, ws, hello: dict):
         self.ws, self.hello, self.name = ws, hello, str(hello.get("name") or "device")[:40]  # chosen by the miner
         self.pending: dict[int, asyncio.Future] = {}
         self.uid = self.hotkey = None
         self.seqs: set[int] = set()  # sequence slots taken by requests in flight
+        self.runs: dict[int, asyncio.Task] = {}  # what writes the answer of each of them
         self.holds: dict[int, Kept] = {}  # free slots that still hold a conversation
-        self.moving = False  # about to hold other layers: the answers it is writing go on elsewhere
         self.role = "new"  # new, probing, loading, serve, standby, banned
         self.ms = self.unit_ms = None  # decode hop time; time of one more layer
         self.base_ms = 0.0  # time of a hop besides its layers: network, engine overhead (a GPU's is large)
@@ -89,6 +92,10 @@ class Worker:
         self.line = None  # the line of the plan it belongs to
         self.shard = None
         self.set_shard(hello.get("shard"))
+
+    def __setattr__(self, name, value):
+        Worker.changes += name in ("role", "shard", "line")
+        super().__setattr__(name, value)
 
     def set_shard(self, shard: dict | None, role: str | None = None):
         self.shard, self.holds = shard, {}
@@ -109,6 +116,11 @@ class Worker:
     @property
     def units(self) -> int:
         return units(self.shard["l0"], self.shard["l1"], self.shard["n_layer"])
+
+    def interrupt(self):
+        """Its line stops here: the answers in progress leave it at once, without waiting for the passes on their way."""
+        for run in self.runs.values():
+            run.cancel()
 
     async def forget(self, seq: int, keep: bool = False):
         """The request of a slot is over; the device keeps its text if it may go on. Nobody waits for the reply: the next
@@ -189,25 +201,11 @@ class Kept:
     text: str  # all of it, the last answer included
     ids: list[int]
     held: int  # how many of these tokens the devices hold: the last one may never have been computed
-    given: dict  # device -> the hidden states it was given for them (int8): an audit of the next answer starts from there
+    log: dict | None  # what each device was given for them: an audit of the next answer starts from there
     t: float = field(default_factory=lambda: time.time())
 
     def alive(self) -> bool:
         return all(w.holds.get(self.slot) is self for w in self.line)
-
-    def input(self, w: Worker) -> np.ndarray:
-        if w.first:
-            return np.array(self.ids[:self.held], np.int32)
-        return from_bytes(self.given[w], "int8", (self.held, w.shard["n_embd"]))
-
-
-def given(calls: list, held: int, n_embd: int) -> bytes:
-    """The hidden states a device was given for the first `held` tokens of a text, from its passes: each one overwrites
-    the drafts that were refused in the one before."""
-    x = np.zeros((held, n_embd), np.float32)
-    for pos, part, *_ in calls:
-        x[pos:pos + len(part)] = part[:held - pos]
-    return to_bytes(x, "int8")
 
 
 class Message(BaseModel):
@@ -356,7 +354,10 @@ class Router:
         self.tok = AutoTokenizer.from_pretrained(MODELS[model]["hf"])
         self.eos = {self.tok.eos_token_id, self.tok.convert_tokens_to_ids("<|endoftext|>")}
         self.workers: list[Worker] = []
-        self.changed = asyncio.Condition()
+        # who waits for a place: users in order, those whose answer has begun first (begun or not, rank, what wakes them);
+        # and the requests for one line or of the validator, few, which look again at each change
+        self.users: list[tuple[bool, int, asyncio.Future]] = []
+        self.others: list[asyncio.Future] = []
         self.slots = slots  # requests a line carries at once, at least (blin/planner.py)
         self.max_ctx = 4096  # tokens per request, prompt and answer
         self.waiting = 0  # user requests waiting for a chain: with one slot, synthetic traffic yields to them
@@ -370,6 +371,9 @@ class Router:
         # proposals are right falls below min_p
         self.draft, self.min_p = 4 if "mtp" in self.on else 0, 0.2
         self.costs: dict[tuple, tuple] = {}  # time of a pass of 1, 2... tokens on a line
+        self.paces: dict[tuple, tuple] = {}  # line -> what line_ms and pace say of it, until when
+        self.lines = -1, []  # the lines, and how many changes there had been then
+        self.kept = weakref.WeakValueDictionary()  # text -> the conversation that a line still holds (Worker.holds)
 
     def tests_on(self, line: list[Worker]) -> bool:
         """Switched off, tests still prove a line with a new device: before that, it cannot serve users."""
@@ -379,19 +383,32 @@ class Router:
         return [w for w in self.workers if w.role == "serve" and w.shard and w.shard["model"] == self.model]
 
     def chains(self) -> list[list[Worker]]:
-        by_line = {}  # the lines of a plan never swap members; without a plan (line None) any chain will do
-        for w in self.ready():
-            by_line.setdefault(w.line, []).append(w)
-        return [c for k in sorted(by_line, key=lambda k: (k is None, k or 0)) for c in disjoint_chains(by_line[k])]
+        if self.lines[0] != Worker.changes:
+            by_line = {}  # the lines of a plan never swap members; without a plan (line None) any chain will do
+            for w in self.ready():
+                by_line.setdefault(w.line, []).append(w)
+            self.lines = Worker.changes, [c for k in sorted(by_line, key=lambda k: (k is None, k or 0))
+                                          for c in disjoint_chains(by_line[k])]
+        return list(self.lines[1])
 
-    async def notify(self):
-        async with self.changed:
-            self.changed.notify_all()
+    def notify(self, places: int | None = None):
+        """Requests that wait look for a line again: as many users as there are places (None: to be counted)."""
+        others, self.others = self.others, []
+        if places is None:
+            places = sum(self.line_slots(c) - self.used(c) for c in self.chains()) if self.users else 0
+        while self.users and places > 0:
+            turn = heapq.heappop(self.users)[2]
+            places -= not turn.done()
+            others.append(turn)
+        for turn in others:
+            if not turn.done():
+                turn.set_result(None)
 
     async def pump(self, w: Worker):
         """Delivers a worker's replies until it disconnects, then forgets it."""
         self.workers.append(w)
-        await self.notify()
+        Worker.changes += 1
+        self.notify()
         try:
             while True:
                 h, body = unpack(await w.ws.receive_bytes())
@@ -403,10 +420,11 @@ class Router:
         finally:
             self.workers.remove(w)
             w.role = "gone"
+            w.interrupt()
             for fut in w.pending.values():
                 if not fut.done():
                     fut.set_exception(ConnectionError(f"{w.name} disconnected"))
-            await self.notify()
+            self.notify()
 
     def device(self, w: Worker) -> Device:
         """A device as the planner sees it: what the passes of this network cost it."""
@@ -421,11 +439,23 @@ class Router:
     def line(self, chain: list[Worker]) -> list[tuple[Device, int, int]]:
         return [(self.device(w), w.shard["l0"], w.shard["l1"]) for w in chain]
 
+    def _times(self, chain: list[Worker]) -> tuple[float, float, list[float]]:
+        key, now = tuple((id(w), w.shard["l0"]) for w in chain), time.perf_counter()
+        until, times = self.paces.get(key, (-1e9, None))
+        if now > until:  # measured times move slowly, and a choice among hundreds of lines asks for all of them
+            line, n = self.line(chain), chain[0].shard["n_layer"]
+            times = stage_ms(line, n), chain_ms(line, n), [pass_ms(line, n, b) for b in range(1, MAX_SLOTS + 1)]
+            self.paces[key] = now + random.uniform(2, 6), times
+        return times
+
     def line_ms(self, chain: list[Worker]) -> tuple[float, float]:
         """(stage, latency) of a line from measured times: it makes a pass every `stage` ms when full,
         and a pass of one request takes `latency` ms (blin/planner.py)."""
-        line, n = self.line(chain), chain[0].shard["n_layer"]
-        return stage_ms(line, n), chain_ms(line, n)
+        return self._times(chain)[:2]
+
+    def pace(self, chain: list[Worker]) -> float:
+        """ms of a pass of one more request on this line."""
+        return self._times(chain)[2][min(self.used(chain), MAX_SLOTS - 1)]
 
     def dtype(self, w: Worker) -> str:
         """How hidden states travel to and from a device."""
@@ -476,6 +506,10 @@ class Router:
         return drafts[:n], match - len(drafts) >= LONG_COPY
 
     @staticmethod
+    def used(chain: list[Worker]) -> int:
+        return len(set().union(*(w.seqs for w in chain)))
+
+    @staticmethod
     def free_slot(chain: list[Worker], top: int) -> int | None:
         """A free slot of a line: one that holds no conversation, else the one whose conversation ended first."""
         used = set().union(*(w.seqs for w in chain))
@@ -484,11 +518,14 @@ class Router:
 
     def recall(self, text: str) -> Kept | None:
         """The longest conversation that this text goes on with and that a line still holds."""
-        found = (c for w in self.workers for c in w.holds.values()
-                 if c.line[0] is w and text.startswith(c.text + self.tok.eos_token) and c.alive())
-        return max(found, key=lambda c: len(c.text), default=None)
+        end = len(text)
+        while (end := text.rfind(self.tok.eos_token, 0, end)) > 0:
+            if (c := self.kept.get(text[:end])) and c.alive():
+                return c
+        return None
 
     def keep(self, c: Kept):
+        self.kept[c.text] = c
         for w in c.line:
             w.holds[c.slot] = c
         loop, ref = asyncio.get_running_loop(), weakref.ref(c)  # once its slot is taken, nothing else keeps it in memory
@@ -501,16 +538,22 @@ class Router:
         loop.call_later(KEEP_S, lambda: loop.create_task(drop()))
 
     async def acquire(self, organic: bool = True, timeout: float = 60.0, want: list[int] | None = None, prompt: int = 32,
-                      answer: int = ANSWER, kept: Kept | None = None) -> tuple[list[Worker], int, Kept | None]:
+                      answer: int = ANSWER, kept: Kept | None = None, begun: bool = False) -> tuple[list[Worker], int, Kept | None]:
         """Takes a free slot on a line: the line asked for (by miner uids) if it still exists; else, for
         a user, the proven line that will end its answer first, for validation a random line.
         Validation never takes the last slot of a line, so a user always finds one.
-        kept: the conversation the request goes on with; returned if the line taken is the one that holds it."""
+        kept: the conversation the request goes on with; returned if the line taken is the one that holds it.
+        begun: its user is already reading the answer, it goes first."""
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + timeout
+        deadline, rank = loop.time() + timeout, next(_ids)
 
         def top(line):
             return self.line_slots(line) if organic else max(self.line_slots(line) - 1, 1)
+
+        def free(lines):
+            if not want and organic and any(all(map(self.trusted, c)) for c in lines):
+                lines = [c for c in lines if all(map(self.trusted, c))]  # users ride proven lines
+            return [c for c in lines if self.used(c) < top(c)]
 
         def slot(line):  # the one that holds the conversation, if it is still there and free
             if kept and kept.line == line and kept.alive():
@@ -519,42 +562,51 @@ class Router:
 
         def eta(choice):  # expected ms of the whole answer, with the requests already in flight on that line
             line, _, mine = choice
-            busy, new = max(len(w.seqs) for w in line), prompt - (mine.held if mine else 0)
-            return self.reading(line, new)[0] + min(answer, ANSWER) / PER_PASS * pass_ms(
-                self.line(line), line[0].shard["n_layer"], busy + 1)
+            return self.reading(line, prompt - (mine.held if mine else 0))[0] + min(answer, ANSWER) / PER_PASS * self.pace(line)
 
         self.waiting += organic
         try:
-            async with self.changed:
-                while True:
-                    lines = self.chains()
-                    if want:
-                        line = next((c for c in lines if [w.uid for w in c] == want), None)
-                        lines = [line] if line else lines
-                        want = want if line else None  # that line is gone (new plan): any line will do
-                    if not want and organic and any(all(map(self.trusted, c)) for c in lines):
-                        lines = [c for c in lines if all(map(self.trusted, c))]  # users ride proven lines
-                    free = [c for c in map(slot, lines) if c[1] is not None]
-                    if free:
-                        chain, k, mine = min(free, key=eta) if organic else random.choice(free)
-                        for w in chain:
-                            w.seqs.add(k)
-                            w.holds.pop(k, None)
-                        return chain, k, mine
-                    left = deadline - loop.time()
-                    if left <= 0:
-                        raise HTTPException(503, "no complete chain of miners is available")
-                    try:
-                        await asyncio.wait_for(self.changed.wait(), left)
-                    except TimeoutError:
-                        pass
+            while True:
+                lines = self.chains()
+                if want:
+                    line = next((c for c in lines if [w.uid for w in c] == want), None)
+                    lines = [line] if line else lines
+                    want = want if line else None  # that line is gone (new plan): any line will do
+                if found := len(lines) > SAMPLE and free(random.sample(lines, SAMPLE)) or free(lines):
+                    if organic:
+                        best = heapq.nsmallest(SHORT, found, key=self.pace)
+                        best += [kept.line] if kept and kept.alive() and kept.line in lines else []
+                        chain, k, mine = min(map(slot, best), key=eta)
+                    else:
+                        chain, k, mine = slot(random.choice(found))
+                    for w in chain:
+                        w.seqs.add(k)
+                        w.holds.pop(k, None)
+                    return chain, k, mine
+                left = deadline - loop.time()
+                if left <= 0:
+                    raise HTTPException(503, "no complete chain of miners is available")
+                turn = loop.create_future()
+                if organic and not want:
+                    heapq.heappush(self.users, (not begun, rank, turn))
+                else:
+                    self.others.append(turn)
+                try:
+                    await asyncio.wait_for(turn, left)
+                except TimeoutError:
+                    pass
+                except asyncio.CancelledError:
+                    if not turn.cancelled():  # its turn had come: the next one takes it
+                        self.notify(1)
+                    raise
         finally:
             self.waiting -= organic
 
-    async def release(self, chain: list[Worker], k: int):
+    def release(self, chain: list[Worker], k: int):
         for w in chain:
             w.seqs.discard(k)
-        await self.notify()
+            w.runs.pop(k, None)
+        self.notify(1)  # one place, one user: to wake all of them, when hundreds wait, would stop everything else
 
     def text(self, req: GenerateRequest) -> str:
         """What the model reads. Each answer of a conversation follows what the model read before it, as when it wrote it
@@ -595,23 +647,31 @@ class Router:
         failovers = 0
         while True:
             c, k, kept = (chain, 0, None) if chain else await self.acquire(
-                organic, want=want, prompt=len(ids) + len(out), answer=req.max_tokens - len(out), kept=kept)
-            log, kept_now = {} if audit is not None else None, None
+                organic, want=want, prompt=len(ids) + len(out), answer=req.max_tokens - len(out), kept=kept, begun=bool(out))
+            log, kept_now, hops = {} if audit is not None else None, None, {w: [] for w in c}
             emit("chain", chain=[w.describe() for w in c], slot=k)
-            # when its line is replanned a validation request ends there, and a user's goes on on another line:
-            # the devices never wait for an answer to end before they take their new layers
-            stop = (lambda c=c: any(w.moving for w in c)) if organic else (
-                lambda c=c: not self.tests_on(c) or any(w.role != "serve" for w in c))
+            stop = None if organic else lambda c=c: not self.tests_on(c)
             if not chain:  # idle devices may have freed their weights: all of them load at once, not in turn
                 for w in c:
                     if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:
                         asyncio.create_task(self._wake(w))
             before = timing["decoded"]
+            run = asyncio.ensure_future(self._run(c, k, ids, out, req, seed, emit, log, timing, hops, stop, kept))
+            for w in c:
+                w.runs[k] = run
             try:
-                hops, done = await self._run(c, k, ids, out, req, seed, emit, log, timing, stop, kept)
+                try:
+                    done = await run
+                except asyncio.CancelledError:
+                    if asyncio.current_task().cancelling():  # nobody waits for the answer any more
+                        raise
+                    # Its line stops (Worker.interrupt). A validation request ends there, and a user's goes on on another line:
+                    # the devices never wait for an answer to end before they take their new layers
+                    done = False
+                    if gone := next((w for w in c if w not in self.workers), None):
+                        raise HopError(gone, ConnectionError("disconnected"))
                 if done and organic and not chain and "cache" in self.on and all(w.shard.get("max_draft") for w in c):
-                    kept_now = Kept(c, k, text + self.tok.decode(out), ids + out, timing["held"], {
-                        w: given(calls, timing["held"], w.shard["n_embd"]) for w, calls in (log or {}).items() if not w.first})
+                    kept_now = Kept(c, k, text + self.tok.decode(out), ids + out, timing["held"], log)
                 if audit is not None:
                     made = timing["decoded"] - before
                     audit += [(w, w.shard["l0"], w.shard["l1"], calls, made) for w, calls in log.items()]
@@ -632,7 +692,7 @@ class Router:
                 if kept_now:
                     self.keep(kept_now)
                 if not chain:
-                    await self.release(c, k)
+                    self.release(c, k)
         per_worker = []
         for w in c:
             hs = hops[w] or [(0.0, 0.0)]
@@ -656,9 +716,9 @@ class Router:
             "chain": per_worker,
         }
 
-    async def _run(self, chain, k, ids, out, req, seed, emit, log, timing, stop=None, kept=None) -> tuple[dict, bool]:
+    async def _run(self, chain, k, ids, out, req, seed, emit, log, timing, hops, stop=None, kept=None) -> bool:
         """Prefills the prompt and the tokens made so far, but for those the line holds already (kept), then decodes until
-        done, or until stop() (False).
+        done, or until stop() (False). It can be cancelled at any time: `out` and `timing` then tell what was made.
 
         A pass carries the last token and, behind it, drafts of the next ones (speculation): the line computes them
         together, for little more than one token and the same time on the network. The last device says which drafts
@@ -668,26 +728,26 @@ class Router:
         room = min(w.shard.get("max_draft") or 0 for w in chain)  # drafts a pass of this line can carry
         x, pos, drafts, text = np.array(ids + out, np.int32), 0, [], Copy()
         text.add(ids + out)
-        hops, copying, per_pass, prompt = {w: [] for w in chain}, False, 2.0, True
+        copying, per_pass, prompt = False, 2.0, True
         shown = self.tok.decode(out)
         if kept:
             x, pos = x[kept.held:], kept.held
             if log is not None:  # an audit starts from what the devices held; their answers were open to one back then
-                log.update({w: [(0, kept.input(w), "s" if w.last else "h", None, -1)] for w in chain})
+                log.update({w: [(*call[:3], None, -1) for call in kept.log[w]] for w in chain})
         timing["cached"] = pos
 
         async def forward(x, pos, check=0, draft=0, min_p=0.0) -> tuple[Spec | None, list[dict]]:
-            """Takes x through the line. Returns what its last device says, and the time of each hop."""
+            """Takes tokens through the line. Returns what its last device says, and the time of each hop."""
             n, detail, tokens = len(x), [], x
             for w in chain:
                 dtype = self.dtype(w)
                 header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": dtype, "batch": "batching" in self.on}
-                payload = to_bytes(x, "int32" if w.first else dtype)
+                payload = x.tobytes() if w.first else x.to(dtype)
                 if w.last:
                     header["out"] = "s" if room else "k"
                     if room:
                         header |= {"check": check, "draft": draft, "min_p": min_p, "temperature": req.temperature, "seed": seed}
-                        payload += b"" if w.first else to_bytes(tokens, "int32")
+                        payload += b"" if w.first else tokens.tobytes()
                 queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
                 t0 = time.perf_counter()
                 try:
@@ -697,9 +757,7 @@ class Router:
                         y = np.frombuffer(body, np.float32)
                         spec = read_last(y, header["out"], check, draft)
                     else:
-                        y = from_bytes(body, dtype, (n, n_embd))
-                        if not np.isfinite(y).all():
-                            raise ValueError("non-finite output")
+                        y = Packed(body, dtype, n_embd).check(n)
                 except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
                     raise HopError(w, e) from e
                 dt = (time.perf_counter() - t0) * 1000
@@ -718,7 +776,7 @@ class Router:
 
         while len(out) < req.max_tokens:
             if stop and stop():
-                return hops, False
+                return False
             n, t_step = len(x), time.perf_counter()
             draft, min_p = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p
             if "adaptive" in self.on:
@@ -784,7 +842,7 @@ class Router:
             cost = self.pass_cost(chain)[0] if "adaptive" in self.on else None
             drafts, copying = self.choose_drafts(cost, text, drafts, chance, min(room, max(0, req.max_tokens - len(out) - 1)))
             x = np.array([out[-1], *drafts], np.int32)
-        return hops, True
+        return True
 
     @staticmethod
     async def _wake(w: Worker):

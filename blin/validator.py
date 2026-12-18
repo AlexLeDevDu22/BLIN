@@ -23,8 +23,9 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
+from multiprocessing import get_context
 from pathlib import Path
 from urllib.parse import quote
 
@@ -38,7 +39,7 @@ from pydantic import ValidationError
 from blin import common, devices
 from blin.audit import Auditor
 from blin.engines import MODELS, gguf_path, model_profile
-from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
+from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SEARCH_MAX, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.wire import pack, to_bytes, unpack
 
@@ -49,6 +50,7 @@ PAUSE_AUDITS, REFUSE_AUDITS = 8, 32  # audits waiting: pause validation traffic,
 IDLE_AUDIT_S = 10  # an idle auditor draws a paid miner at most this often, so that pay is released steadily
 REOPTIMIZE_S = 300  # replans for a gain alone (no device joined or broke) at most this often: a reload costs
 JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving layers: a device joined, or nothing did
+PROBES = 32  # new devices measured at once
 VALIDATION_TOKENS = 64  # per validation request: long enough to fill a line, short enough to vary prompts
 PROBATION_TOKENS = 16  # on a line with a device on probation: its 3 audits come 4 times sooner (it is unpaid)
 JOINS_PER_HOUR = 20  # phones registered on chain at the subnet's expense, at most: a registration costs 0.0005 test TAO
@@ -148,7 +150,8 @@ class Validator:
         self.lines: list[list[tuple[str, int, int]]] = []  # the plan in force: (hotkey, l0, l1) of each device
         self.manual: list[list[str]] | None = None  # demo: lines composed by hand, as miner hotkeys
         self.paused = False  # demo: no device holds any layer, until the network is started again
-        self.probe_lock = asyncio.Lock()
+        self.probes = asyncio.Semaphore(1 if a.demo else PROBES)  # simulated devices share a computer: one at a time
+        self.planner, self.turn = None, 0  # the process that plans a large network; plans made, in all
         self.started = self.last_epoch = time.time()
         self.ids = itertools.count(1)
         # last measure of how the total time grows with the questions asked at once
@@ -355,6 +358,7 @@ class Validator:
 
     def failed(self, w: Worker, error: Exception):
         self.fail(w)
+        w.interrupt()  # the others of its line would wait for it too
         self.event(f"{w.name} failed a request ({error}): the request moves to another chain", "fail", uid=w.uid)
         self.broken = True
         self.replan.set()
@@ -374,7 +378,7 @@ class Validator:
                 h, _ = await w.call(self.assign(1, 1 + n, self.a.slots), timeout=1800)
                 self.check_shard(h["shard"], 1, 1 + n, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
-                async with self.probe_lock:  # one at a time: devices sharing a host slow each other down
+                async with self.probes:
                     t[n] = await self.measure(w)
             (h1, c1), (hk, ck) = t[1], t[k]
             # A few layers of a fast device cost less than the jitter of its network: our clock alone could
@@ -418,20 +422,21 @@ class Validator:
             if self.paused:
                 await self.empty()
                 continue
+            large = len(self.router.workers) > SEARCH_MAX
             for w in self.router.workers:
                 if w.role == "banned" and not self.score(w).banned or w.role == "failed" and time.time() - w.failed_at > 60:
                     w.role = "new"  # the ban is over, or it may have recovered: measure it again
                 if w.role == "new":
                     w.role = "probing"
                     asyncio.create_task(self.probe(w))
-            if any(w.role in ("probing", "loading") for w in self.router.workers):
+            if not large and any(w.role in ("probing", "loading") for w in self.router.workers):
                 continue  # plan with every device measured and loaded; the request to replan stays set
             # broken lines are replanned at once; a device that joined (or came back) is placed if that pays
             forced = self.broken or not self.router.chains()
             due = self.replan.is_set()
             self.broken = False
             self.replan.clear()
-            if forced or due or time.time() - last > REOPTIMIZE_S:
+            if forced or due or large or time.time() - last > REOPTIMIZE_S:  # each plan of a large network draws one window again
                 last = time.time()
                 try:
                     await self.apply_plan(0.0 if forced or self.manual is not None else JOIN_GAIN if due else REOPTIMIZE_GAIN)
@@ -439,28 +444,40 @@ class Validator:
                     self.event(f"planning failed: {type(e).__name__} {e}", "warn")
 
     async def apply_plan(self, gain: float):
-        devs = [w for w in self.router.workers
-                if w.unit_ms is not None and w.role in ("serve", "standby") and not self.score(w).banned]
+        # in a large network some line is always loading its layers: the others are planned without it
+        loading = {w.hotkey for w in self.router.workers if w.role == "loading"}
+        busy = [line for line in self.lines if any(hk in loading for hk, _, _ in line)]
+        apart = {hk for line in busy for hk, _, _ in line}
+        devs = [w for w in self.router.workers if w.unit_ms is not None and w.role in ("serve", "standby")
+                and w.hotkey not in apart and not self.score(w).banned]
+        if busy:
+            self.replan.set()  # once they are ready
         if not devs:
-            self.lines = []
+            self.lines = busy
             return
-        dev = self.router.device
+        dev, large = self.router.device, len(devs) > SEARCH_MAX
         if self.manual is None:
-            chains, standby = await asyncio.to_thread(plan, [dev(w) for w in devs], self.prof, self.a.slots)
+            now = [self.router.line(c) for c in self.router.chains() if not any(w.hotkey in apart for w in c)]
+            self.turn += 1
+            chains, standby = await self.compute_plan(large, [dev(w) for w in devs], self.prof, self.a.slots, now, self.turn)
         else:  # a line that lost a device goes on without it if the others can hold the model
             lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof, self.a.slots) for line in self.manual]
             chains = [c for c in lines if c]
             used = {d.id for c in chains for d, _, _ in c}
             standby = [dev(w) for w in devs if w.hotkey not in used]
-        if any(w.role not in ("serve", "standby") for w in devs):  # one left while we planned: plan again
+        if gone := {w.hotkey for w in devs if w.role not in ("serve", "standby")}:  # one left while we planned: plan again
             self.broken = True
             self.replan.set()
-            return
+            if not large:
+                return
+            lost = {d.id for c in chains if any(d.id in gone for d, _, _ in c) for d, _, _ in c} | gone
+            devs = [w for w in devs if w.hotkey not in lost]  # in a large network somebody always leaves: the others go on
+            chains, standby = [c for c in chains if c[0][0].id not in lost], [d for d in standby if d.id not in lost]
         target = {d.id: (a, b, line_slots(c, self.prof, self.a.slots)) for c in chains for d, a, b in c}
         current = {w.hotkey: (w.shard["l0"], w.shard["l1"], w.shard["n_seq"]) for w in devs if w.role == "serve"}
         # moving layers costs a reload: only for a clear gain, from the same measured values, or to give
-        # work to a device that has none
-        if gain and target != current and len(standby) >= sum(w.role == "standby" for w in devs):
+        # work to a device that has none. A large network weighs it as it plans (REDRAW_GAIN)
+        if gain and not large and target != current and len(standby) >= sum(w.role == "standby" for w in devs):
             now = [self.router.line(c) for c in self.router.chains()], [w for w in devs if w.role == "standby"]
             if value((chains, standby), self.prof, self.a.slots) < gain * value(now, self.prof, self.a.slots):
                 return
@@ -477,18 +494,27 @@ class Validator:
                 self.broken = True
                 self.replan.set()
                 return
-        self.lines = [[(d.id, a, b) for d, a, b in c] for c in chains]
-        for w in devs:
-            w.line = next((i for i, line in enumerate(self.lines) if any(w.hotkey == hk for hk, _, _ in line)), None)
+        self.lines = busy + [[(d.id, a, b) for d, a, b in c] for c in chains]
+        line_of = {hk: i for i, line in enumerate(self.lines) for hk, _, _ in line}
+        for w in self.router.workers:
+            w.line = line_of.get(w.hotkey)
         if target == current:
             return
         names = lambda c: " → ".join(f"{by[d.id].name} [{a},{b})" for d, a, b in c)
-        self.event(f"new plan: {len(chains)} chain(s)" + "".join(f"; {names(c)}" for c in chains)
+        shown = [c for c in chains if not large or any(target[d.id] != current.get(d.id) for d, _, _ in c)]
+        self.event(f"new plan: {len(chains)} chain(s)" + (f", {len(shown)} new" if large else "") + "".join(f"; {names(c)}" for c in shown[:8])
                    + (f"; standby: {', '.join(by[d.id].name for d in standby)}" if standby else ""), "plan")
         for hk, w in by.items():
             want = target.get(hk)
             if current.get(hk) != want and not (want is None and w.role == "standby"):
                 asyncio.create_task(self.reassign(w, want))
+
+    async def compute_plan(self, large: bool, *args):
+        """Out of the way of the requests: a thread for a few devices; for more, another process."""
+        if not large:
+            return await asyncio.to_thread(plan, *args)
+        self.planner = self.planner or ProcessPoolExecutor(1, get_context("spawn"))
+        return await asyncio.get_running_loop().run_in_executor(self.planner, plan, *args)
 
     async def empty(self):
         """Network stopped: every device drops its layers, the auditor its copies."""
@@ -523,10 +549,10 @@ class Validator:
 
     async def reassign(self, w: Worker, want: tuple[int, int, int] | None):
         w.role = "loading"  # leaves the lines now
-        w.moving = not self.paused  # users' answers go on on another line; network stopped: none left, they finish here
+        if not self.paused:  # users' answers go on on another line; network stopped: none left, they finish here
+            w.interrupt()
         while w.seqs:
             await asyncio.sleep(0.05)
-        w.moving = False
         try:
             h, _ = await w.call(self.assign(*(want or (None, None, self.a.slots))), timeout=1800)
             if h["shard"]:
@@ -541,7 +567,7 @@ class Validator:
             self.fail(w)
             self.event(f"{w.name} could not load layers {want}: {e}", "fail", uid=w.uid)
         finally:
-            await self.router.notify()
+            self.router.notify()
 
     # ---- requests ------------------------------------------------------------------------------
 

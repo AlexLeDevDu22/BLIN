@@ -20,6 +20,7 @@ import numpy as np
 
 from blin.engines import TOP_K, LlamaCppShard, Spec
 from blin.planner import units
+from blin.wire import Packed
 
 TOL_HIDDEN = 0.08  # per request: median of its calls, and all of them but a few (see MAX_SPIKES)
 TOL_SPIKE = 0.30  # per call: no honest call comes near it
@@ -56,6 +57,20 @@ def sample(out: str, y: np.ndarray, ref: np.ndarray, n: int = 48) -> dict:
     return {"sent": [round(float(v), 3) for v in sent], "found": [round(float(v), 3) for v in found]}
 
 
+def read(v) -> np.ndarray:
+    return v.read() if isinstance(v, Packed) else v
+
+
+def held(calls: list, n: int) -> np.ndarray:
+    """What a miner was given for the first n tokens of a text, from its passes: each one overwrites the drafts that
+    were refused in the one before."""
+    parts = [(pos, read(x)) for pos, x, *_ in calls]
+    whole = np.zeros((n, *parts[0][1].shape[1:]), parts[0][1].dtype)
+    for pos, x in parts:
+        whole[pos:pos + len(x)] = x[:max(n - pos, 0)]
+    return whole
+
+
 class Auditor:
     """Reference shards on the validator's CPU, kept for the layer ranges audited last.
 
@@ -81,18 +96,19 @@ class Auditor:
 
     def replay(self, l0: int, l1: int, calls: list) -> tuple[bool, str, dict]:
         """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them, drafts and the
-        tokens taken back included. y None: the start of a conversation, which the miner held since its last answers;
-        pieces of a prompt (check -1) say nothing to compare either. Returns (ok, explanation, sample): the sample is
-        a few of the numbers compared, to show them. The drafts a miner proposes are not judged: bad ones only slow
-        its line down."""
+        tokens taken back included. y None: a pass of an earlier answer of the conversation, whose text the miner still
+        held. Returns (ok, explanation, sample): the sample is a few of the numbers compared, to show them. The drafts
+        a miner proposes are not judged: bad ones only slow its line down."""
         ref = self.shard(l0, l1)
         ref.reset(0)
         errs, seen = [], {}
+        before = [c for c in calls if c[3] is None]
+        calls = calls[len(before):]
         try:
+            if before:
+                ref.forward(0, 0, held(before, calls[0][0]), "h" if calls[0][2] == "h" else "l")
             for pos, x, out, y, check in calls:
-                want = ref.forward(0, pos, x, "h" if out == "h" else "a" if check > 0 else "l")
-                if y is None:
-                    continue
+                y, want = read(y), ref.forward(0, pos, read(x), "h" if out == "h" else "a" if check > 0 else "l")
                 # speculation: scores after the last right token before the drafts, and after each draft it kept
                 pairs = zip(Spec.read(y).topk, want[-1 - check:] if check > 0 else [want]) if out == "s" else [(y, want)]
                 for sent, found in pairs:

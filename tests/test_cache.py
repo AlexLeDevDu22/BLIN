@@ -12,9 +12,11 @@ from pathlib import Path
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from blin.engines import MAX_DRAFT  # noqa: E402
+from blin.audit import Auditor  # noqa: E402
+from blin.engines import MAX_DRAFT, TOP_K  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
+from blin.wire import Packed  # noqa: E402
 from blin.worker import Batcher, Holder, session, shard_info  # noqa: E402
 from scripts.bench import Engine  # noqa: E402
 from test_speculation import Pipe  # noqa: E402
@@ -69,14 +71,21 @@ async def talk(router, name="", between=lambda turn: None, system=None, audit=No
     return answers
 
 
-def replay(calls, l0, l1):
-    """What an audit does: the calls of one device, on another copy of its layers."""
-    engine = Engine(Model(), l0, l1, 24, Timing("gpu"))
-    for pos, x, out, y, check in calls:
-        job = {"seq": 0, "pos": pos, "x": x, "out": out, "check": check}
-        again = engine.one(job)
-        assert y is None or check < 0 or out == "h" and np.allclose(again, y, atol=0.1) or out == "s" and again[0] == y[0], "the audit would fail"
-    return len(calls)
+class Reference(Engine):
+    """The validator's copy of some layers, for the audits."""
+
+    def forward(self, seq, pos, x, out):
+        assert pos <= len(self.texts.get(0, [])), "a gap"
+        if out == "h":
+            return self.one({"seq": 0, "pos": pos, "x": x, "out": "h"})
+        logits = np.zeros((len(x), self.n_vocab), np.float32)
+        self.last = False  # only reads the text
+        self.one({"seq": 0, "pos": pos, "x": x, "out": "h"})
+        self.last = True
+        for i, row in enumerate(logits):
+            token = Model.next(self.texts[0][:pos + i + 1])
+            row[token:token + TOP_K] = np.arange(TOP_K, 0, -1)
+        return logits if out == "a" else logits[-1]
 
 
 async def main():
@@ -90,7 +99,13 @@ async def main():
     got = await talk(router, audit=log)
     assert words(got) == words(want), "the cache changed an answer"
     assert got[0]["cached_tokens"] == 0 and all(a["cached_tokens"] > 0.8 * b["prompt_tokens"] for a, b in zip(got[1:], got))
-    assert [calls[0][3] for *_, calls, _ in log] == [None, None] and all(replay(c, l0, l1) > 3 for _, l0, l1, c, _ in log)
+    auditor, invent = Auditor(""), lambda y: y._replace(data=bytes(len(y.data))) if isinstance(y, Packed) else y + (np.arange(len(y)) > 1)
+    auditor.shard = lambda l0, l1: Reference(Model(), l0, l1, 24, Timing("gpu"))
+    for _, l0, l1, calls, _ in log:  # an audit starts from the text the device held, and sees what it answers next
+        assert calls[0][3] is None and calls[-1][3] is not None
+        assert (found := auditor.replay(l0, l1, calls))[0], found
+        bad = [(*c[:3], c[3] if c[3] is None or c[4] < 0 else invent(c[3]), c[4]) for c in calls]
+        assert not auditor.replay(l0, l1, bad)[0]
 
     # five conversations at once on three slots: some lose their place, none its words
     many = await asyncio.gather(*(talk(router, f"{i}: ", system="Be brief.") for i in range(5)))

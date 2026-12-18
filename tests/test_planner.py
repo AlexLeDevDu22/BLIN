@@ -5,14 +5,15 @@ device gains nothing by splitting itself or lying about its speed.
     uv run python tests/test_planner.py
 """
 
+import random
 import sys
 from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import model_profile
-from blin.planner import (CTX_PER_SEQ, HEAD_UNITS, OVERHEAD_MIB, SLOTS, Device, balance, build, chain_ms, line_slots, plan, shard_mib,
-                          stage_ms, units, value)
+from blin.planner import (CTX_PER_SEQ, HEAD_UNITS, OVERHEAD_MIB, SLOTS, WINDOW, Device, balance, build, chain_ms, line_slots, plan,
+                          shard_mib, stage_ms, units, value)
 from blin.planner import capacity as capacity_
 from blin.timing import Timing
 
@@ -21,8 +22,8 @@ V0 = model_profile("qwen3.5-0.8b", "Q8_0")  # version 0: one request per line, 4
 N = PROF["n_layer"]
 
 
-def check(devices, prof=PROF, slots=SLOTS):
-    chains, standby = plan(devices, prof, slots)
+def check(devices, prof=PROF, slots=SLOTS, **now):
+    chains, standby = plan(devices, prof, slots, **now)
     used = [d.id for c in chains for d, _, _ in c] + [d.id for d in standby]
     assert sorted(used) == sorted(d.id for d in devices), "every device is used once"
     for c in chains:
@@ -183,4 +184,28 @@ for new in (("new", 832, "gpu", 3, 35), ("new", 608, "cpu", 16, 8), ("new", 1024
     assert not standby and total(chains) >= 0.85 * t1, f"{new}: {standby}, {total(chains):.1f} passes/s"
 chains, standby = check(DEMO + [Device("far", 480, 80.0, 1000)])
 assert [d.id for d in standby] == ["far"] and total(chains) >= t1 - 1e-6, "a device that only slows the others waits"
+
+# 10. a large network: a change moves few devices, everybody has work, and the plan stays good while devices come and go
+rng = random.Random(1)
+kinds = [(700, "gpu", 4, 40), (800, "gpu", 6, 20), (1100, "gpu", 2, 20), (1800, "gpu", 1, 10), (1000, "cpu", 6, 15)]
+crowd = [device(f"{like}-{i}", mem * rng.uniform(.7, 1.3), like, slow * rng.uniform(.7, 1.4), rtt * rng.uniform(.5, 1.5))
+         for i, (mem, like, slow, rtt) in enumerate(rng.choices(kinds, k=130))]
+devs, coming = crowd[:100], crowd[100:]
+chains, standby = check(devs)
+assert len(standby) <= 1, f"{len(standby)} of 100 devices have no work"
+key, moved = lambda c: tuple((d.id, a, b) for d, a, b in c), []
+for turn, new in enumerate(coming):
+    leaves = rng.choice(devs)
+    devs = [d for d in devs if d is not leaves]
+    for step in (1, 2):  # one leaves, then another joins
+        devs = devs + [new] * (step == 2)
+        old = set(map(key, chains))
+        chains, standby = check(devs, now=chains, turn=2 * turn + step)
+        moved.append(sum(len(c) for c in chains if key(c) not in old))
+        assert len(standby) <= 1, f"{[d.id for d in standby]} have no work"
+fresh = plan(devs, PROF)
+print(f"   100 devices, 30 leave and 30 join: {sum(moved) / len(moved):.1f} devices load other layers each time, {max(moved)} at most; "
+      f"then the plan is worth {value((chains, standby), PROF) / value(fresh, PROF):.1%} of a new one")
+assert max(moved) <= WINDOW + 20 and sum(moved) / len(moved) < 15
+assert value((chains, standby), PROF) >= 0.9 * value(fresh, PROF)
 print("ok")

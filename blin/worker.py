@@ -299,6 +299,8 @@ async def session(ws, holder: Holder, run, on_welcome=None):
             async for frame in ws:
                 h, payload = unpack(frame)
                 if h["op"] != "welcome":
+                    if h["op"] == "assign":  # whatever was asked of the layers it held, nobody waits for it any more
+                        waiting.clear()
                     waiting.append((h, payload))
                     news.set()
                 elif on_welcome:

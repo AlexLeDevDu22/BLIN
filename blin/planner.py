@@ -33,6 +33,10 @@ The search starts from speed tiers (devices sorted by speed, grouped until a gro
 model), from the plan of version 0 (one request per line, fast devices take as many layers as they
 can) and from shuffled devices, then moves or swaps one device at a time (improve). With slots=1
 only version 0 is used.
+
+A large network is planned WINDOW devices at a time (windows): the first plan is worth 99 % of a search
+over all the devices at once, in a time that grows like their number, and keeping it good while devices
+come and go takes the same time for a hundred devices as for a thousand.
 """
 
 import math
@@ -47,7 +51,10 @@ SLOTS, MAX_SLOTS = 8, 16  # requests a line carries at once, at least and at mos
 CTX_PER_SEQ = 1024  # tokens per request, prompt and answer: what each slot's memory is sized for
 O_MS = 0.8  # fixed device cost of a hop (framing, Python), part of every stage
 STARTS = 12  # shuffled plans the search also starts from: one device at a time, it can miss the best plan
-SEARCH_MAX = 16  # shortcut: improve() tries every move, cubic in devices; search a sample beyond this many
+SEARCH_MAX = 16  # devices up to which the plan is searched from every start; beyond, the network is planned by windows
+WINDOW = 32  # devices planned together in a large network
+REDRAW_GAIN = 1.10  # what drawing the lines of a window again must bring: its devices stop to load other layers
+DRIFT_GAIN = 1.25  # a line at work is cut again when the times of its devices have changed so much that it gains this
 
 
 @dataclass(frozen=True)
@@ -112,12 +119,15 @@ def capacity(chain, n_layer: int, slots: int = SLOTS) -> float:
     return 1000 * slots / pass_ms(chain, n_layer, slots)
 
 
-def plan(devices: list[Device], prof: dict, slots: int = SLOTS):
-    """Returns (chains, standby). A chain is a list of (device, l0, l1) covering layers [0, n_layer)."""
+def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: int = 0):
+    """Returns (chains, standby). A chain is a list of (device, l0, l1) covering layers [0, n_layer).
+    For a large network, now: the lines at work; turn: a number that grows from one plan to the next."""
+    if slots > 1 and len(devices) > SEARCH_MAX:
+        return windows(devices, prof, slots, now, turn)
     plans = [build(devices, prof, solo_first, slots) for solo_first in (False, True)]
     if slots > 1:
         plans += [tiers(devices, prof, express, slots) for express in (True, False)]
-    if slots > 1 and len(devices) <= SEARCH_MAX:
+    if slots > 1:
         rng = random.Random(0)
         plans += [gather(rng.sample(devices, len(devices)), prof, slots) for _ in range(STARTS)]
         plans = [improve(p, prof, slots) for p in plans]
@@ -148,8 +158,58 @@ def value(p, prof: dict, slots: int = SLOTS) -> float:
     return worth([line_value(c, prof, slots) for c in p[0]], used / max(used + len(p[1]), 1), slots)
 
 
-def improve(p, prof: dict, slots: int):
-    """Moves or swaps devices between lines (or with the idle ones) as long as the plan gets better."""
+def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
+    """Plans a large network WINDOW devices at a time, of about the same speed, so that the time of a change does not
+    depend on its size. The first plan: each window is drawn, then neighbouring lines are improved together, twice, with
+    windows half a window apart. From then on nothing moves but what must: devices without work make lines or join the ones
+    of their window, and one window, each in turn, is drawn again if that is worth its devices loading other layers."""
+    by = {d.id: d for d in devices}
+    chains = [[(by[d.id], a, b) for d, a, b in c] for c in now if all(d.id in by for d, _, _ in c)]
+    for i, c in enumerate(chains):
+        line = balance([d for d, _, _ in c], prof, slots)
+        if line and line_value(line, prof, slots)[1] > DRIFT_GAIN * line_value(c, prof, slots)[1]:
+            chains[i] = line
+    taken = {d.id for c in chains for d, _, _ in c}
+    idle = [d for d in devices if d.id not in taken]
+    speed = lambda u: u.unit_ms if isinstance(u, Device) else sum(d.unit_ms for d, _, _ in u) / len(u)
+
+    def cut(units, first=WINDOW):
+        groups, left = [[]], first
+        for u in sorted(units, key=speed):
+            size = 1 if isinstance(u, Device) else len(u)
+            if size > left and groups[-1]:
+                groups.append([])
+                left = WINDOW
+            groups[-1].append(u)
+            left -= size
+        return [([u for u in g if not isinstance(u, Device)], [u for u in g if isinstance(u, Device)]) for g in groups if g]
+
+    def join(groups):
+        return [c for g in groups for c in g[0]], [d for g in groups for d in g[1]]
+
+    made, idle = join([draw(g, prof, slots) for g in cut(idle)])
+    if not chains:
+        for size in (WINDOW // 2, WINDOW):
+            made, idle = join([improve(g, prof, slots) for g in cut([*made, *idle], size)])
+        return made, idle
+    chains, idle = join([improve(g, prof, slots, only_idle=True) if g[1] else g for g in cut([*chains, *made, *idle])])
+    groups = cut([*chains, *idle], WINDOW // 2 if turn % 2 else WINDOW)
+    i = turn // 2 % len(groups)
+    groups[i] = draw(groups[i], prof, slots)
+    return join(groups)
+
+
+def draw(p, prof: dict, slots: int):
+    """The lines of a window drawn from nothing, if they are worth it."""
+    devices = [d for c in p[0] for d, _, _ in c] + p[1]
+    new = improve(max((tiers(devices, prof, express, slots) for express in (True, False)), key=lambda q: value(q, prof, slots)),
+                  prof, slots)
+    return new if value(new, prof, slots) > REDRAW_GAIN * value(p, prof, slots) else p
+
+
+def improve(p, prof: dict, slots: int, only_idle: bool = False):
+    """Moves or swaps devices between lines (or with the idle ones) as long as the plan gets better. only_idle: just gives
+    work to the devices that have none."""
     lines = {}  # group -> its balanced line and what it brings, None if it cannot hold the model
 
     def line(group: frozenset):
@@ -169,7 +229,7 @@ def improve(p, prof: dict, slots: int):
     while True:
         sets, found = [*groups, frozenset(), idle], None  # an empty group: a line of its own; the last: idle
         for i, a in enumerate(sets):
-            for d in a:
+            for d in a if i == len(sets) - 1 or not only_idle else ():
                 for j, b in enumerate(sets):
                     for e in (None, *(b if j > i else ())):  # move d from a to b, or swap it with e
                         if i == j:

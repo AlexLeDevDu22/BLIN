@@ -8,7 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import TOP_K
-from blin.router import GenerateRequest, Router, Worker
+from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker
 
 N, WORDS = 24, list(range(100, 130))  # the fake model always answers the next of WORDS
 
@@ -22,6 +22,7 @@ class Fake(Worker):
     async def call(self, header, payload=b"", timeout=None):
         if header["op"] != "forward":
             return {"ok": True}, b""
+        await asyncio.sleep(0)
         self.calls += 1
         if self.calls in self.event:
             self.event[self.calls]()
@@ -39,26 +40,21 @@ class Tok:
 
 
 def run(event, organic=True):
-    r = Router.__new__(Router)
-    r.model, r.wire, r.tok, r.eos, r.slots, r.max_ctx = "m", "float16", Tok(), set(), 2, 4096
-    r.on, r.draft, r.min_p = set(), 0, 0.2
-    r.waiting, r.on_failure, r.trusted, r.testing = 0, None, lambda w: True, True
+    r = Router("qwen3.5-0.8b", slots=2, without=OPTIMIZATIONS)
+    r.model, r.tok, r.eos = "m", Tok(), set()
     a, b = Fake("a", 0), Fake("b", 1)
     b.base_ms = 50.0  # users prefer a
     a.event[5] = lambda: event(a)
     r.workers, seen, legs = [a, b], [], []
-
-    async def go():
-        r.changed = asyncio.Condition()
-        return await r.generate(GenerateRequest(prompt="hi", max_tokens=12, chat=False), lambda kind, **d: seen.append(kind), legs,
-                                organic, want=None if organic else [None])
-    out = asyncio.run(go())
+    out = asyncio.run(r.generate(GenerateRequest(prompt="hi", max_tokens=12, chat=False), lambda kind, **d: seen.append(kind), legs,
+                                 organic, want=None if organic else [None]))
     assert not a.seqs and not b.seqs, "a slot was not given back"
     return out, seen, [(w.name, l0, l1, made) for w, l0, l1, _, made in legs]
 
 
 def replanned(w):
-    w.role, w.moving = "loading", True
+    w.role = "loading"
+    w.interrupt()
 
 
 def unplugged(w):
@@ -72,4 +68,27 @@ assert legs == [("a", 0, N, 4), ("b", 0, N, 6)], legs  # both are owed what they
 out, seen, legs = run(unplugged)
 assert out["token_ids"] == WORDS[:12] and "failover" in seen and out["failovers"] == 1, (out, seen)
 assert [x[0] for x in legs] == ["b"], legs  # a never finished its part
+
+
+async def queue():
+    """Users get the places given back in their order, those whose answer has begun first."""
+    r, order = Router("qwen3.5-0.8b", without=OPTIMIZATIONS), []
+    r.model, r.workers = "m", [Fake("a", 0)]
+    line, k, _ = await r.acquire()
+
+    async def user(name, begun=False):
+        c, k, _ = await r.acquire(begun=begun)
+        order.append(name)
+        await asyncio.sleep(0)
+        r.release(c, k)
+    users = [asyncio.create_task(user(*u)) for u in (("first",), ("leaves",), ("second",), ("begun", True), ("turn lost", True))]
+    await asyncio.sleep(0)
+    users[1].cancel()
+    r.release(line, k)  # wakes "begun"...
+    users[3].cancel()  # ...which leaves at the same moment: its turn goes to the next
+    await asyncio.wait_for(asyncio.gather(*users, return_exceptions=True), 5)
+    assert order == ["turn lost", "first", "second"], order
+    assert not r.users and not r.waiting and not r.workers[0].seqs
+
+asyncio.run(queue())
 print("ok")

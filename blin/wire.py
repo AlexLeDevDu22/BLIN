@@ -8,6 +8,7 @@ not know int8 get float16.
 
 import json
 import struct
+from typing import NamedTuple
 
 import numpy as np
 
@@ -49,3 +50,26 @@ def from_bytes(b: bytes, dtype: str, shape) -> np.ndarray:
     scale = np.frombuffer(b, np.float16, n // GROUP).astype(np.float32)
     with np.errstate(invalid="ignore"):
         return (np.frombuffer(b, np.int8, offset=n // GROUP * 2).reshape(-1, GROUP) * scale[:, None]).reshape(shape)
+
+
+class Packed(NamedTuple):
+    """Hidden states as they travel: the validator hands them from a device to the next, and keeps them for the audits,
+    without decoding them. It spends a third less time on each hop."""
+    data: bytes
+    dtype: str
+    n_embd: int
+
+    def check(self, n: int) -> "Packed":
+        """Refuses what no honest device sends. A value that is not finite shows in the scale of its group."""
+        if len(self.data) != n * row_bytes(self.dtype, self.n_embd):
+            raise ValueError(f"{len(self.data)} bytes for the hidden states of {n} tokens")
+        values = np.frombuffer(self.data, *((np.float16, n * self.n_embd // GROUP) if self.dtype == "int8" else (self.dtype,)))
+        if not np.isfinite(values).all():
+            raise ValueError("non-finite output")
+        return self
+
+    def read(self) -> np.ndarray:
+        return from_bytes(self.data, self.dtype, (len(self.data) // row_bytes(self.dtype, self.n_embd), self.n_embd))
+
+    def to(self, dtype: str) -> bytes:
+        return self.data if dtype == self.dtype else to_bytes(self.read(), dtype)
