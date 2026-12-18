@@ -11,7 +11,6 @@ swap, as they do between two chips, and the texts part there.
 import argparse
 import asyncio
 import collections
-import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,9 +23,9 @@ from blin.engines import DRAFT_VOCAB, TOP_K, LlamaCppShard, Spec, gguf_path  # n
 from blin.planner import CTX_PER_SEQ, SLOTS  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker, scores  # noqa: E402
 from blin.worker import Batcher, Cheat, Holder, Timing, session, shard_info  # noqa: E402
+from scripts.bench_network import CHAT, PROMPTS  # noqa: E402
 
 MODEL, CUTS, TOKENS = "qwen3.5-0.8b", ((0, 7), (7, 8), (8, 15), (15, 24)), 64
-PROMPTS = json.loads((Path(__file__).parent.parent / "scripts/bench_prompts.json").read_text())
 SEED, TIE = 11, 0.3  # logits
 failures = []
 
@@ -131,6 +130,25 @@ async def main():
     for w, l0, l1, calls, _ in log:
         ok, why, _ = auditor.replay(l0, l1, calls)
         check(ok, f"audit of {w.name}, tokens taken back included: {why}")
+
+    # a conversation: the line holds it from one question to the next, and an audit starts from what it holds
+    said = []
+    for i, q in enumerate(CHAT[:4]):
+        said.append({"role": "user", "content": q})
+        logs, res = ([], []), []
+        for without, log in zip(({"cache"}, set()), logs):
+            router.on = everything - without
+            res.append(await router.generate(GenerateRequest(messages=said, max_tokens=TOKENS), audit=log))
+        (plain, r), why = res, compare(res[1], logs[1], res[0], logs[0], 0.0)
+        check(not why or "apart" in why and float(why.split(", ")[-1].split()[0]) < TIE,
+              f"conversation, question {i + 1}: {r['cached_tokens']} of {r['prompt_tokens']} tokens not read again, the same answer"
+              f"{' but for a tie: ' + why if why else ''}")
+        check(bool(r["cached_tokens"]) == (i > 0) and not plain["cached_tokens"], "only what was not said yet is read")
+        for w, l0, l1, calls, _ in logs[1] if i in (1, 3) else ():
+            ok, why, _ = auditor.replay(l0, l1, calls)
+            check(ok, f"audit of {w.name}, from what it held: {why}")
+        said.append({"role": "assistant", "content": r["text"]})
+
     for w in router.workers:
         h, log = holders[w], []
         honest, h.engine = h.engine, Cheat(h.engine)

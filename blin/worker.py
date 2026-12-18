@@ -133,8 +133,10 @@ def pass_ms(timing: Timing, engine, jobs: list[dict], results: list) -> float:
         outputs = sum(1 + j.get("check", 0) for j in jobs)
         for j, y in zip(jobs, results):
             if want := j.get("draft", 0):
-                drafts.append(min(want, int(y[1]) + 1))  # it stops one draft after the last good one
-                reading += timing.layer_ms(len(j["x"])) if j["pos"] == 0 else 0.0  # the draft head reads the prompt too
+                if j["check"] >= 0:
+                    drafts.append(min(want, int(y[1]) + 1))  # it stops one draft after the last good one
+                if len(j["x"]) > MAX_DRAFT + 1:  # the draft head reads the prompt too, a layer of its own
+                    reading += timing.layer_ms(len(j["x"]))
     return timing.pass_ms(engine.l1 - engine.l0, sizes, outputs, drafts) + reading
 
 
@@ -269,7 +271,7 @@ class Holder:
         return self.engine
 
     def rest(self):
-        """Frees the weights of an idle device. It keeps its layers: the next request brings them back."""
+        """Frees the weights of an idle device, and the texts it held. It keeps its layers: the next request brings them back."""
         if self.idle and self.engine and not self.active and time.monotonic() - self.used > self.idle:
             self.engine.close()
             self.engine = None
@@ -280,9 +282,10 @@ class Holder:
         self.active.update(h["seq"] for h, _ in frames)
         return forward_frames(engine, frames)
 
-    def reset(self, seq: int):
+    def reset(self, seq: int, keep: bool):
+        """A request is over. keep: its text may go on, with another question."""
         self.active.discard(seq)
-        if self.engine:
+        if self.engine and not keep:
             self.engine.reset(seq)
 
 
@@ -335,7 +338,7 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[
         if h["op"] == "forward":
             return await run(holder.forward, frames)
         if h["op"] == "reset":
-            await run(holder.reset, h["seq"])
+            await run(holder.reset, h["seq"], h.get("keep", False))
         elif h["op"] == "wake":
             await run(holder.wake)
         elif h["op"] == "assign":

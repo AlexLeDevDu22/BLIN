@@ -81,16 +81,20 @@ class Auditor:
 
     def replay(self, l0: int, l1: int, calls: list) -> tuple[bool, str, dict]:
         """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them, drafts and the
-        tokens taken back included. Returns (ok, explanation, sample): the sample is a few of the numbers
-        compared, to show them. The drafts a miner proposes are not judged: bad ones only slow its line down."""
+        tokens taken back included. y None: the start of a conversation, which the miner held since its last answers;
+        pieces of a prompt (check -1) say nothing to compare either. Returns (ok, explanation, sample): the sample is
+        a few of the numbers compared, to show them. The drafts a miner proposes are not judged: bad ones only slow
+        its line down."""
         ref = self.shard(l0, l1)
         ref.reset(0)
         errs, seen = [], {}
         try:
             for pos, x, out, y, check in calls:
-                want = ref.forward(0, pos, x, "h" if out == "h" else "a" if check else "l")
+                want = ref.forward(0, pos, x, "h" if out == "h" else "a" if check > 0 else "l")
+                if y is None:
+                    continue
                 # speculation: scores after the last right token before the drafts, and after each draft it kept
-                pairs = zip(Spec.read(y).topk, want[-1 - check:] if check else [want]) if out == "s" else [(y, want)]
+                pairs = zip(Spec.read(y).topk, want[-1 - check:] if check > 0 else [want]) if out == "s" else [(y, want)]
                 for sent, found in pairs:
                     ok, err, why = check_call(out, sent, found)
                     seen = sample(out, sent, found) | {"calls": len(errs) + 1}

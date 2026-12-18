@@ -26,12 +26,11 @@ import blin.router  # noqa: E402
 import blin.worker  # noqa: E402
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, model_profile  # noqa: E402
 from blin.planner import CTX_PER_SEQ, SLOTS, line_slots, plan  # noqa: E402
-from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
+from blin.router import GAP, OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
+from scripts.bench_network import CHAT, LONG, PROMPTS, TOKENS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-PROMPTS = json.loads((ROOT / "scripts/bench_prompts.json").read_text())
-LONG = "long"
 WARM_S, FULL_S = 20, 60  # the full network: seconds before counting, then seconds counted
 TRACE_TOKENS, TRACE_DRAFTS = 256, 8
 FRAME_MS = 6.0  # a hop besides compute and network, as measured in Docker on a Mac: its virtual machine, Python, WebSocket
@@ -82,33 +81,37 @@ class Trace:
         return ROOT / f"docs/perf/trace-{model}.npz"
 
     def after(self, ids: list[int]) -> tuple[int, np.ndarray, np.ndarray]:
-        """(next token, drafts after it, their probabilities) for a text. Only the prompt is looked up: after a wrong
-        draft, whatever the model would say is thrown away."""
-        for n, i in ((len(p), i) for p, i in self.which.items() if len(p) <= len(ids)):
-            if tuple(ids[:n]) == self.prompts[i]:
-                k = len(ids) - n
-                if k < self.answers.shape[1]:
-                    return int(self.answers[i, k]), self.drafts[i, k], self.p[i, k]
-        return 0, np.empty(0, int), np.empty(0)
+        """(next token, drafts after it, their probabilities) for a text: the one of the longest prompt it starts with,
+        since a conversation starts with the one before. After a wrong draft, whatever the model would say is thrown away."""
+        n, i = max(((len(p), i) for p, i in self.which.items() if tuple(ids[:len(p)]) == p), default=(0, 0))
+        if not n or len(ids) - n >= self.answers.shape[1]:
+            return 0, np.empty(0, int), np.empty(0)
+        return int(self.answers[i, len(ids) - n]), self.drafts[i, len(ids) - n], self.p[i, len(ids) - n]
 
 
-def record(model: str, quant: str, questions: dict[str, str], path: Path):
+def record(model: str, quant: str, path: Path):
     from blin.engines import DRAFT_VOCAB, LlamaCppShard, Spec, gguf_path
 
     router = Router(model)
     sh = LlamaCppShard(gguf_path(model, quant), 0, -1, draft_vocab=DRAFT_VOCAB)
-    prompts = [router.encode(GenerateRequest(prompt=p)) for p in questions.values()]
-    shape = (len(prompts), TRACE_TOKENS)
+    shape, prompts, talk = (len(PROMPTS) + len(CHAT), TRACE_TOKENS), [], []
     answers, drafts, p = np.zeros(shape, np.int32), np.full((*shape, TRACE_DRAFTS), -1, np.int32), np.zeros((*shape, TRACE_DRAFTS), np.float32)
-    for i, ids in enumerate(prompts):
-        x, pos = np.array(ids, np.int32), 0
+    for i, (name, q) in enumerate([*PROMPTS.items(), *(("chat turn", q) for q in CHAT)]):
+        talk = [*talk, {"role": "user", "content": q}] if i >= len(PROMPTS) else [{"role": "user", "content": q}]
+        prompts.append(router.encode(GenerateRequest(messages=talk)))
+        x, pos = np.array(prompts[i], np.int32), 0
         for k in range(TRACE_TOKENS):
             s = Spec.read(sh.forward(0, pos, x, "s", check=0, draft=TRACE_DRAFTS))
             answers[i, k], drafts[i, k, :len(s.drafts)], p[i, k, :len(s.p)] = s.topk[0][0], s.drafts, s.p
             pos, x = pos + len(x), np.array([answers[i, k]], np.int32)
             if answers[i, k] in router.eos:
                 break
-        print(f"{list(questions)[i]:>10}: {len(ids)} tokens read, {k + 1} written", flush=True)
+        if i == len(PROMPTS) - 1:
+            talk = []
+        elif i >= len(PROMPTS):  # the conversation goes on after an answer as long as the ones of the measure
+            said = [t for t in answers[i, :min(k + 1, TOKENS)].tolist() if t not in router.eos]
+            talk = [*talk, {"role": "assistant", "content": router.tok.decode(said)}]
+        print(f"{name:>10}: {len(prompts[i])} tokens read, {k + 1} written", flush=True)
     sh.close()
     np.savez_compressed(path, prompt=np.concatenate(prompts), prompt_at=np.cumsum([0] + [len(q) for q in prompts]),
                         answers=answers, drafts=drafts, p=p)
@@ -129,8 +132,9 @@ class Engine:
         self.passes = 0
 
     def run(self, jobs):
-        y = [self.one(j) for j in jobs]
-        ms = blin.worker.pass_ms(self.timing, self, jobs, y)
+        y = [self.one(j) if j["pos"] <= len(self.texts.get(j["seq"], [])) else RuntimeError(GAP) for j in jobs]
+        right = [(j, r) for j, r in zip(jobs, y) if not isinstance(r, Exception)]
+        ms = blin.worker.pass_ms(self.timing, self, *zip(*right)) if right else 0.0
         self.due, self.busy, self.passes = self.due + ms, self.busy + ms, self.passes + 1
         return y
 
@@ -142,11 +146,10 @@ class Engine:
             h[:, :5] = ids[:, None] >> np.arange(0, 20, 4) & 15
         else:
             h = x
+        text = self.texts.setdefault(j["seq"], [])
+        text[j["pos"]:] = (np.rint(h[:, :5]).astype(int) << np.arange(0, 20, 4)).sum(1).tolist()
         if not self.last:
             return h
-        ids = (np.rint(h[:, :5]).astype(int) << np.arange(0, 20, 4)).sum(1).tolist()
-        text = self.texts.setdefault(j["seq"], [])
-        text[j["pos"]:] = ids
         check, rows = j.get("check", 0), []
         if check < 0:  # a piece of prompt
             return np.zeros(2, np.float32)
@@ -251,6 +254,15 @@ class Network:
     async def ask(self, prompt: str, tokens: int, emit=None) -> dict:
         return await self.router.generate(GenerateRequest(prompt=prompt, max_tokens=tokens), emit)
 
+    async def talk(self) -> list[dict]:
+        """A conversation: each question is asked with all that was said before."""
+        said, answers = [], []
+        for q in CHAT:
+            said.append({"role": "user", "content": q})
+            answers.append(await self.router.generate(GenerateRequest(messages=said, max_tokens=TOKENS)))
+            said.append({"role": "assistant", "content": answers[-1]["text"]})
+        return answers
+
     async def fill(self, tokens: int) -> tuple[int, dict[str, float]]:
         """Every slot always taken: tokens written, and share of the time each device computes, in FULL_S seconds after
         a warm-up."""
@@ -280,26 +292,26 @@ class Network:
         res = {}
         await asyncio.sleep(0.01)
         self.single = single = {k: await self.ask(p, tokens) for k, p in PROMPTS.items()}
+        self.chat = await self.talk()
         made, self.busy = await self.fill(tokens)
         res["tok_s_one"] = round(sum(r["tokens"] - 1 for r in single.values()) / sum((r["tokens"] - 1) / r["decode_tok_s"] for r in single.values()), 2)
         res["tok_s_full"] = round(made / FULL_S, 2)
         res["ttft_ms"] = round(statistics.median(r["ttft_ms"] for k, r in single.items() if k != LONG))
         res["ttft_long_ms"] = round(single[LONG]["ttft_ms"])
+        res["ttft_chat_ms"] = round(statistics.median(r["ttft_ms"] for r in self.chat[1:]))
         res["tok_per_compute_s"] = round(made / FULL_S / sum(self.busy.values()), 2)
         res["tokens_per_pass"] = round(statistics.mean(r["tokens_per_pass"] for r in single.values()), 2)
         res["tok_s_by_prompt"] = {k: r["decode_tok_s"] for k, r in single.items()}
         return res
 
 
-def simulate(devices, tokens=128, **kw) -> tuple[dict, Network]:
+def simulate(devices, tokens=TOKENS, **kw) -> tuple[dict, Network]:
     async def go():
         blin.router.time = blin.worker.time = clock
         net = Network(devices, **kw)
         res = await net.measure(tokens)
-        for r in [*net.single.values(), *net.many]:  # the speed must never change the answer
-            i = net.trace.which[tuple(net.router.encode(GenerateRequest(prompt=PROMPTS[k])))] if (k := next(
-                (k for k, q in net.single.items() if q is r), None)) else None
-            assert i is None or r["token_ids"] == net.trace.answers[i][:r["tokens"]].tolist(), "the answer changed"
+        for r, answer in zip([*net.single.values(), *net.chat], net.trace.answers):  # the speed must never change it
+            assert r["token_ids"] == answer[:r["tokens"]].tolist(), "the answer changed"
         for t in net.tasks:
             t.cancel()
         return res, net
@@ -316,10 +328,10 @@ def main():
     ap.add_argument("--without", default="", help=f"switch optimizations off, separated by commas: {', '.join(OPTIMIZATIONS)}, "
                                                   "and kernels: the engine as it was on CPUs")
     ap.add_argument("--lines", help="a result of scripts/bench_network.py: same devices on the same layers")
-    ap.add_argument("--tokens", type=int, default=128)
+    ap.add_argument("--tokens", type=int, default=TOKENS)
     a = ap.parse_args()
     if a.record:
-        return record(a.model, a.quant, PROMPTS, Trace.path(a.model))
+        return record(a.model, a.quant, Trace.path(a.model))
     devices, lines = compose_devices(), None
     if a.lines:
         run = json.loads(Path(a.lines).read_text())

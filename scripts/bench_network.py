@@ -3,8 +3,9 @@
     uv run python scripts/bench_network.py --label start                       # the Docker simulation (scripts/demo.sh up)
     uv run python scripts/bench_network.py --url http://localhost:8766 --label testnet
 
-First one question at a time, then a full network: every slot taken, a new question as soon as one ends. Greedy answers, so that two runs of the same
-network write the same text. Results go to docs/perf/<label>.json (docs/PERFORMANCE.md explains them).
+First one question at a time, then a conversation, then a full network: every slot taken, a new question as soon as one
+ends. Greedy answers, so that two runs of the same network write the same text. Results go to docs/perf/<label>.json
+(docs/PERFORMANCE.md explains them).
 """
 import argparse
 import asyncio
@@ -21,12 +22,16 @@ import websockets
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = json.loads((ROOT / "scripts/bench_prompts.json").read_text())
 LONG = "long"  # the prompt that times how fast a long text is read
+CHAT = ["I want to start running. I am 35 and I have not done any sport for years. How should I begin?",
+        "How many times per week should I go?", "What should I eat before a run?",
+        "My knees hurt a little after the second run. What should I do?", "Write me a short plan for the first month."]
+TOKENS = 128  # per answer
 WARM_S, FULL_S = 20, 60  # the full network: seconds before counting, then seconds counted
 
 
-async def ask(url: str, prompt: str, tokens: int, count=None) -> dict:
+async def ask(url: str, prompt: str | list[dict], tokens: int, count=None) -> dict:
     async with websockets.connect(url.replace("http", "ws", 1) + "/api/generate", max_size=None, open_timeout=60) as ws:
-        await ws.send(json.dumps({"prompt": prompt, "max_tokens": tokens, "temperature": 0}))
+        await ws.send(json.dumps({"prompt" if isinstance(prompt, str) else "messages": prompt, "max_tokens": tokens, "temperature": 0}))
         async for m in ws:
             kind, data = m.split("\n", 1)
             if count and kind == "token":
@@ -83,7 +88,19 @@ async def fill(url: str, users: int, tokens: int) -> float:
     return made / FULL_S
 
 
-def summary(single: dict, full: float) -> dict:
+async def talk(url: str, tokens: int) -> list[dict]:
+    """A conversation: each question is asked with all that was said before."""
+    said, answers = [], []
+    for q in CHAT:
+        said.append({"role": "user", "content": q})
+        answers.append(r := await ask(url, said, tokens))
+        said.append({"role": "assistant", "content": r["text"]})
+        print(f"conversation, question {len(answers)}: first word after {r['ttft_ms'] / 1000:5.2f} s ({r['prompt_tokens']} tokens, "
+              f"{r.get('cached_tokens', 0)} of them already read)", flush=True)
+    return answers
+
+
+def summary(single: dict, chat: list[dict], full: float) -> dict:
     """The numbers of docs/PERFORMANCE.md."""
     runs = [r for rs in single.values() for r in rs]
     decoded = sum(r["tokens"] - 1 for r in runs)
@@ -92,7 +109,8 @@ def summary(single: dict, full: float) -> dict:
     return {"tok_s_one": round(decoded / seconds, 2),
             "tok_s_by_prompt": {k: round(statistics.mean(r["decode_tok_s"] for r in rs), 2) for k, rs in single.items()},
             "tok_s_full": round(full, 2),
-            "ttft_ms": round(statistics.median(short)), "ttft_long_ms": round(statistics.median(r["ttft_ms"] for r in single[LONG]))}
+            "ttft_ms": round(statistics.median(short)), "ttft_long_ms": round(statistics.median(r["ttft_ms"] for r in single[LONG])),
+            "ttft_chat_ms": round(statistics.median(r["ttft_ms"] for r in chat[1:]))}
 
 
 async def main():
@@ -100,7 +118,7 @@ async def main():
     ap.add_argument("--url", default="http://localhost:8765")
     ap.add_argument("--label", required=True)
     ap.add_argument("--devices", type=int, default=6, help="devices that must be on a line before measuring")
-    ap.add_argument("--tokens", type=int, default=128)
+    ap.add_argument("--tokens", type=int, default=TOKENS)
     ap.add_argument("--runs", type=int, default=2)
     a = ap.parse_args()
     st = await ready(a.url, a.devices)
@@ -112,6 +130,7 @@ async def main():
             single[k].append({x: r.get(x) for x in ("tokens", "prompt_tokens", "decode_tok_s", "ttft_ms", "text", "failovers", "chain", "tokens_per_pass")})
             print(f"run {run + 1} {k:>10}: {r['decode_tok_s']:6.2f} tok/s, first word after {r['ttft_ms'] / 1000:5.2f} s "
                   f"({r['prompt_tokens']} tokens read, {r['tokens']} written)", flush=True)
+    chat = await talk(a.url, a.tokens)
     users = sum(c["slots"] for c in st["chains"])
     full = await fill(a.url, users, a.tokens)
     print(f"full, {users} questions at once: {full:.2f} tok/s in all", flush=True)
@@ -120,7 +139,8 @@ async def main():
            "model": st["model_name"], "quant": st["quant"], "network": st["network"],
            "devices": [{k: d.get(k) for k in ("name", "device", "engine", "layers", "unit_ms", "base_ms", "rtt_ms", "mem_mib")}
                        for d in st["devices"] if d.get("chain") is not None],
-           "summary": summary(single, full), "single": single}
+           "summary": summary(single, chat, full), "single": single,
+           "chat": [{x: r.get(x) for x in ("tokens", "prompt_tokens", "cached_tokens", "decode_tok_s", "ttft_ms", "text")} for r in chat]}
     path = ROOT / "docs/perf" / f"{a.label}.json"
     path.write_text(json.dumps(out, indent=1, ensure_ascii=False))
     print(json.dumps(out["summary"], indent=1), f"\nwritten to {path.relative_to(ROOT)}")

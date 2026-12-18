@@ -34,13 +34,15 @@ class Fake(Worker):
 class Tok:
     decode = staticmethod(lambda ids: " ".join(map(str, ids)))
 
+    def __call__(self, text):
+        return {"input_ids": [1, 2]}
+
 
 def run(event, organic=True):
     r = Router.__new__(Router)
-    r.model, r.wire, r.tok, r.eos, r.slots, r.max_ctx = "m", "float16", Tok, set(), 2, 4096
+    r.model, r.wire, r.tok, r.eos, r.slots, r.max_ctx = "m", "float16", Tok(), set(), 2, 4096
     r.on, r.draft, r.min_p = set(), 0, 0.2
     r.waiting, r.on_failure, r.trusted, r.testing = 0, None, lambda w: True, True
-    r.encode = lambda req: [1, 2]
     a, b = Fake("a", 0), Fake("b", 1)
     b.base_ms = 50.0  # users prefer a
     a.event[5] = lambda: event(a)
@@ -48,7 +50,7 @@ def run(event, organic=True):
 
     async def go():
         r.changed = asyncio.Condition()
-        return await r.generate(GenerateRequest(prompt="", max_tokens=12), lambda kind, **d: seen.append(kind), legs,
+        return await r.generate(GenerateRequest(prompt="hi", max_tokens=12, chat=False), lambda kind, **d: seen.append(kind), legs,
                                 organic, want=None if organic else [None])
     out = asyncio.run(go())
     assert not a.seqs and not b.seqs, "a slot was not given back"

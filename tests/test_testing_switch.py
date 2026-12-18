@@ -49,7 +49,7 @@ holder.forward([frame])
 time.sleep(0.02)
 holder.rest()
 assert holder.engine, "a request is in flight"
-holder.reset(0)
+holder.reset(0, keep=True)  # the request is over: its text may go on, but not at the price of the memory
 holder.rest()
 assert holder.engine is None and holder.info
 holder.forward([frame])
