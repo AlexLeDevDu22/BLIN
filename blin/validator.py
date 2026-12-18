@@ -371,8 +371,8 @@ class Validator:
         try:
             t = {}
             for n in (1, k):
-                h, _ = await w.call(self.assign(1, 1 + n), timeout=1800)
-                self.check_shard(h["shard"], 1, 1 + n)
+                h, _ = await w.call(self.assign(1, 1 + n, self.a.slots), timeout=1800)
+                self.check_shard(h["shard"], 1, 1 + n, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probe_lock:  # one at a time: devices sharing a host slow each other down
                     t[n] = await self.measure(w)

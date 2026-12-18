@@ -14,16 +14,18 @@ work and when work counts as verified, not the price.
 ## 1. Price
 
 ```
-units(miner) = layers it holds  (+ HEAD_UNITS = 10 if it holds the output head)
+units(miner) = layers it holds  (+ HEAD_UNITS = 16 if it holds the output head)
 work         = Σ units over the tokens of completed requests, released by a passed audit (§4)
 score       ← 0.3 · work / epoch_seconds + 0.7 · score        (0 while banned)
 weights      ∝ score
 ```
 
-The output head (the projection onto the 248k-word vocabulary) costs about as much as ten layers of
-Qwen3.5-0.8B: 10 on an M5, 13 on a Raspberry Pi 5 ([MEASURES.md](MEASURES.md) §5). User tokens and
-validation tokens pay the same. Prompt processing is not paid: its cost depends on prompt length,
-which the requester controls.
+The last device projects hidden states onto the 248k-word vocabulary, checks the drafts of the pass and
+proposes the next ones (speculation, [PERFORMANCE.md](PERFORMANCE.md)). For a pass of three tokens and
+three drafts this costs as much as 15.5 layers of Qwen3.5-0.8B on an M5 and 15.9 on a Raspberry Pi 5
+(`blin/timing.py`, measured). Only tokens kept in the answer are paid: refused drafts are the line's own
+cost, so nobody gains by proposing bad ones. User tokens and validation tokens pay the same. Prompt
+processing is not paid: its cost depends on prompt length, which the requester controls.
 
 Every epoch (30 s, or longer when the chain's weight rate limit requires it), scores become weights
 on chain through `bt.SetWeights`, which handles commit-reveal. They carry
@@ -36,18 +38,25 @@ version 0 it served one request at a time: while one device computed, every othe
 waited, and every network round trip was added to every token. The demo's Raspberry Pi held one
 layer and was busy 4 % of the time.
 
-Now every shard holds **6 sequence slots** (llama.cpp `n_seq_max`, 1 024 tokens each). A request
+Now every shard holds **8 to 16 sequence slots** (llama.cpp `n_seq_max`, 1 024 tokens each): as many as
+the memory of the line's devices allows once they hold their layers. A request
 takes one slot on every device of its line, so the line works like an assembly line: while the
-tablet computes a token of request A, the Pi computes a token of request B. With u_i the measured
-time of one layer on device i, k_i its layers and rtt_i its fixed hop cost (network, engine):
+tablet computes a pass of request A, the Pi computes a pass of request B (a pass: one token and the
+drafts of the next ones). Passes that wait for the same device are computed together. With u_i the
+measured time of one layer on device i for one request of a batch, a_i how many times longer it is for a
+request alone, k_i its layers and rtt_i its fixed hop cost (network, engine):
 
 ```
-stage time  s_i = (k_i + 10 · head_i) · u_i + 0.8 ms
-bottleneck  c   = max_i s_i                         a full line makes a token every c ms
-latency     L   = Σ_i ((k_i + 10 · head_i) · u_i + rtt_i)      one request's token, end to end
-depth       d   = min(5, ⌈L / c⌉)                   requests in flight that keep every stage busy
-capacity    X   = min(d · 1000 / L, 1000 / c)        tokens per second
+work        w_i = (k_i + 16 · head_i) · u_i
+bottleneck  c   = max_i w_i + 0.8 ms                   the slowest device sets the pace of a full line
+alone       L   = Σ_i (w_i · a_i + rtt_i)              a pass of a request that has the line for itself
+full        T   = W + Z + (S − 1) · c · W / (W + Z)    a pass with S requests on the line (W = Σ w_i, Z = Σ rtt_i)
+capacity    X   = S / T                                passes per second
 ```
+
+T is the balanced-job bound of a closed queueing network. Against the 65 ways to make lines of the
+demo's six devices, each run on the virtual network of `scripts/bench.py`, X follows the tokens each line
+really makes with a correlation of 0.98.
 
 Network time overlaps with computing, so a Pi on a home connection loses nothing to its round trip.
 Slots are exact: a shard serving 6 interleaved sequences returns bit-identical logits and hidden
@@ -58,31 +67,31 @@ untouched (`tests/test_pipeline.py`: difference 0.0000). *In code.*
 
 Within a line, every device gets as many layers as it computes in the same stage time c
 (water-filling). The planner searches the smallest c for which the line holds the whole model, for
-every choice of which devices hold the token table and the output head. Memory is a hard limit,
-counting the cache of all 6 slots (28.9 MiB per layer). Lines are formed by speed tiers: a device
-that can hold the whole model serves alone; the others, sorted by speed, are grouped until a group
+every choice of which devices hold the token table and the output head, and for every number of slots
+(more of them take memory from the layers). Memory is a hard limit. Lines are formed by speed tiers: a
+device that can hold the whole model serves alone; the others, sorted by speed, are grouped until a group
 holds the model; a device left over joins the line it speeds up most. The version 0 plan and a few
-random ones are built too, then each is improved by moving or swapping one device at a time. The plan
-with the highest total capacity wins, where every device left without work counts as a loss of 15 %:
-it would earn nothing and leave. On the demo network the result equals the
-best of all 203 ways to group the devices (`tests/test_planner.py`). *In code.*
+random ones are built too, then each is improved by moving or swapping one device at a time.
+
+The best plan has the highest *capacity × √(speed users see) × share of the devices that have work*. Who
+shares a line with whom hardly changes the capacity, since each device works at its own pace anyway, but
+changes a lot what a user gets: fast devices together make an express line. Users take the fastest lines
+first, so a line counts by how often the load reaches it. A device waits only if it would cost the network
+more than its share: without work it would earn nothing and leave. On the demo network the result equals the
+best of all 203 ways to group the devices, and stays the best when any one of them leaves
+(`tests/test_planner.py`). *In code.*
 
 So a slow device never caps a fast line, and a fast device never leaves a slow one a one-layer
-scrap. In a balanced, full line every stage takes about c, and device i earns about
+scrap. In a balanced, full line every stage takes about c, and a device earns about its own measured
+speed in layer-tokens per second, whoever its line-mates are.
 
-```
-W_i / Δt ≈ (1000 / u_i) · (1 − 0.8 ms / c)
-```
-
-its own measured speed in layer-tokens per second, times 96–98 %, whoever its line-mates are.
-
-**Traffic keeps every line full.** Every 0.2 s, a line with fewer than d requests in flight gets
-one more validation request (64 tokens, random prompt and seed). A user request takes a free slot
-on the proven line that will make its tokens soonest, `max(L, (a + 1) · c)` with a requests in
-flight. Validation never takes the sixth slot, so a user always finds one; a user stream counts
-toward the depth, so it replaces a validation request and never pauses validation elsewhere. Every
-line therefore runs at its capacity whoever sends the traffic: users cannot move pay between lines,
-and the validator has no traffic to steer. *In code.*
+**Traffic keeps every line full.** Every 0.2 s, a line with fewer than d = min(S − 1, ⌈L / c⌉) requests in
+flight gets one more validation request (64 tokens, random prompt and seed). A user request takes a free
+slot on the proven line that should end its answer first: the time to read its prompt, then its passes
+with the requests already on that line. Validation never takes the last slot, so a user always finds one;
+a user stream counts toward the depth, so it replaces a validation request and never pauses validation
+elsewhere. Every line therefore runs at its capacity whoever sends the traffic: users cannot move pay
+between lines, and the validator has no traffic to steer. *In code.*
 
 Demo network, modelled from `docker/compose.yml` (`tests/test_planner.py` prints this table):
 
@@ -180,7 +189,7 @@ marks what is designed and scheduled before the final submission.
 | Cheat from the first request, or rotate identities | Unpaid probation, drawn on every request; ban doubles at each failure | in code; live: a cheater banned 3 s after its first request |
 | Behave well, then cheat, or cheat on a fraction of tokens | Draws after the fact, never skipped; each audit replays every call of the request; one failure wipes score and pending | in code; `tests/test_subnet.py` |
 | Abort before the audit (disconnect, garbage final frame) | Only completed requests are credited; malformed output fails the hop | in code; Jan 12: a disconnect with requests in flight counts as a failure |
-| Lie about the shard held, to earn the head's 10 units | Units come from the validator's assignment; a mismatching load fails | in code |
+| Lie about the shard held, to earn the head's 16 units | Units come from the validator's assignment; a mismatching load fails | in code |
 | Switch audits off: flood, dilute, wait for an audit-free moment | Draws never skipped; pay released only by a later passed audit; governor 8 / 32; picking a line or comparing only with `--demo` | in code |
 | Steer paid traffic through the public API | Validation keeps every line at its depth whatever users do; a user replaces one validation stream | in code |
 | Long prompts to tax a rival line (prefill is unpaid) | 1 024-token context per request, checked before any miner sees it; one user slot per line | in code; Jan 12: per-client rate limit |
@@ -201,7 +210,7 @@ marks what is designed and scheduled before the final submission.
 
 | Parameter | Value | Why |
 |---|---|---|
-| `SLOTS` (`--slots`) | 6 | depth ≤ 5 covers every demo line, plus one slot always free for a user; `--slots 1` runs version 0 |
+| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 16 | requests a line carries at once, at least and at most; one is always free for a user; `--slots 1` runs version 0 |
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
 | `O_MS` | 0.8 ms | fixed device cost per hop in the stage model |
 | `VALIDATION_TOKENS` | 64 | long enough to fill a line, short enough to vary prompts |
@@ -211,8 +220,7 @@ marks what is designed and scheduled before the final submission.
 | `PROBATION` | 3 audits in a row, unpaid | entry price of a new identity |
 | `--ban` | 600 s × 2^(failures − 1) | repeat offenders are excluded for longer and longer |
 | Replan gate | 1.1 × capacity when a device joins (`JOIN_GAIN`), 1.25 × for a gain alone, at most every 5 min (`REOPTIMIZE_S`); none for a broken line | moving layers costs a reload; on the demo, the cheater adds 24 % |
-| `SLO_MS` | 250 ms | users prefer lines faster than this; slower lines still earn on validation |
-| `ALPHA`, `HEAD_UNITS` | 0.3, 10 | one epoch moves a score by 30 % at most; measured head cost |
+| `ALPHA`, `HEAD_UNITS` | 0.3, 16 | one epoch moves a score by 30 % at most; measured cost of the head and the drafts |
 | Tolerances | 8 % (30 % for a few calls), 0.5, 2.0, 0.6 | between the honest worst case and the mildest cheat (§4) |
 
 ## 7. Limits we know of

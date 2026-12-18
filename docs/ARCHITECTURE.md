@@ -39,9 +39,9 @@ can run a different engine**:
   **bit-identical** to the whole model (max |Δlogit| = 0 over prompts and greedy generations).
 - **Engines mix.** An MLX → llama.cpp → MLX chain is as faithful to the full-precision model as
   either engine alone (KL and top-1 agreement inside the envelope of the two pure engines).
-- **2 KB per token per hop.** Hidden states travel as float16 (1024 × 2 bytes for this model):
-  as faithful to the full-precision model as float32, and the largest value observed at any cut
-  is 6, far below the float16 limit.
+- **1 KB per token per hop.** Hidden states travel as 8-bit integers with one scale for every 32 values
+  (1,088 bytes for this model): the same next token as float32 99.3 % of the time (KL 5.8e-4; float16, twice
+  as big: 99.0 %, 5.1e-4). Below 8 bits the answers drift, so we stop there.
 
 ## 2. Hybrid linear-attention models make small devices viable — *proven for memory, designed for migration*
 
@@ -113,21 +113,23 @@ the same low-latency network.
   own overhead made a 4-layer device look 8 times slower). A device can look slower than it is,
   never faster.
 - **Lines carry several requests at once.** A line is a full copy of the model spread over a few
-  devices. Every shard holds 6 sequence slots (llama.cpp `n_seq_max`, 1 024 tokens each, bit-exact:
-  `tests/test_pipeline.py`), so up to 6 requests ride a line together, like an assembly line. A full
-  line makes a token every `c = max stage` ms, not every `L = Σ stages + hops` ms: network time
-  overlaps with computing.
+  devices. Every shard holds 8 to 16 sequence slots (llama.cpp `n_seq_max`, 1 024 tokens each, bit-exact:
+  `tests/test_pipeline.py`), as many as its line has memory for, so that many requests ride the line
+  together, like an assembly line. A full line makes a pass every `c = max stage` ms, not every
+  `L = Σ stages + hops` ms: network time overlaps with computing.
+- **Passes that wait for the same device are computed together** (batching): the weights are read from
+  memory once for all of them. A device groups the passes that cost less together than apart, from its
+  measured times, and takes turns between them and the pieces of a long prompt.
 - **Balanced lines (water-filling).** Every device of a line gets as many layers as it computes in
   the same stage time; the planner (`blin/planner.py`) searches the smallest such time that holds
-  the model, for every choice of token-table and head holders. Lines are formed by speed tiers
-  (whole-model devices alone, the others grouped by speed, leftovers join the line they speed up
-  most), and the plan with the most tokens per second in total wins. On the demo network it equals
-  the best of all 203 groupings, and every device is busy 78–96 % of the time instead of 0–44 %.
-- **Traffic.** Validation requests keep every line at its depth `min(5, ⌈L / c⌉)`; a user request
-  takes the line that will make its tokens soonest, on a slot validation never uses. Why this makes
+  the model, for every choice of token-table and head holders and every number of slots. Who shares a line
+  with whom is chosen for the capacity of the network and for the speed its users see: fast devices together
+  make an express line. On the demo network the plan equals the best of all 203 groupings.
+- **Traffic.** Validation requests keep every line at its depth `min(slots − 1, ⌈L / c⌉)`; a user request
+  takes the line that should end its answer first, on a slot validation never uses. Why this makes
   each device earn its own speed is in [INCENTIVE.md](INCENTIVE.md) §2–3.
-- The **output head** (the projection onto the 248k-word vocabulary) is a unit of work of its own:
-  it costs as much as about ten layers of the 0.8B model.
+- The **output head** (the projection onto the 248k-word vocabulary, and the drafts of section 6) is a unit
+  of work of its own: it costs as much as about sixteen layers of the 0.8B model.
 - The validator replans at once when a line breaks (a device leaves, fails or is banned). A device
   that joins is placed if the plan gains at least 10 %, and a replan for the gain alone (25 %)
   happens at most every 5 minutes: each move costs a reload. Designed for Jan 12: local repairs instead of
@@ -136,12 +138,24 @@ the same low-latency network.
   progress stop at the next token and go on, from the words already made, on another line. Each line is
   credited for the tokens it made, and each part is audited on its own (`tests/test_move.py`).
 
-## 6. Latency is the enemy: speculative decoding across the pipeline — *designed*
+## 6. Latency is the enemy: speculative decoding across the pipeline — *proven*
 
 Each hop adds network latency to every token. Qwen3.5 ships a native **multi-token prediction
 (MTP)** head: the last shard drafts *k* tokens, and the whole chain checks them in one pass. Small
 devices are limited by memory bandwidth, not compute, so checking *k* tokens costs about the same
 as computing one: the network cost per token is divided by the number of accepted tokens.
+
+- **One pass carries the last token and the drafts behind it.** The last device says how many were right and
+  proposes the next ones; the validator redoes that choice from the scores, so a wrong or dishonest draft
+  only costs speed, never changes the answer.
+- **Refused drafts are taken back.** The recurrent layers of Qwen3.5 cannot be rewound, so our engine keeps
+  the inputs of the last pass and replays the part that was right (`blin_engine.cpp`).
+- **Prompt lookup** extends the drafts with a copy of what followed the same words earlier in the text: an
+  edited or quoted passage comes out many tokens at a time.
+- **The length adapts to each line**: the router compares, before every pass, the tokens it can expect from
+  one more draft and the time it costs on that line.
+
+What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## 7. Verification — *proven*
 

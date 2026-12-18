@@ -9,7 +9,7 @@
 #
 # Network: each device has its own round trip (RTT_MS) and upload speed (UP_MBIT), as on fiber, Wi-Fi or 4G.
 #
-# No device lends enough memory to run the whole model alone (1.6 GB with its six sequence slots), nor
+# No device lends enough memory to run the whole model alone (1.7 GB with eight sequence slots), nor
 # even two thirds of it: every line of the demo is a team.
 #
 # Memory: a hard limit, without swap (memswap_limit = mem_limit). With swap, a device short of memory
@@ -63,7 +63,7 @@ services:
     <<: *image
     environment: {<<: *env, BLIN_HOST: "${BLIN_HOST:-}"}
     # --demo: the dashboard may pick a line and compare; BLIN_SLOTS=1 runs version 0 (one request per line)
-    command: [python, -m, blin.validator, --demo, --slots, "${BLIN_SLOTS:-6}", --tests, "${BLIN_TESTS:-on}",
+    command: [python, -m, blin.validator, --demo, --slots, "${BLIN_SLOTS:-8}", --tests, "${BLIN_TESTS:-on}",
               --lab, "http://lab:8766", --audit-threads, "1", --sponsor, miner, --without, "${BLIN_WITHOUT:-}"]
     # this machine only: the dashboard can start containers. BLIN_BIND=0.0.0.0 lets a phone on the same Wi-Fi join
     ports: ["${BLIN_BIND:-127.0.0.1}:${BLIN_PORT:-8765}:8765"]

@@ -49,6 +49,8 @@ async def ready(url: str, devices: int, timeout: float = 1800) -> dict:
     while time.time() < end:
         st = await asyncio.to_thread(call, url, "/api/state")
         on = [d for d in st["devices"] if d.get("chain") is not None]
+        if st["devices"] and all(d["role"] == "failed" for d in st["devices"]):
+            raise RuntimeError(f"every device failed: {st['events'][-1]}")
         if len(on) >= devices and all(d["probation"] == 0 for d in on):
             if st["validator"]["testing"]:
                 await asyncio.to_thread(call, url, "/api/testing", {"on": False})
