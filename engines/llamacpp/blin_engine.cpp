@@ -17,6 +17,7 @@ static const int MAX_OUT = 64;  // tokens of a pass whose logits are wanted: siz
 // What the engine remembers of a sequence
 struct blin_seq {
     int end = 0;           // tokens in memory, refused drafts included
+    int held = 0;          // the same, plus the filler that made its last pass as long as the others
     // last shard with a draft head. The head reads the token of position p with the hidden state of position p - 1.
     int h_pos = 0;         // position of the first row of h
     std::vector<float> h;  // hidden states of the last pass
@@ -138,7 +139,7 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
     e->n_pos = (rope == LLAMA_ROPE_TYPE_MROPE || rope == LLAMA_ROPE_TYPE_IMROPE) ? 4 : 1;
 
     llama_context_params cp = llama_context_default_params();
-    cp.n_ctx           = n_ctx;
+    cp.n_ctx           = n_ctx + n_seq * BLIN_MAX_DRAFT;  // room for the filler of short jobs
     cp.n_batch         = N_BATCH;
     cp.n_ubatch        = N_BATCH;
     cp.n_outputs_max   = std::max(MAX_OUT, n_seq);  // logits for all 512 tokens would take 485 MiB (248k vocabulary)
@@ -205,9 +206,9 @@ static const char * go_to(blin_engine * e, int s, int p) {
         forget(e, s);
     } else if (p > q.end) {
         return "a gap: the sequence does not hold the tokens before this position";
-    } else if (p < q.end) {
+    } else if (p < q.held) {
         if (!llama_memory_seq_rm(llama_get_memory(e->ctx), s, p, -1)) return "cannot go back that far";
-        q.end = p;
+        q.end = q.held = p;
     }
     return nullptr;
 }
@@ -384,7 +385,7 @@ static void propose(blin_engine * e, blin_job * jobs, std::vector<blin_draft> & 
 // ---- a pass ----
 
 struct blin_slice {
-    int job, from, n, at;  // tokens [from, from + n) of the job, at `at` in the batch
+    int job, from, n, fill, at;  // tokens [from, from + n) of the job and `fill` more to make it longer, at `at` in the batch
 };
 
 static const char * check_job(const blin_engine * e, const blin_job & b) {
@@ -414,6 +415,13 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
         if (!b.error) b.error = go_to(e, b.seq, b.pos);
     }
 
+    // Sequences of one length are computed together. llama.cpp would cut the others in several batches, and could then
+    // take back the tokens of the last one only: filler makes the short jobs equal, and is taken back by the next pass.
+    int longest = 0;
+    for (int j = 0; j < n_jobs; ++j) {
+        if (!jobs[j].error && jobs[j].n <= f.max_draft + 1) longest = std::max(longest, jobs[j].n);
+    }
+
     std::vector<blin_slice> pieces;
     int m = 0, n_out = 0;
     const auto first_out = [&](const blin_job & b) {  // the logits of the tokens from here on are wanted
@@ -437,16 +445,19 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
         if (!tokens_in) e->emb.resize((size_t) m * d);
         for (const auto & p : pieces) {
             const blin_job & b = jobs[p.job];
-            for (int i = 0; i < p.n; ++i) {
+            for (int i = 0; i < p.n + p.fill; ++i) {
                 for (int s = 0; s < std::min(sections, 3); ++s) {
                     e->pos[(size_t) s * m + p.at + i] = b.pos + p.from + i;  // section-major layout
                 }
                 e->sid[p.at + i]  = b.seq;
                 e->sidp[p.at + i] = &e->sid[p.at + i];
-                e->want[p.at + i] = p.from + i >= first_out(b);
+                e->want[p.at + i] = i < p.n && p.from + i >= first_out(b);
             }
-            if (tokens_in) std::copy(b.tok + p.from, b.tok + p.from + p.n, e->tok.begin() + p.at);
-            else           std::copy(b.emb + (size_t) p.from * d, b.emb + (size_t) (p.from + p.n) * d, e->emb.begin() + (size_t) p.at * d);
+            for (int i = 0; i < p.n + p.fill; ++i) {  // the filler repeats the last token
+                const int from = p.from + std::min(i, p.n - 1);
+                if (tokens_in) e->tok[p.at + i] = b.tok[from];
+                else           std::copy(b.emb + (size_t) from * d, b.emb + (size_t) (from + 1) * d, e->emb.begin() + (size_t) (p.at + i) * d);
+            }
         }
         llama_batch batch = {};
         batch.n_tokens = m;
@@ -464,7 +475,8 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
                 forget(e, b.seq);
                 continue;
             }
-            e->seqs[b.seq].end = b.pos + p.from + p.n;
+            e->seqs[b.seq].end  = b.pos + p.from + p.n;
+            e->seqs[b.seq].held = e->seqs[b.seq].end + p.fill;
             if (!f.last || (b.out == 's' && e->mtp)) {
                 const float * h = llama_get_embeddings_nextn(e->ctx) + (size_t) p.at * d;
                 std::vector<float> & to = f.last ? e->hid[p.job] : e->out[p.job];
@@ -487,13 +499,14 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
         for (int i = 0; i < b.n && !b.error;) {
             const int take = std::min(b.n - i, cap);
             const int outs = std::max(0, i + take - std::max(i, first_out(b)));
+            const int fill = b.n <= f.max_draft + 1 ? longest - b.n : 0;
             // a short job stays in one piece: only the tokens of one decode can be taken back
-            if (m + take > N_BATCH || n_out + outs > MAX_OUT) {
+            if (m + take + fill > N_BATCH || n_out + outs > MAX_OUT) {
                 flush();
                 if (b.error) break;
             }
-            pieces.push_back({j, i, take, m});
-            m += take;
+            pieces.push_back({j, i, take, fill, m});
+            m += take + fill;
             n_out += outs;
             i += take;
         }

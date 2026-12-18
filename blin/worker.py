@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-from blin.engines import DRAFT_VOCAB, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
+from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
 from blin.timing import Timing
 from blin.wire import from_bytes, pack, to_bytes, unpack
 
@@ -99,7 +99,7 @@ def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: i
     return {"model": model, "quant": quant, "engine": backend, "l0": engine.l0, "l1": engine.l1,
             "n_layer": engine.n_layer, "n_embd": engine.n_embd, "first": engine.first, "last": engine.last,
             "max_draft": getattr(engine, "max_draft", 0), "drafts": getattr(engine, "drafts", False),
-            "n_seq": n_seq, "ms_per_token": round(ms, 2)}
+            "int8": True, "n_seq": n_seq, "ms_per_token": round(ms, 2)}
 
 
 class Cheat:
@@ -127,6 +127,8 @@ class Cheat:
 def pass_ms(timing: Timing, engine, jobs: list[dict], results: list) -> float:
     """How long a simulated device takes for a pass that gave these results."""
     sizes, outputs, drafts, reading = [len(j["x"]) for j in jobs], 0, [], 0.0
+    if len(jobs) > 1:
+        sizes = [max(sizes)] * len(jobs)  # short passes computed together all take the time of the longest
     if engine.last:
         outputs = sum(1 + j.get("check", 0) for j in jobs)
         for j, y in zip(jobs, results):
@@ -167,12 +169,60 @@ def read_job(engine, h: dict, payload: bytes) -> dict:
     return job | {"x": from_bytes(payload, h["dtype"], (h["n"], engine.n_embd))}
 
 
+def forward_frames(engine, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
+    """Runs forward frames together: decodes the inputs, computes, encodes the outputs."""
+    return [y if isinstance(y, Exception) else to_bytes(y, h["dtype"] if h["out"] == "h" else "float32")
+            for (h, _), y in zip(frames, engine.run([read_job(engine, *f) for f in frames]))]
+
+
 def forward_frame(engine, h: dict, payload: bytes) -> bytes:
-    """Runs one forward frame: decodes the input, computes, encodes the output."""
-    y, = engine.run([read_job(engine, h, payload)])
+    y, = forward_frames(engine, [(h, payload)])
     if isinstance(y, Exception):
         raise y
-    return to_bytes(y, h["dtype"] if h["out"] == "h" else "float32")
+    return y
+
+
+class Batcher:
+    """Which of the frames that wait a device computes next. Short passes (a token and its drafts) are computed
+    together: the weights are read from memory once for all of them. They take the time of the longest one, so passes of
+    very different lengths are better apart: the measured times decide. Pieces of prompts take turns with them, so that
+    nobody waits for a whole prompt to be read."""
+
+    def __init__(self, timing: Timing, engine, slots: int):
+        layers, last = engine.l1 - engine.l0, engine.last
+        self.ms = [[timing.pass_ms(layers, [n] * b, n * b * last, [2] * b * last) for n in range(MAX_DRAFT + 2)]
+                   for b in range(1, slots + 1)]
+        self.read = False  # whether it has just read a piece of prompt
+
+    def take(self, waiting: list) -> list:
+        """Removes the next frames to compute from `waiting`, the oldest first, and returns them."""
+        short, seen = [], set()
+        if waiting[0][0].get("batch"):
+            for f in waiting:
+                h = f[0]
+                if h["op"] != "forward" or h["seq"] in seen:  # what follows depends on it
+                    if h["op"] not in ("forward", "reset"):
+                        break
+                elif h["n"] <= MAX_DRAFT + 1:
+                    short.append(f)
+                seen.add(h.get("seq"))
+        if not short or (short[0] is not waiting[0] and not self.read):
+            f = waiting.pop(0)
+            self.read = f[0]["op"] == "forward" and f[0]["n"] > MAX_DRAFT + 1
+            return [f]
+        self.read = False
+        by = sorted(short[:len(self.ms)], key=lambda f: f[0]["n"])
+        best = [(0.0, 0)]  # the least time for the i shortest ones, and where the last group starts
+        for i in range(1, len(by) + 1):
+            best.append(min((best[j][0] + self.ms[i - j - 1][by[i - 1][0]["n"]], j) for j in range(i)))
+        i = len(by)
+        while i:
+            group = by[best[i][1]:i]
+            if any(f is short[0] for f in group):
+                break
+            i = best[i][1]
+        waiting[:] = [f for f in waiting if not any(f is g for g in group)]
+        return group
 
 
 class Holder:
@@ -182,7 +232,7 @@ class Holder:
                  timing: Timing | None = None, idle: float = 0.0):
         self.kind, self.threads, self.gpu_layers, self.timing = engine_kind, threads, gpu_layers, timing
         self.idle = idle  # seconds without work after which the weights leave the memory (0: never)
-        self.args, self.active, self.used = None, set(), time.monotonic()
+        self.args, self.active, self.used, self.batcher = None, set(), time.monotonic(), None
         self.cheat_at = None if cheat is None else time.monotonic() + cheat  # test only: when cheating starts
         self.engine, self.info = None, None
 
@@ -195,6 +245,7 @@ class Holder:
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
         self.info = shard_info(engine, backend, model, quant, ms, n_seq)
+        self.batcher = Batcher(self.timing or Timing("gpu" if "metal" in backend else "cpu"), engine, n_seq)
         self.used = time.monotonic()
         return self.info
 
@@ -224,10 +275,10 @@ class Holder:
             self.engine = None
             print("idle: layers out of memory until the next request", flush=True)
 
-    def forward(self, h: dict, payload: bytes) -> bytes:
+    def forward(self, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
         engine = self.wake()
-        self.active.add(h["seq"])
-        return forward_frame(engine, h, payload)
+        self.active.update(h["seq"] for h, _ in frames)
+        return forward_frames(engine, frames)
 
     def reset(self, seq: int):
         self.active.discard(seq)
@@ -236,32 +287,67 @@ class Holder:
 
 
 async def session(ws, holder: Holder, run, on_welcome=None):
-    """Answers the frames of a connection, in order. run(fn, *args): calls fn where the device computes."""
-    async for frame in ws:
-        h, payload = unpack(frame)
-        if h["op"] == "welcome":
-            if on_welcome:
-                on_welcome(h)
-            continue
-        reply, body, t0 = {"id": h.get("id"), "ok": True}, b"", time.perf_counter()
+    """Answers the frames of a connection. run(fn, *args): calls fn where the device computes. While it computes, the
+    next frames arrive and the last answers leave."""
+    waiting, news, replies = [], asyncio.Event(), asyncio.Queue()
+
+    async def read():
         try:
-            if h["op"] == "forward":
-                body = await run(holder.forward, h, payload)
-            elif h["op"] == "reset":
-                await run(holder.reset, h["seq"])
-            elif h["op"] == "wake":
-                await run(holder.wake)
-            elif h["op"] == "assign":
-                print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
-                      if h["l0"] is not None else "standby", flush=True)
-                reply["shard"] = await run(holder.load, h["model"], h["quant"], h["l0"], h["l1"],
-                                           h.get("n_ctx", 4096), h.get("n_seq", 1))
-            else:
-                raise ValueError(f"unknown op {h['op']}")
-        except Exception as e:  # report to the validator, keep serving
-            reply = {"id": h.get("id"), "ok": False, "error": f"{type(e).__name__}: {e}"}
-        reply["ms"] = (time.perf_counter() - t0) * 1000
-        await ws.send(pack(reply, body))
+            async for frame in ws:
+                h, payload = unpack(frame)
+                if h["op"] != "welcome":
+                    waiting.append((h, payload))
+                    news.set()
+                elif on_welcome:
+                    on_welcome(h)
+        finally:
+            news.set()
+
+    async def send():
+        while True:
+            await ws.send(await replies.get())
+
+    reader, sender = asyncio.create_task(read()), asyncio.create_task(send())
+    try:
+        while not reader.done():
+            if not waiting:
+                news.clear()
+                await news.wait()
+                continue
+            frames = holder.batcher.take(waiting) if holder.batcher else [waiting.pop(0)]
+            t0 = time.perf_counter()
+            answers = await answer(holder, run, frames)
+            ms = (time.perf_counter() - t0) * 1000
+            for (h, _), y in zip(frames, answers):  # report an error to the validator, keep serving
+                extra, body = ({}, y) if isinstance(y, bytes) else (y, b"") if isinstance(y, dict) else (
+                    {"ok": False, "error": f"{type(y).__name__}: {y}"}, b"")
+                replies.put_nowait(pack({"id": h.get("id"), "ok": True, "ms": ms, "b": len(frames), **extra}, body))
+        await reader  # raises what ended the connection, if anything did
+    finally:
+        reader.cancel()
+        sender.cancel()
+
+
+async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[bytes | dict | Exception]:
+    """What each frame asked for: several only if they are passes computed together."""
+    h = frames[0][0]
+    try:
+        if h["op"] == "forward":
+            return await run(holder.forward, frames)
+        if h["op"] == "reset":
+            await run(holder.reset, h["seq"])
+        elif h["op"] == "wake":
+            await run(holder.wake)
+        elif h["op"] == "assign":
+            print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
+                  if h["l0"] is not None else "standby", flush=True)
+            return [{"shard": await run(holder.load, h["model"], h["quant"], h["l0"], h["l1"],
+                                        h.get("n_ctx", 4096), h.get("n_seq", 1))}]
+        else:
+            raise ValueError(f"unknown op {h['op']}")
+        return [b""]
+    except Exception as e:
+        return [e] * len(frames)
 
 
 async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0):

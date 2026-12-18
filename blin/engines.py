@@ -52,7 +52,7 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
 
     ctx_mib is the memory of a layer for n_seq sequences sharing n_ctx tokens: a KV cache for
     attention layers, one fixed recurrent state per sequence for linear-attention layers (Gated
-    DeltaNet in Qwen3.5).
+    DeltaNet in Qwen3.5). head_ctx_mib is the same for the draft head (MTP), which is an attention layer.
     """
     from gguf import GGUFReader
 
@@ -87,8 +87,8 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
         ctx = [kv if (i + 1) % interval == 0 else rec * n_seq for i in range(n_layer)]
     else:
         ctx = [kv] * n_layer
-    return {"model": model, "quant": quant, "n_layer": n_layer, "n_embd": meta("embedding_length"),
-            "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head + (mtp and mtp + kv)}
+    return {"model": model, "quant": quant, "n_layer": n_layer, "n_embd": meta("embedding_length"), "n_seq": n_seq,
+            "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head + mtp, "head_ctx_mib": mtp and kv}
 
 
 class Spec(NamedTuple):

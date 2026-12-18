@@ -14,6 +14,7 @@ one device computes a token of a request, the next computes a token of another (
 import argparse
 import asyncio
 import itertools
+import math
 import random
 import time
 from collections import deque
@@ -24,19 +25,23 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
-from blin.planner import O_MS, units
+from blin.planner import Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
-from blin.wire import from_bytes, pack, to_bytes, unpack
+from blin.wire import from_bytes, pack, row_bytes, to_bytes, unpack
 from blin.worker import forward_frame
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
-SLO_MS = 250  # users prefer lines that make a token faster than this
+ANSWER, PER_PASS = 256, 2.5  # tokens of an answer, and of a pass, when a line is chosen: none of them is known yet
 # What makes the network faster (docs/PERFORMANCE.md). Each one can be switched off, to measure what it brings
 OPTIMIZATIONS = {
     "mtp": "the last device of a line proposes the next tokens with the model's own draft head",
     "lookup": "text that repeats the prompt or the answer itself is proposed again",
     "adaptive": "a pass carries the number of proposals that makes the most tokens per second on its line",
+    "int8": "hidden states travel as 8-bit integers",
+    "chunks": "a prompt goes through the line in pieces: a device reads one while the next device reads the one before",
+    "batching": "a device computes the passes that wait for it together",
 }
+CHUNKS = (32, 64, 128, 256, 512)  # tokens of a piece of prompt
 MIN_COPY = 3  # tokens that must match for the text after them to be proposed
 LONG_COPY = 9  # after a match of this many tokens, the copy goes on by itself: the last device drafts nothing
 COPY_P = [0, .20, .48, .57, .62, .66, .71, .74, .77, .80, .82, .84, .86, .88, .90, .92, .95]  # chance that a copied token
@@ -183,6 +188,10 @@ def read_last(y: np.ndarray, out: str, check: int, draft: int) -> Spec:
     if out == "k":
         check_topk(y)
         return Spec(0, y[None], np.empty(0, np.int32), np.empty(0, np.float32))
+    if check < 0:  # a piece of prompt: nothing to say yet
+        if len(y) != 2 or y.any():
+            raise ValueError("malformed speculation")
+        return None
     if len(y) < 2 or not 0 <= y[0] <= check or not 0 <= y[1] <= draft or len(y) != 2 + (y[0] + 1) * 2 * TOP_K + 2 * y[1]:
         raise ValueError("malformed speculation")
     r = Spec.read(y)
@@ -286,7 +295,7 @@ class Router:
         self.eos = {self.tok.eos_token_id, self.tok.convert_tokens_to_ids("<|endoftext|>")}
         self.workers: list[Worker] = []
         self.changed = asyncio.Condition()
-        self.slots = slots  # requests a line carries at once (sequence slots of every shard)
+        self.slots = slots  # requests a line carries at once, at least (blin/planner.py)
         self.max_ctx = 4096  # tokens per request, prompt and answer
         self.waiting = 0  # user requests waiting for a chain: with one slot, synthetic traffic yields to them
         self.on_failure = None  # callback(worker, error) when a worker fails a request
@@ -337,10 +346,28 @@ class Router:
                     fut.set_exception(ConnectionError(f"{w.name} disconnected"))
             await self.notify()
 
+    def device(self, w: Worker) -> Device:
+        """A device as the planner sees it: what the passes of this network cost it."""
+        spec, together = "mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1
+        layer, lone, head = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
+        return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0, w.unit_ms * layer / w.timing.unit_ms, w.base_ms, lone, head)
+
+    def line_slots(self, chain: list[Worker]) -> int:
+        """Requests this line carries at once: the sequence slots of its shards."""
+        return min(w.shard.get("n_seq", self.slots) for w in chain)
+
+    def line(self, chain: list[Worker]) -> list[tuple[Device, int, int]]:
+        return [(self.device(w), w.shard["l0"], w.shard["l1"]) for w in chain]
+
     def line_ms(self, chain: list[Worker]) -> tuple[float, float]:
-        """(stage, latency) of a line from measured times: it makes a token every `stage` ms when full,
-        and one request's token takes `latency` ms (blin/planner.py)."""
-        return max(w.unit_ms * w.units for w in chain) + O_MS, sum(w.ms for w in chain)
+        """(stage, latency) of a line from measured times: it makes a pass every `stage` ms when full,
+        and a pass of one request takes `latency` ms (blin/planner.py)."""
+        line, n = self.line(chain), chain[0].shard["n_layer"]
+        return stage_ms(line, n), chain_ms(line, n)
+
+    def dtype(self, w: Worker) -> str:
+        """How hidden states travel to and from a device."""
+        return "int8" if "int8" in self.on and w.shard.get("int8") else self.wire
 
     def pass_cost(self, chain: list[Worker]) -> tuple[np.ndarray, float]:
         """(ms of a pass of 1, 2... tokens, ms of one more token proposed) for a request on this line. Alone, it waits
@@ -348,15 +375,28 @@ class Router:
         busy, key, now = max(len(w.seqs) for w in chain) or 1, tuple(id(w) for w in chain), time.perf_counter()
         at, old_busy, cost = self.costs.get(key, (-1e9, 0, None))
         if now - at > 2 or busy != old_busy:
-            kb = chain[0].shard["n_embd"] * np.dtype(self.wire).itemsize / 1024
+            kb = [0 if w.last else row_bytes(self.dtype(w), w.shard["n_embd"]) / 1024 for w in chain]
             compute = np.array([[w.compute_ms(n, n - 1) for n in range(1, MAX_DRAFT + 2)] for w in chain])
-            rest = np.array([[w.base_ms - w.engine_ms + (not w.last) * n * kb * w.kb_ms for n in range(1, MAX_DRAFT + 2)]
-                             for w in chain])
+            rest = np.array([[w.base_ms - w.engine_ms + n * size * w.kb_ms for n in range(1, MAX_DRAFT + 2)]
+                             for w, size in zip(chain, kb)])
             draft_ms, line = chain[-1].compute_ms(1, 0, 1) - chain[-1].compute_ms(1), (compute + rest).sum(0)
             compute[-1] += draft_ms * np.arange(MAX_DRAFT + 1).clip(max=2 * self.draft)
             cost = (np.maximum(line, busy * compute.max(0)), draft_ms)
             self.costs[key] = (now, busy, cost)
         return cost
+
+    def reading(self, chain: list[Worker], n: int) -> tuple[float, int]:
+        """(ms before the first word, into how many pieces the prompt is cut) for a prompt of n tokens, at best. The
+        first piece goes through the whole line; the others follow it at the pace of the slowest device, or link."""
+        def ms(k):
+            size = math.ceil(n / k)
+            compute = [w.compute_ms(size) for w in chain]
+            links = [0 if w.last else size * row_bytes(self.dtype(w), w.shard["n_embd"]) / 1024 * w.kb_ms for w in chain]
+            return sum(w.rtt_ms for w in chain) + sum(compute) + sum(links) + (k - 1) * max(compute + links)
+        # every device must know how to say nothing (out "s", check -1), or a whole answer would come after each piece
+        if "chunks" not in self.on or not all(w.shard.get("max_draft") for w in chain):
+            return ms(1), 1
+        return min((ms(k), k) for k in {1, *(math.ceil(n / size) for size in CHUNKS)})
 
     def choose_drafts(self, cost: np.ndarray, text: Copy, drafts: list[int], p: list[float], room: int) -> tuple[list[int], bool]:
         """What the next pass proposes: the drafts of the last device, then a copy of what followed the same words
@@ -378,20 +418,21 @@ class Router:
         used = set().union(*(w.seqs for w in chain))
         return next((k for k in range(top) if k not in used), None)
 
-    async def acquire(self, organic: bool = True, timeout: float = 60.0,
-                      want: list[int] | None = None) -> tuple[list[Worker], int]:
+    async def acquire(self, organic: bool = True, timeout: float = 60.0, want: list[int] | None = None,
+                      prompt: int = 32, answer: int = ANSWER) -> tuple[list[Worker], int]:
         """Takes a free slot on a line: the line asked for (by miner uids) if it still exists; else, for
-        a user, the proven line that will make its tokens soonest, for validation a random line.
+        a user, the proven line that will end its answer first, for validation a random line.
         Validation never takes the last slot of a line, so a user always finds one."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
-        top = self.slots if organic else max(self.slots - 1, 1)
 
-        def eta(line_slot):  # expected ms per token on a line with `a` requests already in flight
-            line = line_slot[0]
-            c, L = self.line_ms(line)
-            a = max(len(w.seqs) for w in line)
-            return L > SLO_MS, max(L, (a + 1) * c)
+        def top(line):
+            return self.line_slots(line) if organic else max(self.line_slots(line) - 1, 1)
+
+        def eta(line_slot):  # expected ms of the whole answer, with the requests already in flight on that line
+            line, n = line_slot[0], line_slot[0][0].shard["n_layer"]
+            busy = max(len(w.seqs) for w in line)
+            return self.reading(line, prompt)[0] + min(answer, ANSWER) / PER_PASS * pass_ms(self.line(line), n, busy + 1)
 
         self.waiting += organic
         try:
@@ -404,7 +445,7 @@ class Router:
                         want = want if line else None  # that line is gone (new plan): any line will do
                     if not want and organic and any(all(map(self.trusted, c)) for c in lines):
                         lines = [c for c in lines if all(map(self.trusted, c))]  # users ride proven lines
-                    free = [(c, k) for c in lines if (k := self.free_slot(c, top)) is not None]
+                    free = [(c, k) for c in lines if (k := self.free_slot(c, top(c))) is not None]
                     if free:
                         chain, k = min(free, key=eta) if organic else random.choice(free)
                         for w in chain:
@@ -449,7 +490,8 @@ class Router:
         timing = {"t0": time.perf_counter(), "t_first": None, "decode_s": 0.0, "decoded": 0, "passes": 0}
         failovers = 0
         while True:
-            c, k = (chain, 0) if chain else await self.acquire(organic, want=want)
+            c, k = (chain, 0) if chain else await self.acquire(organic, want=want, prompt=len(ids) + len(out),
+                                                               answer=req.max_tokens - len(out))
             log = {} if audit is not None else None
             emit("chain", chain=[w.describe() for w in c], slot=k)
             # when its line is replanned a validation request ends there, and a user's goes on on another line:
@@ -498,7 +540,7 @@ class Router:
             "ttft_ms": round((t_first - timing["t0"]) * 1000, 1),
             "decode_tok_s": round(timing["decoded"] / timing["decode_s"], 2) if timing["decoded"] else None,
             "tokens_per_pass": round(timing["decoded"] / timing["passes"], 2) if timing["passes"] else None,
-            "wire_bytes_per_token_per_hop": c[0].shard["n_embd"] * np.dtype(self.wire).itemsize,
+            "wire_bytes_per_token_per_hop": row_bytes(self.dtype(c[0]), c[0].shard["n_embd"]),
             "failovers": failovers,
             "chain": per_worker,
         }
@@ -516,24 +558,18 @@ class Router:
         text.add(ids + out)
         hops, copying, per_pass = {w: [] for w in chain}, False, 2.0
         shown = self.tok.decode(out)
-        while len(out) < req.max_tokens:
-            if stop and stop():
-                return hops, False
-            n, t_step, detail, tokens = len(x), time.perf_counter(), [], x
-            draft, min_p = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p
-            if "adaptive" in self.on:
-                cost, draft_ms = self.pass_cost(chain)
-                # one more draft is worth its time if the chance that it counts beats what that time makes elsewhere
-                draft, min_p = 2 * draft, float(np.clip(((cost[7] - cost[0]) / 7 + draft_ms) * per_pass / cost[2], 0.03, 0.9))
-            draft = max(0, min(draft, room, req.max_tokens - len(out) - 2))
+
+        async def forward(x, pos, check=0, draft=0, min_p=0.0) -> tuple[Spec | None, list[dict]]:
+            """Takes x through the line. Returns what its last device says, and the time of each hop."""
+            n, detail, tokens = len(x), [], x
             for w in chain:
-                header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": self.wire}
-                payload = to_bytes(x, "int32" if w.first else self.wire)
+                dtype = self.dtype(w)
+                header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": dtype, "batch": "batching" in self.on}
+                payload = to_bytes(x, "int32" if w.first else dtype)
                 if w.last:
                     header["out"] = "s" if room else "k"
                     if room:
-                        header |= {"check": len(drafts), "draft": draft, "min_p": min_p,
-                                   "temperature": req.temperature, "seed": seed}
+                        header |= {"check": check, "draft": draft, "min_p": min_p, "temperature": req.temperature, "seed": seed}
                         payload += b"" if w.first else to_bytes(tokens, "int32")
                 queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
                 t0 = time.perf_counter()
@@ -542,26 +578,52 @@ class Router:
                     h, body = await w.call(header, payload, timeout=120 if pos == 0 or queued else 20)
                     if w.last:
                         y = np.frombuffer(body, np.float32)
-                        spec = read_last(y, header["out"], len(drafts), draft)
+                        spec = read_last(y, header["out"], check, draft)
                     else:
-                        y = from_bytes(body, self.wire, (n, n_embd))
+                        y = from_bytes(body, dtype, (n, n_embd))
                         if not np.isfinite(y).all():
                             raise ValueError("non-finite output")
                 except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
                     raise HopError(w, e) from e
                 dt = (time.perf_counter() - t0) * 1000
-                w.work.append((time.time(), min(dt, float(h.get("ms") or dt))))
+                alone = h.get("b", 1) == 1
+                w.work.append((time.time(), min(dt, float(h.get("ms") or dt)) / h.get("b", 1)))
                 if log is not None:
-                    log.setdefault(w, []).append((pos, x, header["out"], y, len(drafts)))
-                if not queued:
-                    w.record(dt, h["ms"], n, len(drafts), min(draft, len(spec.drafts) + 1) if w.last else 0,
+                    log.setdefault(w, []).append((pos, x, header["out"], y, check))
+                if not queued and alone:
+                    w.record(dt, h["ms"], n, max(check, 0), min(draft, len(spec.drafts) + 1) if w.last and spec else 0,
                              0 if w.last else len(body) / 1024)
                 if pos:
                     hops[w].append((dt, h["ms"]))
                 detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
                 x = y
-            if pos == 0:
-                emit("prefill", n=n, detail=detail)
+            return spec, detail
+
+        while len(out) < req.max_tokens:
+            if stop and stop():
+                return hops, False
+            n, t_step = len(x), time.perf_counter()
+            draft, min_p = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p
+            if "adaptive" in self.on:
+                cost, draft_ms = self.pass_cost(chain)
+                # one more draft is worth its time if the chance that it counts beats what that time makes elsewhere
+                draft, min_p = 2 * draft, float(np.clip(((cost[7] - cost[0]) / 7 + draft_ms) * per_pass / cost[2], 0.03, 0.9))
+            draft = max(0, min(draft, room, req.max_tokens - len(out) - 2))
+            if pos:
+                spec, detail = await forward(x, pos, len(drafts), draft, min_p)
+            else:  # the prompt. Its pieces follow each other: a connection keeps their order
+                parts = np.array_split(x, self.reading(chain, n)[1])
+                at = [0, *itertools.accumulate(map(len, parts))]
+                calls = [asyncio.ensure_future(forward(p, i, -1)) for i, p in zip(at, parts[:-1])]
+                calls.append(asyncio.ensure_future(forward(parts[-1], at[-2], 0, draft, min_p)))
+                try:
+                    done = await asyncio.gather(*calls)
+                finally:
+                    for c in calls:
+                        c.cancel()
+                spec, detail = done[-1]
+                emit("prefill", n=n, detail=[{**d, "compute": round(sum(hop[i]["compute"] for _, hop in done), 1)}
+                                             for i, d in enumerate(detail)])
             # the tokens this pass proved: the drafts that were right, and the one that follows them
             at, made, end = pos + n - len(drafts), [], False
             for i, row in enumerate(spec.topk):

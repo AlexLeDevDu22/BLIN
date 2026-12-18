@@ -39,6 +39,15 @@ class Timing:
             self.layer.setdefault(b, {})[n] = ms
         self.base, self.head, self.draft = points(c["base_ms"]), points(c["head_ms"]), points(c["draft_ms"])
 
+    def typical(self, tokens: int, drafts: int, together: int) -> tuple[float, float, float]:
+        """What the planner needs to know of a device whose passes carry `tokens` tokens, the last shard proposing
+        `drafts` more, with `together` requests computed at once when its line is full: the time of a layer for one of
+        these requests, how many times longer it is for a request alone, and the cost of the head in layers."""
+        b, per = together, lambda b, layers, last: self.pass_ms(
+            layers, [tokens] * b, b * tokens * last, [drafts] * b * last) / b
+        layer, lone = per(b, 100, 0) / 100, per(1, 100, 0) / 100
+        return layer, lone / layer, (per(b, 1, 1) - per(b, 1, 0)) / layer
+
     def layer_ms(self, n: int, b: int = 1) -> float:
         """One layer, for b sequences of n tokens each."""
         if b in self.layer and n <= max(self.layer[b]):

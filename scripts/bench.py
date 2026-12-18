@@ -11,7 +11,7 @@ to take for each pass (blin/timing.py), and sends frames of the true size.
 """
 import argparse
 import asyncio
-import contextlib
+import itertools
 import json
 import selectors
 import statistics
@@ -25,13 +25,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import blin.router  # noqa: E402
 import blin.worker  # noqa: E402
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, model_profile  # noqa: E402
-from blin.planner import CTX_PER_SEQ, SLOTS, Device, plan  # noqa: E402
+from blin.planner import CTX_PER_SEQ, SLOTS, line_slots, plan  # noqa: E402
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = json.loads((ROOT / "scripts/bench_prompts.json").read_text())
 LONG = "long"
+WARM_S, FULL_S = 20, 60  # the full network: seconds before counting, then seconds counted
 TRACE_TOKENS, TRACE_DRAFTS = 256, 8
 FRAME_MS = 6.0  # a hop besides compute and network, as measured in Docker on a Mac: its virtual machine, Python, WebSocket
 
@@ -147,6 +148,8 @@ class Engine:
         text = self.texts.setdefault(j["seq"], [])
         text[j["pos"]:] = ids
         check, rows = j.get("check", 0), []
+        if check < 0:  # a piece of prompt
+            return np.zeros(2, np.float32)
         for kept in range(check + 1):
             token, drafts, p = self.trace.after(text[:len(text) - check + kept])
             rows.append(np.concatenate([[token], np.arange(1, TOP_K) + token, np.arange(TOP_K, 0, -1)]))
@@ -184,8 +187,9 @@ class Link:
     async def send(self, data):
         loop, left, window, waits = asyncio.get_running_loop(), len(data), 14600, 0.0
         self.bytes += left
-        while left > window and window * 8 / self.up / 1e3 < self.rtt:  # TCP starts slowly: 14 KB, then twice as much
-            left, window, waits = left - window, window * 2, waits + self.rtt / 1000  # after each round trip
+        if self.free < loop.time():  # TCP starts slowly after a pause: 14 KB, then twice as much after each round trip
+            while left > window and window * 8 / self.up / 1e3 < self.rtt:
+                left, window, waits = left - window, window * 2, waits + self.rtt / 1000
         self.free = max(loop.time(), self.free) + waits + left * 8 / self.up / 1e6
         loop.call_at(self.free + (self.rtt + FRAME_MS) / 1000, self.outbox.put_nowait, data)
 
@@ -213,25 +217,28 @@ class Network:
         self.router.max_ctx = CTX_PER_SEQ
         prof = model_profile(model, quant, CTX_PER_SEQ * SLOTS, SLOTS)
         self.timing = {d["name"]: Timing(kernels if d["like"] == "cpu" else d["like"], d["slow"]) for d in devices}
+        workers = {}
+        for i, d in enumerate(devices):
+            w = workers[d["name"]] = Worker(Link(d["rtt_ms"], d["up_mbit"]), {"name": d["name"], "gpu": d["like"] == "gpu", "mem_mib": d["mem_mib"]})
+            w.uid, w.unit_ms, w.base_ms = i, self.timing[d["name"]].layer_ms(1), d["rtt_ms"] + FRAME_MS
+        self.devices = {name: self.router.device(w) for name, w in workers.items()}
         if lines is None:
-            chains, _ = plan([Device(d["name"], d["mem_mib"], self.timing[d["name"]].layer_ms(1), d["rtt_ms"] + FRAME_MS)
-                              for d in devices], prof)
+            chains, _ = plan(list(self.devices.values()), prof)
             lines = [[(d.id, a, b) for d, a, b in c] for c in chains]
-        self.lines, by = lines, {d["name"]: d for d in devices}
-        self.engines, self.links, self.tasks = {}, {}, []
-        for i, line in enumerate(lines):
+        self.slots = [line_slots([(self.devices[name], a, b) for name, a, b in line], prof) for line in lines]
+        self.lines, self.engines, self.tasks, self.line_of = lines, {}, [], {}
+        for i, (line, slots) in enumerate(zip(lines, self.slots)):
             for name, l0, l1 in line:
-                d, t = by[name], self.timing[name]
+                t, w = self.timing[name], workers[name]
                 engine = self.engines[name] = Engine(self.trace, l0, l1, prof["n_layer"], t)
-                link = self.links[name] = Link(d["rtt_ms"], d["up_mbit"])
                 holder = blin.worker.Holder()
                 holder.engine = engine
-                holder.info = blin.worker.shard_info(engine, "trace", model, quant, (l1 - l0) * t.layer_ms(1), SLOTS)
-                w = Worker(link, {"name": name, "gpu": d["like"] == "gpu", "mem_mib": d["mem_mib"], "shard": holder.info})
-                w.uid, w.line, w.unit_ms, w.base_ms = len(self.links), i, t.layer_ms(1), d["rtt_ms"] + FRAME_MS
+                holder.info = blin.worker.shard_info(engine, "trace", model, quant, (l1 - l0) * t.layer_ms(1), slots)
+                holder.batcher = blin.worker.Batcher(t, engine, slots)
+                w.line = self.line_of[w.uid] = i
                 w.set_shard(holder.info)
                 self.tasks += [asyncio.create_task(self.router.pump(w)), asyncio.create_task(
-                    blin.worker.session(link, holder, lambda fn, *args, e=engine: self.compute(e, fn, *args)))]
+                    blin.worker.session(w.ws, holder, lambda fn, *args, e=engine: self.compute(e, fn, *args)))]
 
     @staticmethod
     async def compute(engine, fn, *args):
@@ -241,34 +248,54 @@ class Network:
             await asyncio.sleep(ms / 1000)
         return y
 
-    async def ask(self, prompt: str, tokens: int, turn=contextlib.nullcontext()) -> dict:
-        async with turn:
-            return await self.router.generate(GenerateRequest(prompt=prompt, max_tokens=tokens))
+    async def ask(self, prompt: str, tokens: int, emit=None) -> dict:
+        return await self.router.generate(GenerateRequest(prompt=prompt, max_tokens=tokens), emit)
 
-    async def measure(self, tokens: int = 128, full: int = 4) -> dict:
-        """One question at a time, then a full network: each question `full` times, a new one as soon as one ends."""
-        loop, res, turn = asyncio.get_running_loop(), {}, asyncio.Semaphore(SLOTS * len(self.lines))
+    async def fill(self, tokens: int) -> tuple[int, dict[str, float]]:
+        """Every slot always taken: tokens written, and share of the time each device computes, in FULL_S seconds after
+        a warm-up."""
+        loop, questions, many = asyncio.get_running_loop(), itertools.cycle(PROMPTS.values()), []
+        start, work = loop.time() + WARM_S, lambda: {name: e.busy for name, e in self.engines.items()}
+        self.made = [0] * len(self.lines)  # tokens of each line
+
+        def count(kind, **d):
+            if kind == "token" and start <= loop.time() < start + FULL_S:
+                self.made[self.line_of[d["detail"][0]["uid"]]] += d["made"]
+
+        async def user():
+            while True:
+                many.append(await self.ask(next(questions), tokens, count))
+
+        users = [asyncio.create_task(user()) for _ in range(sum(self.slots))]
+        await asyncio.sleep(WARM_S)
+        before = work()
+        await asyncio.sleep(FULL_S)
+        for u in users:
+            u.cancel()
+        self.many, after = many, work()
+        return sum(self.made), {name: (after[name] - before[name]) / 1000 / FULL_S for name in after}
+
+    async def measure(self, tokens: int = 128) -> dict:
+        """One question at a time, then a full network."""
+        res = {}
         await asyncio.sleep(0.01)
-        single = {k: await self.ask(p, tokens) for k, p in PROMPTS.items()}
-        t0, busy = loop.time(), sum(e.busy for e in self.engines.values())
-        many = await asyncio.gather(*(self.ask(p, tokens, turn) for _ in range(full) for p in PROMPTS.values()))
-        made, busy = sum(r["tokens"] for r in many), sum(e.busy for e in self.engines.values()) - busy
+        self.single = single = {k: await self.ask(p, tokens) for k, p in PROMPTS.items()}
+        made, self.busy = await self.fill(tokens)
         res["tok_s_one"] = round(sum(r["tokens"] - 1 for r in single.values()) / sum((r["tokens"] - 1) / r["decode_tok_s"] for r in single.values()), 2)
-        res["tok_s_full"] = round(made / (loop.time() - t0), 2)
+        res["tok_s_full"] = round(made / FULL_S, 2)
         res["ttft_ms"] = round(statistics.median(r["ttft_ms"] for k, r in single.items() if k != LONG))
         res["ttft_long_ms"] = round(single[LONG]["ttft_ms"])
-        res["tok_per_compute_s"] = round(made / busy * 1000, 2)
+        res["tok_per_compute_s"] = round(made / FULL_S / sum(self.busy.values()), 2)
         res["tokens_per_pass"] = round(statistics.mean(r["tokens_per_pass"] for r in single.values()), 2)
         res["tok_s_by_prompt"] = {k: r["decode_tok_s"] for k, r in single.items()}
-        self.single, self.many = single, many
         return res
 
 
-def simulate(devices, tokens=128, full=4, **kw) -> tuple[dict, Network]:
+def simulate(devices, tokens=128, **kw) -> tuple[dict, Network]:
     async def go():
         blin.router.time = blin.worker.time = clock
         net = Network(devices, **kw)
-        res = await net.measure(tokens, full)
+        res = await net.measure(tokens)
         for r in [*net.single.values(), *net.many]:  # the speed must never change the answer
             i = net.trace.which[tuple(net.router.encode(GenerateRequest(prompt=PROMPTS[k])))] if (k := next(
                 (k for k, q in net.single.items() if q is r), None)) else None
@@ -290,7 +317,6 @@ def main():
                                                   "and kernels: the engine as it was on CPUs")
     ap.add_argument("--lines", help="a result of scripts/bench_network.py: same devices on the same layers")
     ap.add_argument("--tokens", type=int, default=128)
-    ap.add_argument("--full", type=int, default=4, help="times each question is asked to the full network")
     a = ap.parse_args()
     if a.record:
         return record(a.model, a.quant, PROMPTS, Trace.path(a.model))
@@ -298,10 +324,10 @@ def main():
     if a.lines:
         run = json.loads(Path(a.lines).read_text())
         lines = [[(d["name"], *d["layers"]) for d in line] for line in _lines(run["devices"])]
-    res, net = simulate(devices, a.tokens, a.full, model=a.model, quant=a.quant, lines=lines,
+    res, net = simulate(devices, a.tokens, model=a.model, quant=a.quant, lines=lines,
                         without=[w for w in a.without.split(",") if w])
-    for line in net.lines:
-        print("line:", " → ".join(f"{name} [{l0},{l1})" for name, l0, l1 in line))
+    for line, slots in zip(net.lines, net.slots):
+        print("line:", " → ".join(f"{name} [{l0},{l1})" for name, l0, l1 in line), f"with {slots} slots")
     print(json.dumps(res, indent=1))
 
 

@@ -38,7 +38,7 @@ from pydantic import ValidationError
 from blin import common, devices
 from blin.audit import Auditor
 from blin.engines import MODELS, gguf_path, model_profile
-from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SLOTS, Device, balance, capacity, depth, plan, units
+from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.wire import pack, to_bytes, unpack
 
@@ -340,15 +340,15 @@ class Validator:
         if w.role != "gone":
             w.role, w.failed_at = "failed", time.time()
 
-    def assign(self, l0: int | None, l1: int | None) -> dict:
+    def assign(self, l0: int | None, l1: int | None, slots: int) -> dict:
         return {"op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
-                "n_ctx": CTX_PER_SEQ * self.a.slots, "n_seq": self.a.slots}
+                "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots}
 
-    def check_shard(self, shard: dict, l0: int, l1: int):
+    def check_shard(self, shard: dict, l0: int, l1: int, slots: int):
         """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
         n = self.prof["n_layer"]
         want = {"model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1, "n_layer": n,
-                "n_embd": self.prof["n_embd"], "first": l0 == 0, "last": l1 == n, "n_seq": self.a.slots}
+                "n_embd": self.prof["n_embd"], "first": l0 == 0, "last": l1 == n, "n_seq": slots}
         wrong = {k: shard.get(k) for k, v in want.items() if shard.get(k) != v}
         if wrong:
             raise ValueError(f"loaded something else: {wrong}")
@@ -444,11 +444,11 @@ class Validator:
         if not devs:
             self.lines = []
             return
-        dev = lambda w: Device(w.hotkey, w.hello["mem_mib"], w.unit_ms, w.base_ms)
+        dev = self.router.device
         if self.manual is None:
             chains, standby = await asyncio.to_thread(plan, [dev(w) for w in devs], self.prof, self.a.slots)
         else:  # a line that lost a device goes on without it if the others can hold the model
-            lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof) for line in self.manual]
+            lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof, self.a.slots) for line in self.manual]
             chains = [c for c in lines if c]
             used = {d.id for c in chains for d, _, _ in c}
             standby = [dev(w) for w in devs if w.hotkey not in used]
@@ -456,20 +456,18 @@ class Validator:
             self.broken = True
             self.replan.set()
             return
-        target = {d.id: (a, b) for c in chains for d, a, b in c}
-        current = {w.hotkey: (w.shard["l0"], w.shard["l1"]) for w in devs if w.role == "serve"}
-        n = self.prof["n_layer"]
+        target = {d.id: (a, b, line_slots(c, self.prof, self.a.slots)) for c in chains for d, a, b in c}
+        current = {w.hotkey: (w.shard["l0"], w.shard["l1"], w.shard["n_seq"]) for w in devs if w.role == "serve"}
         # moving layers costs a reload: only for a clear gain, from the same measured values, or to give
         # work to a device that has none
         if gain and target != current and len(standby) >= sum(w.role == "standby" for w in devs):
-            now = sum(capacity([(dev(w), w.shard["l0"], w.shard["l1"]) for w in c], n, self.a.slots)
-                      for c in self.router.chains())
-            if sum(capacity(c, n, self.a.slots) for c in chains) < gain * now:
+            now = [self.router.line(c) for c in self.router.chains()], [w for w in devs if w.role == "standby"]
+            if value((chains, standby), self.prof, self.a.slots) < gain * value(now, self.prof, self.a.slots):
                 return
         by = {w.hotkey: w for w in devs}
         # a phone downloads only the layers it will hold: before anything moves, while the lines go on working
         fetch = [by[hk].call({**self.assign(*want), "op": "fetch"}, timeout=1800) for hk, want in target.items()
-                 if by[hk].hello.get("partial") and current.get(hk) != want]
+                 if by[hk].hello.get("partial") and current.get(hk, ())[:2] != want[:2]]
         if fetch:
             fetching = asyncio.gather(*fetch, return_exceptions=True)
             while not fetching.done() and not self.broken:
@@ -515,22 +513,22 @@ class Validator:
             if len(used) != len(set(used)) or not set(used) <= set(by):
                 raise HTTPException(409, "a device is missing, not measured yet, or on two lines")
             for i, line in enumerate(lines):
-                devs = [Device(by[u].hotkey, by[u].hello["mem_mib"], by[u].unit_ms, by[u].base_ms) for u in line]
-                if not devs or not balance(devs, self.prof):
+                devs = [self.router.device(by[u]) for u in line]
+                if not devs or not balance(devs, self.prof, self.a.slots):
                     raise HTTPException(409, f"line {i + 1} cannot hold the model: add a device, or one with more "
                                              "memory (both ends of a line need some extra)")
             self.manual = [[by[u].hotkey for u in line] for line in lines]
         self.broken = True
         self.replan.set()
 
-    async def reassign(self, w: Worker, want: tuple[int, int] | None):
+    async def reassign(self, w: Worker, want: tuple[int, int, int] | None):
         w.role = "loading"  # leaves the lines now
         w.moving = not self.paused  # users' answers go on on another line; network stopped: none left, they finish here
         while w.seqs:
             await asyncio.sleep(0.05)
         w.moving = False
         try:
-            h, _ = await w.call(self.assign(want and want[0], want and want[1]), timeout=1800)
+            h, _ = await w.call(self.assign(*(want or (None, None, self.a.slots))), timeout=1800)
             if h["shard"]:
                 self.check_shard(h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
@@ -713,7 +711,7 @@ class Validator:
                 if self.a.slots == 1:  # version 0: one request per line, users first
                     if self.router.waiting or inflight:
                         continue
-                elif inflight >= depth(*self.router.line_ms(line), self.a.slots):
+                elif inflight >= depth(*self.router.line_ms(line), self.router.line_slots(line)):
                     continue
                 tasks, topics = PROMPTS[random.choices(["en", "fr", "es"], weights=[6, 1, 1])[0]]
                 size = PROBATION_TOKENS if not all(map(self.router.trusted, line)) else VALIDATION_TOKENS
@@ -773,8 +771,8 @@ class Validator:
             "network": common.NETWORK, "netuid": self.netuid, "testnet_netuid": common.TESTNET_NETUID,
             "ui": max(int(p.stat().st_mtime) for p in STATIC.iterdir()),  # a page older than this reloads itself
             "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit,
-            "need_mib": round(sum(self.prof["layer_mib"]) + sum(self.prof["ctx_mib"]) + self.prof["embed_mib"]
-                              + self.prof["head_mib"] + OVERHEAD_MIB), "block": self.block, "model": self.a.model,
+            "need_mib": round(shard_mib(self.prof, 0, self.prof["n_layer"], self.a.slots) + OVERHEAD_MIB),
+            "block": self.block, "model": self.a.model,
             "model_name": MODELS[self.a.model]["hf"].split("/")[-1], "quant": self.a.quant,
             "n_layer": self.prof["n_layer"], "wire": self.a.wire, "n_embd": self.prof["n_embd"],
             "validator": {"hotkey": self.hotkey, "uid": self.my_uid, "auditing": self.pending_audits,
@@ -796,8 +794,9 @@ class Validator:
 
     def line_info(self, line: list[Worker]) -> dict:
         c, L = self.router.line_ms(line)
-        d = depth(c, L, self.a.slots)
-        return {"uids": [w.uid for w in line], "ms": round(L, 1), "stage_ms": round(c, 1), "depth": d,
+        slots = self.router.line_slots(line)
+        d = depth(c, L, slots)
+        return {"uids": [w.uid for w in line], "ms": round(L, 1), "stage_ms": round(c, 1), "depth": d, "slots": slots,
                 "in_flight": max(len(w.seqs) for w in line),
                 "tok_s": round(1000 / L if self.a.slots == 1 else min(d * 1000 / L, 1000 / c), 1)}
 

@@ -20,7 +20,7 @@ class Fake(Worker):
         self.line, self.calls, self.event = line, 0, {}
 
     async def call(self, header, payload=b"", timeout=None):
-        if header["op"] == "reset":
+        if header["op"] != "forward":
             return {"ok": True}, b""
         self.calls += 1
         if self.calls in self.event:
@@ -38,10 +38,11 @@ class Tok:
 def run(event, organic=True):
     r = Router.__new__(Router)
     r.model, r.wire, r.tok, r.eos, r.slots, r.max_ctx = "m", "float16", Tok, set(), 2, 4096
+    r.on, r.draft, r.min_p = set(), 0, 0.2
     r.waiting, r.on_failure, r.trusted, r.testing = 0, None, lambda w: True, True
     r.encode = lambda req: [1, 2]
     a, b = Fake("a", 0), Fake("b", 1)
-    b.ms = 50.0  # users prefer a
+    b.base_ms = 50.0  # users prefer a
     a.event[5] = lambda: event(a)
     r.workers, seen, legs = [a, b], [], []
 

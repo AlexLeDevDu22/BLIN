@@ -45,14 +45,14 @@ class Engine:
 worker.load_shard = lambda *a: (loads.append(a), (Engine(), "fake"))[1]
 holder.load("m", "q", 0, 24)
 frame = {"seq": 0, "pos": 0, "n": 1, "out": "k", "dtype": "float16"}, np.zeros(1, np.int32).tobytes()
-holder.forward(*frame)
+holder.forward([frame])
 time.sleep(0.02)
 holder.rest()
 assert holder.engine, "a request is in flight"
 holder.reset(0)
 holder.rest()
 assert holder.engine is None and holder.info
-holder.forward(*frame)
+holder.forward([frame])
 assert holder.engine and len(loads) == 2 and loads[0] == loads[1]
 
 v = Validator.__new__(Validator)
