@@ -11,7 +11,7 @@ measured planning, balanced pipelined lines (each device works on several reques
 replay, pay released only after a check, weights on chain, a live dashboard and a Docker simulation of
 six devices. No device of the six can hold the model alone; the planner gives every one of them its
 share of work, and pays the four small ones 41 % for 41 % of the computing power. Testnet subnet: **NetUID 733**, live: a validator and real devices (a MacBook Air, a Raspberry Pi 5, an iPhone 15) serve it, and anyone can join with the test clients below. How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Incentive
-mechanism and attacks: [docs/INCENTIVE.md](docs/INCENTIVE.md). Numbers: [docs/MEASURES.md](docs/MEASURES.md).
+mechanism and attacks: [docs/INCENTIVE.md](docs/INCENTIVE.md). Numbers: [docs/MEASURES.md](docs/MEASURES.md). Pipeline, tensor, MoE and speculation compared: [docs/SPLITTING.md](docs/SPLITTING.md). Every optimization and the orchestrator: [docs/OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md).
 Plan: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Join the test network

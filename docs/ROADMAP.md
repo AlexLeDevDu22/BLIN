@@ -308,6 +308,45 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 - [ ] La revue finale ne laisse aucun problème bloquant ouvert.
 - [ ] La soumission est confirmée sur HackQuest (capture d'écran gardée).
 
+### Étape 5 — Le réseau le plus optimisé (après la validation de l'étape 3, puis après le 12 janv.) — niveau par défaut : **Max**
+Catalogue complet, équations et algorithmes : [`docs/OPTIMIZATIONS.md`](OPTIMIZATIONS.md) (les codes A1, B1… y renvoient). Constat de départ, **mesuré** sur le testnet : le réseau fait 80 % du temps d'un token. Ordre fixé par le gain sur internet et le coût à construire. On ne commence pas tant que l'étape 3 n'est pas validée.
+
+**5.1 Plusieurs tokens par aller-retour (décodage spéculatif)**
+- [ ] B1 — Brouillon par Qwen3.5-0.8B pour les gros modèles de la famille, vérifié en une passe par la ligne (×2,7 modélisé) — *Max*
+- [ ] B2 — Têtes MTP de Qwen3.5 sur le dernier appareil (vérifier le support llama.cpp) — *Max*
+- [ ] B5 — Brouillon sans modèle : recherche dans le prompt et automate de suffixes — *Extra*
+- [ ] B6 — Longueur de brouillon adaptée à chaque ligne — *Extra*
+- [ ] Mesure réelle de τ (tokens acceptés par passe) sur testnet — *Extra*
+
+**5.2 Moins d'octets, prompts en morceaux**
+- [ ] D1 — États cachés en int8 par groupes de 64 sur le fil (déjà mesuré : même token suivant 99,0–99,3 %) — *Extra*
+- [ ] C1 — Prompt découpé en morceaux qui avancent en même temps dans la ligne (Sarathi) — *Extra*
+
+**5.3 Le bon modèle pour le réseau**
+- [ ] F1 — Qwen3.5-35B-A3B (MoE) comme premier gros modèle : 4,6× plus rapide que le 27B dense sur téléphones et Pi (modélisé) ; qualité comparée sur un jeu de questions — *Max*
+- [ ] D2 — Quantification par appareil et par couche (8 bits aux extrémités et sur la tête, 4 bits au milieu, imatrix) — *Extra*
+
+**5.4 L'orchestrateur, étapes 3 et 4 (`docs/OPTIMIZATIONS.md` §3)**
+- [ ] A6 — Coordonnées réseau Vivaldi, portées par les battements de cœur — *Extra*
+- [ ] A5 — Ordre des appareils d'une ligne selon le plus court chemin réseau — *Extra*
+- [ ] C2 — Coût de chaque étage selon la phase : calcul pour le prompt, bande passante mémoire pour la génération — *Max*
+- [ ] A9 — Chaque requête prend la ligne qui la finit le plus tôt, files d'attente comprises — *Extra*
+- [ ] C4 — Cache des préfixes (arbre radix) et routage vers la ligne qui le détient — *Max*
+- [ ] E1 — Lots plafonnés au b* de chaque appareil — *Extra*
+
+**5.5 Le réseau qui grandit**
+- [ ] C3 — Prompt calculé par un appareil riche en calcul (Mac M5 + MLX), état envoyé tranche par tranche aux appareils de génération — *Max*
+- [ ] A8 — Groupes locaux : tensor parallèle dans une maison, pipeline entre maisons — *Max*
+- [ ] F4 — Menu de modèles par région (sac à dos) — *Max*
+- [ ] A7 + G2 — Routage direct entre appareils, contrôles par engagements d'activations (TOPLOC) — *Max*
+- [ ] A10, B3, B4, D3, D4, G3, G4 — placement par flot maximal, arbres de brouillons, spéculation pipelinée continue, KV en 2 bits, activations sous 8 bits, réplication d'état, étages doublés — *Max*
+
+**✅ Pour valider chaque sous-étape**
+- [ ] Le gain est **mesuré** sur testnet (ou en simulation Docker) et comparé au modèle de `scripts/split_cost.py`.
+- [ ] Le test de référence passe toujours (spéculation et int8 ne changent pas la réponse au-delà de l'écart mesuré et noté).
+- [ ] Les contrôles par rejeu restent valides.
+- [ ] `docs/OPTIMIZATIONS.md` passe l'entrée en ✅ avec le chiffre mesuré.
+
 ---
 
 ### 6.6 Demande de TAO testnet (étape 0)
@@ -381,6 +420,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 | 17 déc. | Inscription d'un téléphone | **Le validateur inscrit le téléphone**, payé par un portefeuille à part qui ne contient que des TAO de test (`blin-devices`), 20 par heure au plus. | Demander au jury un portefeuille et des TAO de test : personne n'essaierait l'app. *À ne jamais faire sur mainnet : des identités gratuites.* |
 | 17 déc. | Adresse publique du validateur | **Tunnel https + adresse écrite sur la chaîne**, signée par la hotkey. Tout le direct passe en WebSocket : les tunnels gratuits retiennent les flux SSE (vu dans la doc de Cloudflare avant de lancer). | Ouvrir un port de la box : impossible sur beaucoup de connexions. VPS : un coût de plus, pas nécessaire pour le test. |
 | 18 déc. | Mac et Linux sur le réseau de test | **L'app existe aussi en app Mac native** (cible `BLINMac`, même code, grande fenêtre : l'appareil à gauche, le réseau ou Ask à droite ; elle se nomme d'après sa puce) et **un client terminal `blin`** pour Linux et macOS, installé en une ligne depuis GitHub, avec une vue en direct ou des lignes simples (`--plain`, le Pi). Même chemin que le téléphone : sa propre clé ed25519, place demandée au validateur, pas de portefeuille. Il télécharge le fichier du modèle avant de se connecter. Chaque app et le client s'ouvrent sur un avertissement : démo sur le subnet de test, questions générées, pas encore stable, rien à gagner. | L'app iPhone telle quelle sur Mac (« Designed for iPhone ») : une petite fenêtre de téléphone, moche sur un écran de Mac. Garder le mineur Python à portefeuille pour le public : il faut une coldkey, un mot de passe et payer l'inscription, trop pour un test. |
+| 18 déc. | Comment découper et optimiser | **Pipeline par couches sur internet, et tout le reste pour réduire les allers-retours** : décodage spéculatif, int8 sur le fil, MoE à peu de paramètres actifs, orchestrateur qui place modèles, couches et phases (`docs/SPLITTING.md`, `docs/OPTIMIZATIONS.md`, étape 5). | Tensor ou experts parallèles par internet : 2 attentes par couche, 5 à 12× plus lent (modélisé) ; gardé à l'intérieur d'une maison (A8). Modèles de diffusion : pas encore mûrs. Top-k sur les activations : erreurs qui s'accumulent. |
 
 ### 6.9 Check-lists testnet et soumission (reprises du dépôt « master repo » du Track 1)
 
