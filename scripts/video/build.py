@@ -103,7 +103,7 @@ async def main():
     if not a.sound:
         await render(shots, a.start, end, a.fps, a.workers, pictures)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(pictures), "-ss", str(a.start), "-to", str(end), "-i", str(sound), "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-2:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(a.out)], check=True)
+                    "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,lowpass=f=17000,alimiter=limit=0.63:level=false", "-ar", "48000", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", str(a.out)], check=True)
     print(a.out, flush=True)
 
 

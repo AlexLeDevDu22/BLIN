@@ -374,6 +374,52 @@ if (FOOTAGE.real && FOOTAGE.phone) scene("real", 28, "wipe", (el, cue) => {  // 
   };
 });
 
+// ---------------------------------------------------------------- 14b. the iPhone, filmed on itself
+if (FOOTAGE.iphone) scene("iphone", 28, "wipe", (el, cue) => {
+  const ip = UIDS[3], pi = UIDS[5], mac = UIDS[4];  // their uids on subnet 733, as the app colours them
+  const say = [
+    new Words(el, "And the iPhone.", {x: 120, y: 250, w: 1000, size: 130, at: 0.3, out: 4.3, step: 0.06, tint: {iPhone: ip}}),
+    new Words(el, "Filmed on an iPhone 15. First, the app says what this is: a demo on the test network, with nothing to earn.", {x: 126, y: 430, w: 900, size: 40, body: true, at: 1, out: 4.3, step: 0.02}),
+    new Words(el, "Two taps to join.", {x: 120, y: 250, w: 1000, size: 120, at: 4.6, out: 11.8, step: 0.06}),
+    new Words(el, "It measures its speed, then downloads only its 13 layers: 570 MB, not the whole model.", {x: 126, y: 420, w: 900, size: 40, body: true, at: 5.4, out: 11.8, step: 0.02}),
+    new Words(el, "Then it answers.", {x: 120, y: 250, w: 1000, size: 120, at: 12.2, out: 19.4, step: 0.06}),
+    new Words(el, "Every flash is a word crossing the iPhone's layers, in its own GPU.", {x: 126, y: 420, w: 900, size: 40, body: true, at: 13, out: 19.4, step: 0.02}),
+    new Words(el, "One model,\nthree devices.", {x: 120, y: 200, w: 1000, size: 120, at: 19.8, out: 27.6, step: 0.06, tint: {three: C.gold}}),
+    new Words(el, "iPhone: layers 1 to 13.\nRaspberry Pi: layer 14.\nMac: 15 to 24, and the words.", {x: 126, y: 500, w: 900, size: 44, body: true, at: 20.8, out: 27.6, step: 0.04, tint: {iPhone: ip, Raspberry: pi, Pi: pi, Mac: mac}})];
+  const phone = new Phone(el, "iphone", [[0.6, "open", 0], [1, "notice", 0], [3.4, "notice", 3.4], [4.4, "join", -2.3], [5.6, "join", 0], [11.6, "ready", -1], [12.6, "ready", 0], [13.6, "work", 0], [17.2, "stats", 0], [19.6, "network", -0.5], [28, "models", -0.4]]);
+  const t1 = tag(el, "Time-lapse: 42 seconds in 6", 6, 11.6), t2 = tag(el, "Real time, public testnet", 12.4, 19.2, ip);
+  [t1, t2].forEach((x) => Object.assign(x.el.style, {top: "880px", left: "120px"}));
+  cue(0.3, "hit", 0.7); cue(0.6, "click"); cue(4.6, "tick"); cue(5.6, "click"); cue(6, "whoosh"); cue(12.6, "hit", 0.8); cue(19.8, "hit", 0.6); [20.8, 21.4, 22].forEach((t, i) => cue(t, "pop", i));
+  return (t) => {
+    all(say, t); t1.draw(t); t2.draw(t);
+    const up = seg(t, 0, 0.9, E.out);
+    phone.el.style.opacity = up; phone.draw(clamp(t, 0.6, 28), {x: 1390, y: 540 + (1 - up) * 700, ry: lerp(-26, -12, up) + Math.sin(t * 0.5) * 2, s: 1});
+  };
+});
+
+// ---------------------------------------------------------------- 14c. try it: the test clients
+if (FOOTAGE.clients) scene("clients", 14, "wipe", (el, cue) => {
+  const dir = FOOTAGE.clients.dir, cols = [[250, "iPhone", "The BLIN app"], [800, "Mac", "The BLIN app"], [1500, "Linux and macOS", "The blin client, in a terminal"]];
+  const say = [new Words(el, "Try it yourself.", {...CENTER, y: 40, size: 100, at: 0.2, step: 0.07}),
+    new Words(el, "Test versions, free, no wallet. The apps are on their way to the App Store.", {...CENTER, y: 900, size: 36, body: true, at: 6, step: 0.02}),
+    new Words(el, "curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh", {...CENTER, y: 962, size: 25, body: true, at: 7.4, kind: "type", step: 0.012, color: C.gold}),
+    new Words(el, "A demo on the test network: nothing to earn yet.", {...CENTER, y: 1016, size: 24, body: true, at: 9.5, step: 0.02, color: "#9DAEC4"})];
+  const frames = [
+    add(el, "div", "handset", `<img src="${dir}/iphone.jpeg">`, {height: 620}),
+    add(el, "div", "handset mac", `<img src="${dir}/mac.jpeg" style="height:auto;width:100%">`, {width: 700, height: "auto"}),
+    add(el, "div", "", `<img src="${dir}/terminal.svg" style="width:100%;display:block">`, {position: "absolute", left: 0, top: 0, width: 640, borderRadius: "14px", overflow: "hidden", boxShadow: "0 60px 140px #000C"})];
+  const labels = cols.map(([, a, b]) => add(el, "div", "label", `${a}<small>${b}</small>`));
+  [1, 1.8, 2.6].forEach((t, i) => cue(t, "pop", i)); cue(0.2, "hit", 0.6); cue(7.4, "tick");
+  return (t) => {
+    all(say, t);
+    frames.forEach((f, i) => {
+      const k = seg(t, 1 + i * 0.8, 0.7, E.out), [x] = cols[i];
+      f.style.opacity = k; f.style.transform = `translate(${x}px, ${480 + (1 - k) * 120}px) translate(-50%, -50%) scale(${lerp(0.9, 1, k)})`;
+      Object.assign(labels[i].style, {left: `${x}px`, top: "800px", opacity: seg(t, 1.4 + i * 0.8, 0.5)});
+    });
+  };
+});
+
 // ---------------------------------------------------------------- 15. the end
 scene("close", 18, "flash", (el, cue) => {
   const g = new Glass(el), icons = ["laptop", "phone", "raspberry-pi"].map((n) => new Icon(el, n, W / 2, 360, 420, 0.7)), at = [0, 1.5, 3];

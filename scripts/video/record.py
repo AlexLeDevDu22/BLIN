@@ -301,9 +301,9 @@ async def real(f: Film):
         await asyncio.sleep(12)
 
 
-def phone(out: Path, video: Path, marks: list[str]):
+def phone(out: Path, video: Path, marks: list[str], name: str = "phone"):
     """A screen recording of the app, cut into pictures like the other scenes."""
-    folder = out / "phone"
+    folder = out / name
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*.jpg"):
         old.unlink()
@@ -312,7 +312,7 @@ def phone(out: Path, video: Path, marks: list[str]):
         picture.rename(folder / f"{n / 30:.3f}.jpg")
     index = out / "scenes.json"
     scenes = json.loads(index.read_text())
-    scenes["phone"] = {"marks": {k: {"t": float(v), "box": None} for k, v in (m.split("=") for m in marks)}, "facts": {}}
+    scenes[name] = {"marks": {k: {"t": float(v), "box": None} for k, v in (m.split("=") for m in marks)}, "facts": {}}
     index.write_text(json.dumps(scenes, indent=1))
 
 
@@ -320,11 +320,12 @@ async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=ROOT / "demo-video/raw")
     ap.add_argument("--only", nargs="*", choices=[*SCENES, "real"], help="scenes to film again")
-    ap.add_argument("--phone", nargs="+", metavar=("VIDEO", "MARK=SECONDS"), help="the app filmed by the iPhone, and when: join, download, work")
+    ap.add_argument("--phone", nargs="+", metavar=("VIDEO", "MARK=SECONDS"), help="the app filmed on its device, and when: join, download, work")
+    ap.add_argument("--name", default="phone", help="the footage's name: phone (the Mac app), iphone (filmed on the iPhone)")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     if a.phone:
-        return phone(a.out, Path(a.phone[0]), a.phone[1:])
+        return phone(a.out, Path(a.phone[0]), a.phone[1:], a.name)
     api("/api/testing", {"on": True})  # the film shows full lines: the validator's own questions run
     for name in a.only or SCENES:
         async with Chrome(1920, 1080, 1.5) as chrome:  # a fresh browser for each scene

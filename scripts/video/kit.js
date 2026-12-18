@@ -42,7 +42,7 @@ class Words {
       for (const [i, word] of line.split(" ").entries()) {
         if (i) row.append(" ");
         const units = kind === "type" ? [...word] : [word];
-        const box = add(row, "span", "w"), c = tint[word.replace(/[.,?!]/g, "")];
+        const box = add(row, "span", "w"), c = tint[word.replace(/[.,?!:]/g, "")];
         for (const u of units) { const el = add(box, "i", "", "", c ? {color: c} : {}); el.textContent = u; this.parts.push(el); }
         if (kind === "slam") box.style.overflow = "visible";
       }

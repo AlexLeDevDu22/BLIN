@@ -16,7 +16,7 @@ DARK = [(50, 57, 62, 65, 69), (50, 57, 62, 65, 68), (46, 53, 58, 62, 65), (45, 5
 TUNE = [[(0, 74, 1.5), (1.5, 72, .5), (2, 69, 2)], [(0, 77, 1.5), (1.5, 74, .5), (2, 70, 2)],  # (beat, note, beats), bar by bar
         [(0, 72, 1.5), (1.5, 69, .5), (2, 77, 2)], [(0, 76, 1.5), (1.5, 74, .5), (2, 72, 1), (3, 67, 1)]]
 FULL = "pad arp bass kick clap hat lead"
-RISE = ("pay", "grow", "real")  # these scenes play the same chords in a brighter order: Bb C Dm F
+RISE = ("pay", "grow", "real", "iphone")  # these scenes play the same chords in a brighter order: Bb C Dm F
 SCORE = {  # scene -> (from, to, instruments), in seconds of the scene
     "hook": [(0, 4, "low heart"), (4, 6, "low arp heart"), (6, 9.5, "pad arp hat")],
     "title": [(0, 6, FULL)],
@@ -32,6 +32,8 @@ SCORE = {  # scene -> (from, to, instruments), in seconds of the scene
     "unplug": [(0, 6, "pad arp bass kick clap hat"), (8, 14, "low heart"), (14, 22, FULL)],
     "cheat": [(2, 11.5, "dark pad bass half tick"), (12.5, 16, "low heart"), (16, 20, "pad arp bass kick clap hat")],
     "real": [(0, 2, "low"), (2, 8.5, "pad arp bass hat"), (8.5, 16.5, "pad arp bass kick hat"), (16.5, 19.5, "pad arp bass kick clap hat"), (20, 28, FULL)],
+    "iphone": [(0, 4.5, "pad arp hat"), (4.5, 12, "pad arp bass kick hat"), (12, 19.5, "pad arp bass kick clap hat"), (19.5, 28, FULL)],
+    "clients": [(0, 6, "pad arp bass hat"), (6, 14, "pad arp bass kick hat")],
     "close": [(0, 4.5, "low"), (4.5, 8, "pad arp hat"), (8, 16, FULL)],
 }
 
