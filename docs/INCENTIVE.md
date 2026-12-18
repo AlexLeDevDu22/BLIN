@@ -8,7 +8,7 @@ A Raspberry Pi earns what it computes, not what the big machines leave over. Eve
 
 This is version 1. Version 0 paid the same price but served one request per line, so a line's fast
 devices did nearly all the work and every device waited most of the time: on the six-device demo, the
-two smallest had no work at all and the fastest was busy 44 % of the time. Version 1 changes who gets to
+two smallest had no work at all and the fastest was busy 40 % of the time. Version 1 changes who gets to
 work and when work counts as verified, not the price.
 
 ## 1. Price
@@ -93,21 +93,23 @@ a user stream counts toward the depth, so it replaces a validation request and n
 elsewhere. Every line therefore runs at its capacity whoever sends the traffic: users cannot move pay
 between lines, and the validator has no traffic to steer. *In code.*
 
-Demo network, modelled from `docker/compose.yml` (`tests/test_planner.py` prints this table):
+Demo network, modelled from `docker/compose.yml` (pay: `tests/test_planner.py` prints it; "busy now":
+the devices' engines on the virtual network of `scripts/bench.py`, every slot taken):
 
-| Device | Pay v0 | Pay v1 | Compute share | Busy v0 | Busy v1 |
+| Device | Pay v0 | Pay now | Compute share | Busy v0 | Busy now |
 |---|---:|---:|---:|---:|---:|
-| gaming-pc | 51.6 % | 34.1 % | 33.7 % | 44 % | 94 % |
-| laptop | 15.9 % | 25.0 % | 25.3 % | 18 % | 92 % |
-| phone | 17.2 % | 17.1 % | 16.8 % | 30 % | 95 % |
-| raspberry-pi | 15.3 % | 13.0 % | 12.6 % | 35 % | 96 % |
-| tablet | 0 % | 8.1 % | 8.4 % | 0 % | 90 % |
-| pi-zero | 0 % | 2.6 % | 3.2 % | 0 % | 78 % |
-| **Network** | 28.0 tok/s | 90.5 tok/s | | | |
+| gaming-pc | 53.3 % | 40.1 % | 33.9 % | 40 % | 96 % |
+| laptop | 11.3 % | 19.3 % | 25.5 % | 15 % | 82 % |
+| phone | 22.1 % | 18.3 % | 17.0 % | 30 % | 81 % |
+| raspberry-pi | 13.3 % | 12.2 % | 12.1 % | 30 % | 96 % |
+| tablet | 0 % | 8.1 % | 8.5 % | 0 % | 95 % |
+| pi-zero | 0 % | 2.0 % | 3.0 % | 0 % | 71 % |
 
-The four small devices go from 33 % to 41 % of the rewards, matching their 41 % of the computing power;
-the two smallest had no work at all; and the network gets 3.2 times faster. These are the planner's
-figures, each device on its own hardware; live numbers are in [MEASURES.md](MEASURES.md).
+The four small devices go from 35 % to 41 % of the rewards, matching their 41 % of the computing power, and
+the two smallest had no work at all. The gaming-pc earns a little more than its share and the laptop a
+little less: the laptop's memory holds no more layers, so its line-mate computes them. The whole network
+makes 150 tokens per second, measured in Docker, where version 0 made 23 (modelled): how, step by step, is
+in [PERFORMANCE.md](PERFORMANCE.md).
 
 ### Why pay stays linear
 
@@ -123,11 +125,10 @@ farmed by a big operator splitting itself:
 | Cap per coldkey | coldkeys are free |
 
 With linear pay and the same planner (`tests/test_planner.py`, demo network): the gaming-pc split
-into two half-speed hotkeys sharing its memory earns 33.8 % instead of 34.1 %, and 13.5 % into three;
-posing as four 576 MB devices, with 2.4 times its memory, earns 35.6 % (whole layers do not divide
-evenly; three more registrations and unpaid probations cost more); announcing itself 2× slower earns
-19.6 %; a Pi announcing itself 2× slower earns 5.3 % instead of 13.0 %.
-Small devices win because version 1 removed what starved them, not because of a bonus.
+into two half-speed hotkeys sharing its memory earns 15.0 % instead of 40.1 %; 33.7 % if each of them
+claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 32.0 % split
+into three; announcing itself 2× slower earns 16.7 %; a Pi announcing itself 2× slower earns 6.4 %
+instead of 12.2 %. Small devices win because version 1 removed what starved them, not because of a bonus.
 
 ## 4. Verification (Q6)
 
@@ -135,7 +136,7 @@ The validator is the hub: every activation goes miner → validator → next min
 every call, what went in and what came out.
 
 - **What is replayed.** One miner's shard over a whole request, recomputed on the validator's CPU
-  from the exact inputs the validator sent it. Hidden-state shards: relative error of every call; the request's median
+  from the exact inputs the validator sent it, the drafts and the tokens taken back included. Hidden-state shards: relative error of every call; the request's median
   and all its calls but a few (2, plus 1 in 32) must be within 8 %, and no call beyond 30 %.
   Last shard (it returns the top-20 next tokens and their logits): its top token within 0.5 logit
   of the best, every logit within 2.0, the request's median error within 0.6. *In code.*
@@ -193,8 +194,8 @@ marks what is designed and scheduled before the final submission.
 | Switch audits off: flood, dilute, wait for an audit-free moment | Draws never skipped; pay released only by a later passed audit; governor 8 / 32; picking a line or comparing only with `--demo` | in code |
 | Steer paid traffic through the public API | Validation keeps every line at its depth whatever users do; a user replaces one validation stream | in code |
 | Long prompts to tax a rival line (prefill is unpaid) | 1 024-token context per request, checked before any miner sees it; one user slot per line | in code; Jan 12: per-client rate limit |
-| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −1 %, three −60 %; each extra hotkey pays a registration and an unpaid probation | in code, `tests/test_planner.py` |
-| Look slower or faster than it is | The validator times every device itself; a device that looks slower gets fewer layers and earns less (Pi faking 2× slower: 5.3 % instead of 13.0 %); in-service times are measured only on hops with nothing queued ahead | in code; Jan 12: plan with the slower of probe and in-service values, keep measurements per hotkey across reconnections |
+| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −63 %, −16 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | in code, `tests/test_planner.py` |
+| Look slower or faster than it is | The validator times every device itself; a device that looks slower gets fewer layers and earns less (Pi faking 2× slower: 6.4 % instead of 12.2 %); in-service times are measured only on hops with nothing queued ahead | in code; Jan 12: plan with the slower of probe and in-service values, keep measurements per hotkey across reconnections |
 | Claim more memory than it has | Bigger shard, then it fails to load or serve and earns nothing until measured again | in code |
 | Pivotal griefer slows a line of small devices | It loses its own pay; Jan 12: a line below 0.8 × its planned capacity is rebalanced, a member above 1.5 × its planned stage goes to standby | Jan 12 |
 | Churn: join and leave to force reshuffles | A join is placed only for a 1.1 × gain; a leave, failure or ban replans at once; gain-only replans at most every 5 min; validation requests on a line being reloaded stop at once. Jan 12: leaves repair only their line | partly in code |
@@ -235,7 +236,7 @@ marks what is designed and scheduled before the final submission.
    Auditor miners are on the roadmap.
 4. **The validator relays every activation**: one process handles about 90 devices. Sharded hubs,
    or forwarding between miners with signed receipts, are on the roadmap.
-5. **Big operators earn their verified compute share** (44 % on the demo). This is deliberate: any
+5. **Big operators earn their verified compute share** (40 % on the demo). This is deliberate: any
    rule that gives them less is beaten by splitting.
 6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
    pruning removes the lowest-earning, so the smallest, devices first.

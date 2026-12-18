@@ -47,7 +47,7 @@ def total(chains, slots=SLOTS):
 def shares(chains, devices, slots=SLOTS):
     """Per device: (share of the pay, share of the compute, busy). Pay follows verified layer-tokens."""
     pay = {d.id: capacity(c, slots) * units(a, b, N) for c in chains for d, a, b in c}
-    busy = {d.id: capacity(c, slots) * d.ms(a, b, N) / 1000 for c in chains for d, a, b in c}
+    busy = {d.id: min(capacity(c, slots) * d.ms(a, b, N) / 1000, 1) for c in chains for d, a, b in c}
     P, C = sum(pay.values()), sum(1000 / d.unit_ms for d in devices)
     return {d.id: (pay.get(d.id, 0) / P, 1000 / d.unit_ms / C, busy.get(d.id, 0)) for d in devices}
 
