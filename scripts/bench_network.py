@@ -3,11 +3,12 @@
     uv run python scripts/bench_network.py --label start                       # the Docker simulation (scripts/demo.sh up)
     uv run python scripts/bench_network.py --url http://localhost:8766 --label testnet
 
-First one question at a time, then all of them at once. Greedy answers, so that two runs of the same
+First one question at a time, then a full network: 40 questions, as many at once as it takes. Greedy answers, so that two runs of the same
 network write the same text. Results go to docs/perf/<label>.json (docs/PERFORMANCE.md explains them).
 """
 import argparse
 import asyncio
+import contextlib
 import json
 import statistics
 import subprocess
@@ -22,8 +23,8 @@ PROMPTS = json.loads((ROOT / "scripts/bench_prompts.json").read_text())
 LONG = "long"  # the prompt that times how fast a long text is read
 
 
-async def ask(url: str, prompt: str, tokens: int) -> dict:
-    async with websockets.connect(url.replace("http", "ws", 1) + "/api/generate", max_size=None, open_timeout=60) as ws:
+async def ask(url: str, prompt: str, tokens: int, turn=contextlib.nullcontext()) -> dict:
+    async with turn, websockets.connect(url.replace("http", "ws", 1) + "/api/generate", max_size=None, open_timeout=60) as ws:
         await ws.send(json.dumps({"prompt": prompt, "max_tokens": tokens, "temperature": 0}))
         async for m in ws:
             kind, data = m.split("\n", 1)
@@ -55,7 +56,7 @@ async def ready(url: str, devices: int, timeout: float = 1800) -> dict:
     raise TimeoutError("the network is not ready: see its dashboard")
 
 
-def summary(single: dict, together: dict) -> dict:
+def summary(single: dict, full: dict) -> dict:
     """The numbers of docs/PERFORMANCE.md."""
     runs = [r for rs in single.values() for r in rs]
     decoded = sum(r["tokens"] - 1 for r in runs)
@@ -63,7 +64,7 @@ def summary(single: dict, together: dict) -> dict:
     short = [r["ttft_ms"] for k, rs in single.items() if k != LONG for r in rs]
     return {"tok_s_one": round(decoded / seconds, 2),
             "tok_s_by_prompt": {k: round(statistics.mean(r["decode_tok_s"] for r in rs), 2) for k, rs in single.items()},
-            "tok_s_all": round(max(together["tokens"][i] / together["seconds"][i] for i in range(len(together["seconds"]))), 2),
+            "tok_s_full": round(full["tokens"] / full["seconds"], 2),
             "ttft_ms": round(statistics.median(short)), "ttft_long_ms": round(statistics.median(r["ttft_ms"] for r in single[LONG]))}
 
 
@@ -78,24 +79,22 @@ async def main():
     st = await ready(a.url, a.devices)
     await ask(a.url, "Say hello.", 8)  # devices that rested load their layers again
     single = {k: [] for k in PROMPTS}
-    together = {"tokens": [], "seconds": []}
     for run in range(a.runs):
         for k, p in PROMPTS.items():
             r = await ask(a.url, p, a.tokens)
             single[k].append({x: r.get(x) for x in ("tokens", "prompt_tokens", "decode_tok_s", "ttft_ms", "text", "failovers", "chain", "tokens_per_pass")})
             print(f"run {run + 1} {k:>10}: {r['decode_tok_s']:6.2f} tok/s, first word after {r['ttft_ms'] / 1000:5.2f} s "
                   f"({r['prompt_tokens']} tokens read, {r['tokens']} written)", flush=True)
-        t0 = time.perf_counter()
-        res = await asyncio.gather(*(ask(a.url, p, a.tokens) for p in PROMPTS.values()))
-        together["seconds"].append(round(time.perf_counter() - t0, 2))
-        together["tokens"].append(sum(r["tokens"] for r in res))
-        print(f"run {run + 1} all {len(PROMPTS)} at once: {together['tokens'][-1] / together['seconds'][-1]:.2f} tok/s in all", flush=True)
+    turn, t0 = asyncio.Semaphore(st["validator"]["slots"] * len({d["chain"] for d in st["devices"] if d.get("chain") is not None})), time.perf_counter()
+    res = await asyncio.gather(*(ask(a.url, p, a.tokens, turn) for _ in range(4) for p in PROMPTS.values()))
+    full = {"tokens": sum(r["tokens"] for r in res), "seconds": round(time.perf_counter() - t0, 2)}
+    print(f"full, {len(res)} questions: {full['tokens'] / full['seconds']:.2f} tok/s in all", flush=True)
     out = {"label": a.label, "date": time.strftime("%Y-%m-%d %H:%M"),
            "commit": subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip(),
            "model": st["model_name"], "quant": st["quant"], "network": st["network"],
            "devices": [{k: d.get(k) for k in ("name", "device", "engine", "layers", "unit_ms", "base_ms", "rtt_ms", "mem_mib")}
                        for d in st["devices"] if d.get("chain") is not None],
-           "summary": summary(single, together), "single": single, "together": together}
+           "summary": summary(single, full), "single": single, "full": full}
     path = ROOT / "docs/perf" / f"{a.label}.json"
     path.write_text(json.dumps(out, indent=1, ensure_ascii=False))
     print(json.dumps(out["summary"], indent=1), f"\nwritten to {path.relative_to(ROOT)}")

@@ -58,6 +58,8 @@ async def run(a):
     hello = capabilities(a.label, a.mem_mib)
     if not holder.gpu_layers:
         hello["gpu"] = None
+    if a.like:
+        hello["gpu"] = "simulated" if a.like == "gpu" else None
     print(f"miner {a.hotkey} ({me}): {hello}", flush=True)
     while True:
         try:

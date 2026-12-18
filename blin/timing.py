@@ -1,6 +1,7 @@
 """How long a device takes for a pass of its shard: the times measured on a real one (scripts/calibrate.py), in
-blin/calibration, scaled to its speed. The simulated devices take these times, in Docker (blin/worker.py, Slow) and
-on a virtual clock (scripts/bench.py).
+blin/calibration, scaled to its speed. The router expects these times of a device, a GPU or a CPU, before it has
+measured its own. The simulated devices take them, in Docker (blin/worker.py, Slow) and on a virtual clock
+(scripts/bench.py).
 
 A pass is not n times one token: the weights are read from memory once for all its tokens. On a Raspberry Pi 5, four
 tokens cost a quarter more than one.
@@ -30,6 +31,7 @@ class Timing:
         """like: a file of blin/calibration. slow: the device's speed factor (None: as fast as the real one)."""
         c = json.loads((CALIBRATIONS / f"{like}.json").read_text())
         points = lambda d: {int(k): v for k, v in d.items()}
+        self.unit_ms = c["layer_ms"]["1"]
         self.scale = 1.0 if slow is None else slow * SLOW_MS / c["unit_ms"]
         self.layer = {1: points(c["layer_ms"])}  # sequences in the pass -> tokens of each -> ms per layer
         for key, ms in c["batch_ms"].items():

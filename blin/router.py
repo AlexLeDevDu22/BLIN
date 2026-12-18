@@ -23,8 +23,9 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from blin.engines import MODELS, TOP_K, Spec
+from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
 from blin.planner import O_MS, units
+from blin.timing import Timing
 from blin.wire import from_bytes, pack, to_bytes, unpack
 from blin.worker import forward_frame
 
@@ -33,7 +34,13 @@ SLO_MS = 250  # users prefer lines that make a token faster than this
 # What makes the network faster (docs/PERFORMANCE.md). Each one can be switched off, to measure what it brings
 OPTIMIZATIONS = {
     "mtp": "the last device of a line proposes the next tokens with the model's own draft head",
+    "lookup": "text that repeats the prompt or the answer itself is proposed again",
+    "adaptive": "a pass carries the number of proposals that makes the most tokens per second on its line",
 }
+MIN_COPY = 3  # tokens that must match for the text after them to be proposed
+LONG_COPY = 9  # after a match of this many tokens, the copy goes on by itself: the last device drafts nothing
+COPY_P = [0, .20, .48, .57, .62, .66, .71, .74, .77, .80, .82, .84, .86, .88, .90, .92, .95]  # chance that a copied token
+# is right after a match of this many (measured on 40 answers of Qwen3.5-0.8B, scripts/bench_prompts.json not included)
 _ids = itertools.count()
 
 
@@ -63,6 +70,8 @@ class Worker:
         self.floor_ms = 0.01  # time of a layer measured by the validator itself: in service, never less
         self.engine_ms = 0.0  # compute time of a hop besides its layers, as the device reports it
         self.rtt_ms = 0.0
+        self.kb_ms = 0.0  # time of one more KB on its link, seen on prompts
+        self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
         self.failed_at = 0.0
         self.work = deque(maxlen=4000)  # (time, compute ms) of its recent hops, for the dashboard
         self.line = None  # the line of the plan it belongs to
@@ -105,16 +114,27 @@ class Worker:
             raise RuntimeError(h["error"])
         return h, body
 
-    def record(self, hop_ms: float, compute_ms: float):
-        """A decode hop, timed by the router. Its layers cost what the device computed, never less than
+    def compute_ms(self, n: int, check: int = 0, draft: int = 0) -> float:
+        """Compute time expected for a pass of n tokens, `check` of them drafts, that proposes `draft` more."""
+        s = self.shard
+        return self.engine_ms + self.unit_ms / self.timing.unit_ms * self.timing.pass_ms(
+            s["l1"] - s["l0"], [n], check + 1 if self.last else 0, [draft] if draft and self.last else [])
+
+    def record(self, hop_ms: float, compute_ms: float, n: int = 1, check: int = 0, draft: int = 0, kb: float = 0.0):
+        """A hop, timed by the router. Its layers cost what the device computed, never less than
         the validator measured itself (a device can look slower than it is, never faster); the rest of
         the hop (network, the validator's own work) is a cost per hop, not per layer, else devices
         holding few layers would be charged the validator's overhead many times over."""
-        self.ms = ema(self.ms, hop_ms)
-        compute = min(compute_ms, hop_ms) - self.engine_ms
-        self.unit_ms = ema(self.unit_ms, max(compute / self.units, self.floor_ms))
-        self.base_ms = ema(self.base_ms, max(hop_ms - self.unit_ms * self.units, 0.0))
-        self.rtt_ms = ema(self.rtt_ms, max(hop_ms - compute_ms, 0.0))
+        compute, rest = min(compute_ms, hop_ms), max(hop_ms - compute_ms, 0.0)
+        if n > MAX_DRAFT + 1:  # a prompt: how long its link takes for many bytes
+            if kb:
+                self.kb_ms = ema(self.kb_ms or None, max(rest - self.rtt_ms, 0.0) / kb)
+            return
+        expected = self.compute_ms(n, check, draft) - self.engine_ms
+        self.unit_ms = ema(self.unit_ms, max(self.unit_ms * max(compute - self.engine_ms, 0.0) / expected, self.floor_ms))
+        self.rtt_ms = ema(self.rtt_ms, max(rest - self.kb_ms * kb, 0.0))
+        self.base_ms = ema(self.base_ms, self.engine_ms + self.rtt_ms)
+        self.ms = self.base_ms + self.unit_ms * self.units
 
     def describe(self) -> dict:
         s = self.shard
@@ -198,6 +218,35 @@ def disjoint_chains(workers: list[Worker]) -> list[list[Worker]]:
     return chains
 
 
+class Copy:
+    """Finds where the last tokens of a text were already written, to propose what came next there: code that is
+    edited, lists, quotes."""
+
+    def __init__(self):
+        self.text: list[int] = []
+        self.ends: dict[tuple, list[int]] = {}  # each run of MIN_COPY tokens -> the positions after it
+
+    def add(self, tokens):
+        for t in tokens:
+            self.text.append(int(t))
+            if len(self.text) >= MIN_COPY:
+                self.ends.setdefault(tuple(self.text[-MIN_COPY:]), []).append(len(self.text))
+
+    def after(self, drafts: list[int], most: int) -> tuple[int, list[int]]:
+        """(tokens that match, up to `most` tokens to propose) after the text and these drafts."""
+        t, best, at = self.text + drafts, 0, 0
+        for end in reversed(self.ends.get(tuple(t[-MIN_COPY:]), [])[-32:]):
+            n = MIN_COPY
+            while n < end and n < 64 and t[end - 1 - n] == t[-1 - n]:
+                n += 1
+            if end < len(t) and n > best:  # the latest of the longest
+                best, at = n, end
+        size = len(t)
+        for i in range(most if best else 0):
+            t.append(t[at + i])  # the copy may run into itself: a text that repeats goes on
+        return best, t[size:]
+
+
 MASK = (1 << 64) - 1
 
 
@@ -246,8 +295,10 @@ class Router:
         if unknown := set(without) - set(OPTIMIZATIONS):
             raise ValueError(f"no such optimization: {', '.join(unknown)}")
         self.on = set(OPTIMIZATIONS) - set(without)
-        self.draft = 4 if "mtp" in self.on else 0  # tokens the last device of a line may propose for the next pass
-        self.min_p = 0.2  # it stops when the chance that all its proposals are right falls below this
+        # tokens the last device of a line may propose for the next pass. It stops when the chance that all its
+        # proposals are right falls below min_p
+        self.draft, self.min_p = 4 if "mtp" in self.on else 0, 0.2
+        self.costs: dict[tuple, tuple] = {}  # time of a pass of 1, 2... tokens on a line
 
     def tests_on(self, line: list[Worker]) -> bool:
         """Switched off, tests still prove a line with a new device: before that, it cannot serve users."""
@@ -290,6 +341,37 @@ class Router:
         """(stage, latency) of a line from measured times: it makes a token every `stage` ms when full,
         and one request's token takes `latency` ms (blin/planner.py)."""
         return max(w.unit_ms * w.units for w in chain) + O_MS, sum(w.ms for w in chain)
+
+    def pass_cost(self, chain: list[Worker]) -> tuple[np.ndarray, float]:
+        """(ms of a pass of 1, 2... tokens, ms of one more token proposed) for a request on this line. Alone, it waits
+        for the whole line; with others, for its turn on the slowest device, the last one drafting as well."""
+        busy, key, now = max(len(w.seqs) for w in chain) or 1, tuple(id(w) for w in chain), time.perf_counter()
+        at, old_busy, cost = self.costs.get(key, (-1e9, 0, None))
+        if now - at > 2 or busy != old_busy:
+            kb = chain[0].shard["n_embd"] * np.dtype(self.wire).itemsize / 1024
+            compute = np.array([[w.compute_ms(n, n - 1) for n in range(1, MAX_DRAFT + 2)] for w in chain])
+            rest = np.array([[w.base_ms - w.engine_ms + (not w.last) * n * kb * w.kb_ms for n in range(1, MAX_DRAFT + 2)]
+                             for w in chain])
+            draft_ms, line = chain[-1].compute_ms(1, 0, 1) - chain[-1].compute_ms(1), (compute + rest).sum(0)
+            compute[-1] += draft_ms * np.arange(MAX_DRAFT + 1).clip(max=2 * self.draft)
+            cost = (np.maximum(line, busy * compute.max(0)), draft_ms)
+            self.costs[key] = (now, busy, cost)
+        return cost
+
+    def choose_drafts(self, cost: np.ndarray, text: Copy, drafts: list[int], p: list[float], room: int) -> tuple[list[int], bool]:
+        """What the next pass proposes: the drafts of the last device, then a copy of what followed the same words
+        before. Returns them, and whether they come from a long copy, which needs no drafts."""
+        match = 0
+        if "lookup" in self.on:
+            match, more = text.after(drafts, room - len(drafts))
+            drafts, p = drafts + more, p + [COPY_P[min(match + i, 16)] for i in range(len(more))]
+        drafts, chance = drafts[:room], np.cumprod(p[:room])
+        if "adaptive" in self.on:
+            tokens = 1 + np.concatenate([[0.0], np.cumsum(chance)])  # expected from a pass with 0, 1, 2... drafts
+            n = int(np.argmax(tokens / cost[:len(tokens)]))
+        else:
+            n = int((chance >= self.min_p).sum())
+        return drafts[:n], match - len(drafts) >= LONG_COPY
 
     @staticmethod
     def free_slot(chain: list[Worker], top: int) -> int | None:
@@ -430,21 +512,27 @@ class Router:
         the last right token: every device then takes back the drafts that were refused."""
         n_embd, last = chain[0].shard["n_embd"], chain[-1]
         room = min(w.shard.get("max_draft") or 0 for w in chain)  # drafts a pass of this line can carry
-        x, pos, drafts = np.array(ids + out, np.int32), 0, []
-        hops = {w: [] for w in chain}
+        x, pos, drafts, text = np.array(ids + out, np.int32), 0, [], Copy()
+        text.add(ids + out)
+        hops, copying, per_pass = {w: [] for w in chain}, False, 2.0
         shown = self.tok.decode(out)
         while len(out) < req.max_tokens:
             if stop and stop():
                 return hops, False
             n, t_step, detail, tokens = len(x), time.perf_counter(), [], x
-            draft = max(0, min(self.draft, room, req.max_tokens - len(out) - 2)) if last.shard.get("drafts") else 0
+            draft, min_p = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p
+            if "adaptive" in self.on:
+                cost, draft_ms = self.pass_cost(chain)
+                # one more draft is worth its time if the chance that it counts beats what that time makes elsewhere
+                draft, min_p = 2 * draft, float(np.clip(((cost[7] - cost[0]) / 7 + draft_ms) * per_pass / cost[2], 0.03, 0.9))
+            draft = max(0, min(draft, room, req.max_tokens - len(out) - 2))
             for w in chain:
                 header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": self.wire}
                 payload = to_bytes(x, "int32" if w.first else self.wire)
                 if w.last:
                     header["out"] = "s" if room else "k"
                     if room:
-                        header |= {"check": len(drafts), "draft": draft, "min_p": self.min_p,
+                        header |= {"check": len(drafts), "draft": draft, "min_p": min_p,
                                    "temperature": req.temperature, "seed": seed}
                         payload += b"" if w.first else to_bytes(tokens, "int32")
                 queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
@@ -465,9 +553,10 @@ class Router:
                 w.work.append((time.time(), min(dt, float(h.get("ms") or dt))))
                 if log is not None:
                     log.setdefault(w, []).append((pos, x, header["out"], y, len(drafts)))
+                if not queued:
+                    w.record(dt, h["ms"], n, len(drafts), min(draft, len(spec.drafts) + 1) if w.last else 0,
+                             0 if w.last else len(body) / 1024)
                 if pos:
-                    if not queued and n == 1:
-                        w.record(dt, h["ms"])
                     hops[w].append((dt, h["ms"]))
                 detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
                 x = y
@@ -491,16 +580,20 @@ class Router:
                 timing["decode_s"] += time.perf_counter() - t_step
                 timing["decoded"] += len(made) + end
                 timing["passes"] += 1
+                per_pass = ema(per_pass, len(made) + end)
             out += made
+            text.add(made)
             if made:
-                text = self.tok.decode(out)
-                if not text.endswith("\ufffd"):  # wait for the rest of a multi-byte character
-                    emit("token", text=text[len(shown):], detail=detail, n=n, made=len(made))
-                    shown = text
+                answer = self.tok.decode(out)
+                if not answer.endswith("\ufffd"):  # wait for the rest of a multi-byte character
+                    emit("token", text=answer[len(shown):], detail=detail, n=n, made=len(made))
+                    shown = answer
             if end or not made:
                 break
             pos = at + len(made) - 1
-            drafts = [int(t) for t in spec.drafts[:max(0, req.max_tokens - len(out) - 1)]] if agreed else []
+            drafts, chance = ([int(t) for t in spec.drafts], spec.p.tolist()) if agreed else ([], [])
+            cost = self.pass_cost(chain)[0] if "adaptive" in self.on else None
+            drafts, copying = self.choose_drafts(cost, text, drafts, chance, min(room, max(0, req.max_tokens - len(out) - 1)))
             x = np.array([out[-1], *drafts], np.int32)
         return hops, True
 
