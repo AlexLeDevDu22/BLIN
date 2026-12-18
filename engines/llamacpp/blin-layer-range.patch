@@ -1,5 +1,180 @@
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index a4ec7df..bc7657c 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -11414,16 +11414,23 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
+         const int64_t iq3 = iv3 / rq3;
+         const int64_t ik3 = iv3 / rk3;
+ 
++        // state layout [S_v, S_v, H, n_seqs]: seq iv3 starts at iv3 * state_seq_stride.
++        const float * s_in = state_in_base + iv3 * state_seq_stride + iv1 * S_v * S_v;
++
++        // BLIN: op param 3 = the new state replaces the one it was read from. Writing it elsewhere and copying it back
++        // reads and writes three times the memory, most of the cost of a pass of several sequences
++        const bool in_place = src_pk && ggml_get_op_params_i32(dst, 3) != 0;
++
+         // For K=1, write directly to the single output slot to avoid an extra memcpy at the end.
+         // For K>1, work in scratch and copy out per-token when the slot is in range.
+         float * s_out = (K > 1 || keep)
+             ? state_work
+-            : state_out_base + (iv3 * H + iv1) * S_v * S_v;
++            : in_place ? const_cast<float *>(s_in) : state_out_base + (iv3 * H + iv1) * S_v * S_v;
+ 
+         // copy input state into the working buffer and operate in-place
+-        // state layout [S_v, S_v, H, n_seqs]: seq iv3 starts at iv3 * state_seq_stride.
+-        const float * s_in = state_in_base + iv3 * state_seq_stride + iv1 * S_v * S_v;
+-        memcpy(s_out, s_in, S_v * S_v * sizeof(float));
++        if (s_out != s_in) {
++            memcpy(s_out, s_in, S_v * S_v * sizeof(float));
++        }
+ 
+         if (src_pk) {
+             const int64_t n_r = ((const int32_t *) src_n_rep->data)[iv3];
+@@ -11462,8 +11469,10 @@ static void ggml_compute_forward_gated_delta_net_one_chunk(
+             }
+ 
+             // the committed state, the new tokens go on in the scratch
+-            if (keep) {
++            if (keep && !in_place) {
+                 memcpy(state_out_base + (iv3 * H + iv1) * S_v * S_v, s_out, S_v * S_v * sizeof(float));
++            } else if (keep && n_r > 0) {
++                memcpy(const_cast<float *>(s_in), s_out, S_v * S_v * sizeof(float));
+             }
+         }
+ 
+diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
+index d3612a6..c198177 100644
+--- a/ggml/src/ggml-cpu/repack.cpp
++++ b/ggml/src/ggml-cpu/repack.cpp
+@@ -15,6 +15,7 @@
+ #include <cstring>
+ #include <cassert>
+ #include <cstdio>  // for GGML_ASSERT
++#include <vector>
+ 
+ #include "repack.h"
+ 
+@@ -4559,7 +4560,8 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+         switch (op->op) {
+             case GGML_OP_MUL_MAT:
+                 {
+-                    size = ggml_row_size(PARAM_TYPE, ggml_nelements(op->src[1]));
++                    const int64_t * ne = op->src[1]->ne;
++                    size = ggml_row_size(PARAM_TYPE, ne[0]) * GGML_PAD(ne[1], 4) * ne[2];  // BLIN: rows in groups of 4
+                     return true;
+                 }
+             case GGML_OP_MUL_MAT_ID:
+@@ -4626,7 +4628,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+         const int64_t i2 = i12;
+ 
+         const char * src0_ptr = (const char *) src0->data + i02 * nb02;
+-        const char * src1_ptr = (const char *) params->wdata + (i11 + i12 * ne11) * src1_col_stride;
++        const char * src1_ptr = (const char *) params->wdata + (i11 + i12 * padded_rows(ne11)) * src1_col_stride;
+         char *       dst_ptr  = ((char *) dst->data + (i1 * nb1 + i2 * nb2));
+ 
+         const int64_t nrows = src1_end - src1_start;
+@@ -4640,18 +4642,46 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+                                                              src0_ptr + src0_start * nb01, src1_ptr,
+                                                              nrows - (nrows % 4), ncols);
+         }
+-        for (int iter = nrows - (nrows % 4); iter < nrows; iter++) {
++        const int64_t done = nrows - (nrows % 4);
++        if (nrows - done > 1) {  // BLIN: the last 2 or 3 rows, as a group of 4
++            static thread_local std::vector<float> four;
++            four.resize(4 * ncols);
++            gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, four.data(), ncols, src0_ptr + src0_start * nb01,
++                                                             src1_ptr + src1_col_stride * done, 4, ncols);
++            for (int64_t iter = done; iter < nrows; iter++) {
++                memcpy((float *) (dst_ptr + (iter * nb1)) + src0_start, four.data() + (iter - done) * ncols, ncols * sizeof(float));
++            }
++            return;
++        }
++        for (int iter = done; iter < nrows; iter++) {
+             gemv<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, (float *) (dst_ptr + (iter * nb1)) + src0_start,
+                                                              ne01, src0_ptr + src0_start * nb01,
+                                                              src1_ptr + (src1_col_stride * iter), 1 /* nrows */, ncols);
+         }
+     }
+ 
++    // BLIN: 4 rows cost little more than one (the weights are read once), so 2 or 3 rows left over are completed to 4
++    static int64_t padded_rows(int64_t n) { return n % 4 > 1 ? GGML_PAD(n, 4) : n; }
++
+     void forward_mul_mat(ggml_compute_params * params, ggml_tensor * op) {
+         const ggml_tensor * src0 = op->src[0];
+         const ggml_tensor * src1 = op->src[1];
+         ggml_tensor *       dst  = op;
+ 
++        // BLIN: planes (one per sequence) that follow each other in memory are one plane, for the sake of groups of 4
++        if (src1->ne[2] > 1 && src0->ne[2] == 1 && src1->nb[2] == src1->nb[1] * src1->ne[1] && dst->nb[2] == dst->nb[1] * dst->ne[1]) {
++            const auto flat = [](ggml_tensor t) {
++                t.ne[1] *= t.ne[2];
++                t.ne[2]  = 1;
++                t.nb[2]  = t.nb[3] = t.nb[1] * t.ne[1];
++                return t;
++            };
++            ggml_tensor x = flat(*src1), y = flat(*dst);
++            y.src[1] = &x;
++            forward_mul_mat(params, &y);
++            return;
++        }
++
+         GGML_TENSOR_BINARY_OP_LOCALS
+ 
+         const int ith = params->ith;
+@@ -4681,7 +4711,7 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+ 
+         char *       wdata = static_cast<char *>(params->wdata);
+         const size_t nbw1  = ggml_row_size(PARAM_TYPE, ne10);
+-        const size_t nbw2  = nbw1 * ne11;
++        const size_t nbw2  = nbw1 * padded_rows(ne11);
+ 
+         assert(params->wsize >= nbw2 * ne12);
+ 
+@@ -4700,6 +4730,16 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+             }
+ 
+             const int64_t i11_processed = ne11 - ne11 % 4;
++            if (ne11 - i11_processed > 1) {
++                if (ith == (i11_processed / 4) % nth) {
++                    std::vector<float> four(4 * ne10);
++                    for (int64_t i = 0; i < 4; i++) {
++                        memcpy(four.data() + i * ne10, data_ptr + MIN(i11_processed + i, ne11 - 1) * nb11, ne10 * sizeof(float));
++                    }
++                    ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>(four.data(), (void *) (wdata_ptr + i11_processed * nbw1), 4, ne10);
++                }
++                continue;
++            }
+             for (int64_t i11 = i11_processed + ith; i11 < ne11; i11 += nth) {
+                 from_float((float *) (data_ptr + i11 * nb11), (void *) (wdata_ptr + i11 * nbw1), ne10);
+             }
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 77c9d4b..c3b7a20 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -2509,7 +2509,11 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+             if (n_outputs) {
+                 GGML_ASSERT( n_outputs_prev + n_outputs <= n_outputs_all);
+                 GGML_ASSERT((n_outputs_prev + n_outputs)*n_vocab <= (int64_t) logits.size);
+-                ggml_backend_tensor_get_async(backend_res, t_logits, logits_out, 0, n_outputs*n_vocab*sizeof(float));
++                // BLIN: a cut draft head only scores the first tokens of the vocabulary, the rest of a row is left as it was
++                for (int64_t i = 0, n = t_logits->ne[0]; i < (n == n_vocab ? 1 : n_outputs); ++i) {
++                    ggml_backend_tensor_get_async(backend_res, t_logits, logits_out + i*n_vocab, i*t_logits->nb[1],
++                            (n == n_vocab ? n_outputs : 1)*n*sizeof(float));
++                }
+             }
+         }
+ 
+@@ -2715,7 +2719,7 @@ uint32_t llama_context::output_reserve(int32_t n_outputs) {
+     const auto n_embd     = hparams.n_embd;
+     const auto n_embd_out = hparams.n_embd_out();
+ 
+-    bool has_logits     = !cparams.embeddings || graph_has_logits;
++    bool has_logits     = (!cparams.embeddings || graph_has_logits) && hparams.blin_last();  // BLIN: only the last shard has a head
+     bool has_embd       = cparams.embeddings;
+     bool has_embd_nextn = cparams.embeddings_nextn;
+ 
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index 1db3be8..a965b6e 100644
+index 1db3be8..ee71264 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -268,7 +268,8 @@ bool llm_graph_input_batch_idxs::can_reuse(const llm_graph_params & params) {
@@ -12,6 +187,15 @@ index 1db3be8..a965b6e 100644
          const int64_t n_tokens = ubatch->n_tokens;
  
          const bool has_embd = ubatch->is_mixed() || ubatch->token == nullptr;
+@@ -589,7 +590,7 @@ void llm_graph_input_rs::set_input(const llama_ubatch * ubatch) {
+ }
+ 
+ void llm_graph_input_rs::set_input_rep(const llama_memory_recurrent_context * mctx, const llama_ubatch * ubatch) {
+-    if (!has_rep) {
++    if (!has_rep || !rep_n->buffer) {  // BLIN: no buffer if the shard holds no recurrent layer
+         return;
+     }
+ 
 @@ -1317,15 +1318,20 @@ void llm_graph_input_attn_cross::set_input(const llama_ubatch * ubatch) {
  }
  
@@ -87,7 +271,7 @@ index 1db3be8..a965b6e 100644
      if (n_embd_inp != n_embd) {
          cur = ggml_view_2d(ctx0, cur, n_embd, n_tokens, cur->nb[1], 0);
 diff --git a/src/llama-hparams.h b/src/llama-hparams.h
-index bc93fe5..9c04555 100644
+index bc93fe5..6cd0942 100644
 --- a/src/llama-hparams.h
 +++ b/src/llama-hparams.h
 @@ -1,5 +1,7 @@
@@ -98,7 +282,7 @@ index bc93fe5..9c04555 100644
  #include "llama.h"
  
  #include <array>
-@@ -74,6 +76,19 @@ struct llama_hparams {
+@@ -74,6 +76,25 @@ struct llama_hparams {
      uint32_t n_layer_nextn = 0;
      uint32_t n_layer_decision = 0; // trailing blocks that form the decision head
  
@@ -106,9 +290,15 @@ index bc93fe5..9c04555 100644
 +    // Set from BLIN_LAYER_START / BLIN_LAYER_END at load; -1 means "up to the last layer".
 +    int32_t blin_l0 = 0;
 +    int32_t blin_l1 = -1;
++    // Drafts only choose among the first tokens of the vocabulary (0: all). BPE ids follow the merge order, so the
++    // frequent tokens come first, and the head is most of the cost of a draft.
++    int32_t blin_draft_vocab = 0;
++    bool blin_cpu = false;  // every layer runs on the CPU
 +    void blin_read_env() {
 +        if (const char * s = getenv("BLIN_LAYER_START")) { blin_l0 = atoi(s); }
 +        if (const char * e = getenv("BLIN_LAYER_END"))   { blin_l1 = atoi(e); }
++        if (const char * v = getenv("BLIN_DRAFT_VOCAB")) { blin_draft_vocab = atoi(v); }
++        if (const char * c = getenv("BLIN_CPU"))         { blin_cpu = atoi(c) != 0; }
 +    }
 +    bool blin_in(uint32_t il) const { return (int32_t) il >= blin_l0 && (blin_l1 < 0 || (int32_t) il < blin_l1); }
 +    bool blin_first() const { return blin_l0 <= 0; }
@@ -137,8 +327,26 @@ index f2a21cd..afe0f1f 100644
                          };
  
                          if (arch == LLM_ARCH_QWEN4EXP && hparams.indexer_head_size > 0) {
+diff --git a/src/models/delta-net-base.cpp b/src/models/delta-net-base.cpp
+index 4ea6fb7..ec36372 100644
+--- a/src/models/delta-net-base.cpp
++++ b/src/models/delta-net-base.cpp
+@@ -277,7 +277,12 @@ ggml_tensor * llm_build_delta_net_base::build_recurrent_attn_replay(
+     ggml_tensor * new_state = ggml_view_2d(ctx0, result, hparams.n_embd_s(), n_seqs,
+             ggml_row_size(result->type, hparams.n_embd_s()),
+             ggml_row_size(result->type, S_v*H_v*n_seq_tokens*n_seqs));
+-    ggml_build_forward_expand(gf, ggml_cpy(ctx0, new_state, state_dst));
++    if (hparams.blin_cpu) {
++        result->op_params[3] = 1;  // BLIN: the op writes the state back into the cells it reads (s is a view of them)
++        ggml_build_forward_expand(gf, result);
++    } else {
++        ggml_build_forward_expand(gf, ggml_cpy(ctx0, new_state, state_dst));
++    }
+ 
+     store_inputs();
+ 
 diff --git a/src/models/qwen35.cpp b/src/models/qwen35.cpp
-index c01e9fc..be34706 100644
+index c01e9fc..700dbd7 100644
 --- a/src/models/qwen35.cpp
 +++ b/src/models/qwen35.cpp
 @@ -22,6 +22,8 @@ void llama_model_qwen35::load_arch_hparams(llama_model_loader & ml) {
@@ -150,14 +358,16 @@ index c01e9fc..be34706 100644
      switch (hparams.n_layer()) {
          case 24: type = hparams.n_embd == 1024 ? LLM_TYPE_0_8B : LLM_TYPE_2B; break;
          case 32: type = hparams.n_embd == 2560 ? LLM_TYPE_4B : LLM_TYPE_9B; break;
-@@ -46,11 +48,13 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
+@@ -46,11 +48,15 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
                  __func__, (long long) n_vocab_out);
      }
  
 -    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
 +    // BLIN: token embeddings only on the first shard, norm + LM head only on the last one
 +    const int blin_skip = TENSOR_NOT_REQUIRED | TENSOR_SKIP;
-+    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, hparams.blin_first() ? 0 : blin_skip);
++    // (and on the last one for its draft head; without mmap that would be a second copy, so the head's weights serve)
++    const bool blin_mtp_embd = hparams.blin_last() && ml.load_mtp && ml.use_mmap;
++    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, hparams.blin_first() || blin_mtp_embd ? 0 : blin_skip);
  
      // output
 -    output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), { n_embd }, 0);
@@ -167,7 +377,7 @@ index c01e9fc..be34706 100644
          output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), { n_embd, n_vocab_out }, TENSOR_NOT_REQUIRED);
  
          // if output is NULL, init from the input tok embed
-@@ -138,7 +142,7 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
+@@ -138,7 +144,7 @@ void llama_model_qwen35::load_arch_tensors(llama_model_loader & ml) {
      };
  
      for (int i = 0; i < n_layer; ++i) {
@@ -176,8 +386,12 @@ index c01e9fc..be34706 100644
      }
      for (int i = n_layer; i < n_layer_all; ++i) {
          load_block_mtp(i);
-@@ -171,7 +175,7 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
-     ggml_tensor * inp_out_ids = build_inp_out_ids();
+@@ -168,10 +174,10 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
+     auto * inp = build_inp_mem_hybrid();
+ 
+     ggml_tensor * inp_pos     = build_inp_pos();
+-    ggml_tensor * inp_out_ids = build_inp_out_ids();
++    ggml_tensor * inp_out_ids = hparams.blin_last() ? build_inp_out_ids() : nullptr;
  
      // MTP/NextN layers are loaded as extra decoder blocks but not executed in the main pass.
 -    for (int il = 0; il < n_layer; ++il) {
@@ -185,15 +399,15 @@ index c01e9fc..be34706 100644
          res->t_layer_inp[il] = inpL;
  
          ggml_tensor * inpSA = inpL;
-@@ -222,6 +226,15 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
+@@ -222,6 +228,15 @@ llama_model_qwen35::graph::graph(const llm_graph_params & params) :
      }
      cur = inpL;
  
 +    if (!hparams.blin_last()) {
-+        // BLIN shard: hand the pre-norm residual stream of the requested tokens to the next shard
-+        cur = ggml_get_rows(ctx0, cur, inp_out_ids);
++        // BLIN shard: hand the pre-norm residual stream of every token to the next shard. Through the NextN output:
++        // asking for embeddings instead would keep several sequences from sharing a micro-batch
 +        cb(cur, "blin_hidden_out", -1);
-+        res->t_embd = cur;
++        res->t_h_nextn = cur;
 +        ggml_build_forward_expand(gf, cur);
 +        return;
 +    }
@@ -201,8 +415,37 @@ index c01e9fc..be34706 100644
      cur = build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1);
  
      cb(cur, "h_nextn", -1);
+@@ -550,6 +565,9 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
+     ASSERT_EMBD_OR_TOKEN(ubatch);
+     if (ubatch.token) {
+         ggml_tensor * tok_embd_w = layer.nextn.embed_tokens ? layer.nextn.embed_tokens : model.tok_embd;
++        if (!tok_embd_w) {
++            tok_embd_w = model.output;  // BLIN: a last shard loaded without mmap, tied embeddings
++        }
+ 
+         tok_embd = ggml_get_rows(ctx0, tok_embd_w, inp->tokens);
+ 
+@@ -669,12 +687,18 @@ llama_model_qwen35::graph_mtp::graph_mtp(const llm_graph_params & params)
+ 
+     cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+     cb(cur, "mtp_shared_head_norm", -1);
++    if (cparams.embeddings_nextn_masked) {
++        res->t_h_nextn = cur;  // BLIN: only the output rows are read back; the batch also holds tokens without output
++    }
+ 
+     ggml_tensor * head_w = layer.nextn.shared_head_head ? layer.nextn.shared_head_head : model.output;
+     GGML_ASSERT(head_w && "QWEN35 MTP: missing LM head (nextn.shared_head_head or model.output)");
+     if (model.d2t) {
+         GGML_ASSERT(head_w->ne[1] == model.d2t->ne[0] && "QWEN MTP: selected LM head output dimension must match d2t draft vocabulary size");
+     }
++    if (!model.d2t && hparams.blin_draft_vocab > 0 && hparams.blin_draft_vocab < head_w->ne[1]) {
++        head_w = ggml_view_2d(ctx0, head_w, head_w->ne[0], hparams.blin_draft_vocab, head_w->nb[1], 0);  // BLIN
++    }
+     cur = build_lora_mm(head_w, cur);
+     cb(cur, "result_output", -1);
+ 
 diff --git a/src/models/qwen35moe.cpp b/src/models/qwen35moe.cpp
-index 86fbc7e..76abc4b 100644
+index 86fbc7e..9f689f0 100644
 --- a/src/models/qwen35moe.cpp
 +++ b/src/models/qwen35moe.cpp
 @@ -25,6 +25,8 @@ void llama_model_qwen35moe::load_arch_hparams(llama_model_loader & ml) {
@@ -214,14 +457,16 @@ index 86fbc7e..76abc4b 100644
      switch (hparams.n_layer()) {
          case 40: type = LLM_TYPE_35B_A3B; break;
          case 48: type = LLM_TYPE_122B_A10B; break;
-@@ -49,15 +51,19 @@ void llama_model_qwen35moe::load_arch_tensors(llama_model_loader & ml) {
+@@ -49,15 +51,21 @@ void llama_model_qwen35moe::load_arch_tensors(llama_model_loader & ml) {
                  __func__, (long long) n_vocab_out);
      }
  
 -    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, 0);
 +    // BLIN: token embeddings only on the first shard, norm + LM head only on the last one
 +    const int blin_skip = TENSOR_NOT_REQUIRED | TENSOR_SKIP;
-+    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, hparams.blin_first() ? 0 : blin_skip);
++    // (and on the last one for its draft head; without mmap that would be a second copy, so the head's weights serve)
++    const bool blin_mtp_embd = hparams.blin_last() && ml.load_mtp && ml.use_mmap;
++    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), { n_embd, n_vocab }, hparams.blin_first() || blin_mtp_embd ? 0 : blin_skip);
  
      // output
 -    output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), { n_embd }, 0);
@@ -240,7 +485,7 @@ index 86fbc7e..76abc4b 100644
      }
  
      auto load_block_trunk = [&](int il, int flags) {
-@@ -148,7 +154,7 @@ void llama_model_qwen35moe::load_arch_tensors(llama_model_loader & ml) {
+@@ -148,7 +156,7 @@ void llama_model_qwen35moe::load_arch_tensors(llama_model_loader & ml) {
      };
  
      for (int i = 0; i < n_layer; ++i) {
@@ -249,8 +494,12 @@ index 86fbc7e..76abc4b 100644
      }
      for (int i = n_layer; i < n_layer_all; ++i) {
          load_block_mtp(i);
-@@ -181,7 +187,7 @@ llama_model_qwen35moe::graph::graph(const llm_graph_params & params) :
-     ggml_tensor * inp_out_ids = build_inp_out_ids();
+@@ -178,10 +186,10 @@ llama_model_qwen35moe::graph::graph(const llm_graph_params & params) :
+     auto * inp = build_inp_mem_hybrid();
+ 
+     ggml_tensor * inp_pos     = build_inp_pos();
+-    ggml_tensor * inp_out_ids = build_inp_out_ids();
++    ggml_tensor * inp_out_ids = hparams.blin_last() ? build_inp_out_ids() : nullptr;
  
      // MTP/NextN layers are loaded as extra decoder blocks but not executed in the main pass.
 -    for (int il = 0; il < n_layer; ++il) {
@@ -258,19 +507,48 @@ index 86fbc7e..76abc4b 100644
          res->t_layer_inp[il] = inpL;
  
          ggml_tensor * inpSA = inpL;
-@@ -232,6 +238,15 @@ llama_model_qwen35moe::graph::graph(const llm_graph_params & params) :
+@@ -232,6 +240,15 @@ llama_model_qwen35moe::graph::graph(const llm_graph_params & params) :
      }
      cur = inpL;
  
 +    if (!hparams.blin_last()) {
-+        // BLIN shard: hand the pre-norm residual stream of the requested tokens to the next shard
-+        cur = ggml_get_rows(ctx0, cur, inp_out_ids);
++        // BLIN shard: hand the pre-norm residual stream of every token to the next shard. Through the NextN output:
++        // asking for embeddings instead would keep several sequences from sharing a micro-batch
 +        cb(cur, "blin_hidden_out", -1);
-+        res->t_embd = cur;
++        res->t_h_nextn = cur;
 +        ggml_build_forward_expand(gf, cur);
 +        return;
 +    }
 +
      // post-norm hidden state feeds both the LM head and the MTP seed below
      cur = build_norm(cur, model.output_norm, nullptr, LLM_NORM_RMS, -1);
+ 
+@@ -558,6 +575,9 @@ llama_model_qwen35moe::graph_mtp::graph_mtp(const llm_graph_params & params)
+     ASSERT_EMBD_OR_TOKEN(ubatch);
+     if (ubatch.token) {
+         ggml_tensor * tok_embd_w = layer.nextn.embed_tokens ? layer.nextn.embed_tokens : model.tok_embd;
++        if (!tok_embd_w) {
++            tok_embd_w = model.output;  // BLIN: a last shard loaded without mmap, tied embeddings
++        }
+ 
+         tok_embd = ggml_get_rows(ctx0, tok_embd_w, inp->tokens);
+     } else {
+@@ -697,12 +717,18 @@ llama_model_qwen35moe::graph_mtp::graph_mtp(const llm_graph_params & params)
+ 
+     cur = ggml_get_rows(ctx0, cur, inp_out_ids);
+     cb(cur, "mtp_shared_head_norm", -1);
++    if (cparams.embeddings_nextn_masked) {
++        res->t_h_nextn = cur;  // BLIN: only the output rows are read back; the batch also holds tokens without output
++    }
+ 
+     ggml_tensor * head_w = layer.nextn.shared_head_head ? layer.nextn.shared_head_head : model.output;
+     GGML_ASSERT(head_w && "QWEN35MOE MTP: missing LM head (nextn.shared_head_head or model.output)");
+     if (model.d2t) {
+         GGML_ASSERT(head_w->ne[1] == model.d2t->ne[0] && "QWEN MTP: selected LM head output dimension must match d2t draft vocabulary size");
+     }
++    if (!model.d2t && hparams.blin_draft_vocab > 0 && hparams.blin_draft_vocab < head_w->ne[1]) {
++        head_w = ggml_view_2d(ctx0, head_w, head_w->ne[0], hparams.blin_draft_vocab, head_w->nb[1], 0);  // BLIN
++    }
+     cur = build_lora_mm(head_w, cur);
+     cb(cur, "result_output", -1);
  

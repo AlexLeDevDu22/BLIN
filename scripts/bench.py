@@ -1,0 +1,322 @@
+"""The network on a virtual clock: the real router and the real worker loop, but a simulated engine and simulated
+links, so that a minute of network takes a second, always the same one, whatever this computer can do.
+
+    uv run python scripts/bench.py --record                # once per model: what it answers, and what its draft head proposes
+    uv run python scripts/bench.py                         # the six devices of docker/compose.yml
+    uv run python scripts/bench.py --without mtp           # what speculation brings
+    uv run python scripts/bench.py --lines docs/perf/x.json  # the lines of a run of scripts/bench_network.py, to compare
+
+The engine does no arithmetic. It knows every answer in advance (the trace), takes the time a real device was measured
+to take for each pass (blin/timing.py), and sends frames of the true size.
+"""
+import argparse
+import asyncio
+import json
+import selectors
+import statistics
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import blin.router  # noqa: E402
+import blin.worker  # noqa: E402
+from blin.engines import MAX_DRAFT, MODELS, TOP_K, model_profile  # noqa: E402
+from blin.planner import CTX_PER_SEQ, SLOTS, Device, plan  # noqa: E402
+from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
+from blin.timing import Timing  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+PROMPTS = json.loads((ROOT / "scripts/bench_prompts.json").read_text())
+LONG = "long"
+TRACE_TOKENS, TRACE_DRAFTS = 256, 8
+FRAME_MS = 6.0  # a hop besides compute and network, as measured in Docker on a Mac: its virtual machine, Python, WebSocket
+
+
+# ---- the virtual clock ----
+
+class Loop(asyncio.SelectorEventLoop):
+    """Instead of waiting for the next thing to do, jumps to it."""
+
+    def __init__(self):
+        self.now = 1000.0
+        super().__init__(Jump(self))
+
+    def time(self):
+        return self.now
+
+
+class Jump(selectors.DefaultSelector):
+    def __init__(self, loop):
+        super().__init__()
+        self.loop = loop
+
+    def select(self, timeout=None):
+        if timeout is None:
+            raise RuntimeError("everything waits, and nothing is planned")
+        self.loop.now += max(timeout, 0)
+        return super().select(0)
+
+
+clock = SimpleNamespace(perf_counter=lambda: asyncio.get_running_loop().time(), time=lambda: asyncio.get_running_loop().time(),
+                        monotonic=lambda: asyncio.get_running_loop().time())
+
+
+# ---- the model ----
+
+class Trace:
+    """Greedy answers of the real model and, after each of their tokens, the next ones its draft head proposes."""
+
+    def __init__(self, model: str):
+        z = np.load(self.path(model))
+        self.prompts = [tuple(z["prompt"][a:b]) for a, b in zip(z["prompt_at"], z["prompt_at"][1:])]
+        self.answers, self.drafts, self.p = z["answers"], z["drafts"], z["p"]
+        self.which = {p: i for i, p in enumerate(self.prompts)}
+
+    @staticmethod
+    def path(model: str) -> Path:
+        return ROOT / f"docs/perf/trace-{model}.npz"
+
+    def after(self, ids: list[int]) -> tuple[int, np.ndarray, np.ndarray]:
+        """(next token, drafts after it, their probabilities) for a text. Only the prompt is looked up: after a wrong
+        draft, whatever the model would say is thrown away."""
+        for n, i in ((len(p), i) for p, i in self.which.items() if len(p) <= len(ids)):
+            if tuple(ids[:n]) == self.prompts[i]:
+                k = len(ids) - n
+                if k < self.answers.shape[1]:
+                    return int(self.answers[i, k]), self.drafts[i, k], self.p[i, k]
+        return 0, np.empty(0, int), np.empty(0)
+
+
+def record(model: str, quant: str):
+    from blin.engines import DRAFT_VOCAB, LlamaCppShard, Spec, gguf_path
+
+    router = Router(model)
+    sh = LlamaCppShard(gguf_path(model, quant), 0, -1, draft_vocab=DRAFT_VOCAB)
+    prompts = [router.encode(GenerateRequest(prompt=p)) for p in PROMPTS.values()]
+    shape = (len(prompts), TRACE_TOKENS)
+    answers, drafts, p = np.zeros(shape, np.int32), np.full((*shape, TRACE_DRAFTS), -1, np.int32), np.zeros((*shape, TRACE_DRAFTS), np.float32)
+    for i, ids in enumerate(prompts):
+        x, pos = np.array(ids, np.int32), 0
+        for k in range(TRACE_TOKENS):
+            s = Spec.read(sh.forward(0, pos, x, "s", check=0, draft=TRACE_DRAFTS))
+            answers[i, k], drafts[i, k, :len(s.drafts)], p[i, k, :len(s.p)] = s.topk[0][0], s.drafts, s.p
+            pos, x = pos + len(x), np.array([answers[i, k]], np.int32)
+            if answers[i, k] in router.eos:
+                break
+        print(f"{list(PROMPTS)[i]:>10}: {len(ids)} tokens read, {k + 1} written", flush=True)
+    sh.close()
+    np.savez_compressed(Trace.path(model), prompt=np.concatenate(prompts), prompt_at=np.cumsum([0] + [len(q) for q in prompts]),
+                        answers=answers, drafts=drafts, p=p)
+    print(f"written to {Trace.path(model).relative_to(ROOT)}")
+
+
+# ---- the devices ----
+
+class Engine:
+    """A shard that computes nothing: the hidden state of a token is its id, in base 16, which every device hands on."""
+    n_embd, n_vocab, max_draft, drafts = 1024, 248320, MAX_DRAFT, True
+
+    def __init__(self, trace: Trace, l0: int, l1: int, n_layer: int, timing: Timing):
+        self.trace, self.l0, self.l1, self.n_layer, self.timing = trace, l0, l1, n_layer, timing
+        self.first, self.last = l0 == 0, l1 == n_layer
+        self.texts: dict[int, list[int]] = {}
+        self.due = self.busy = 0.0  # ms of compute: not waited for yet, and in all
+        self.passes = 0
+
+    def run(self, jobs):
+        y = [self.one(j) for j in jobs]
+        ms = blin.worker.pass_ms(self.timing, self, jobs, y)
+        self.due, self.busy, self.passes = self.due + ms, self.busy + ms, self.passes + 1
+        return y
+
+    def one(self, j):
+        x = j["x"]
+        if self.first:
+            ids = np.asarray(x)
+            h = np.zeros((len(ids), self.n_embd), np.float32)
+            h[:, :5] = ids[:, None] >> np.arange(0, 20, 4) & 15
+        else:
+            h = x
+        if not self.last:
+            return h
+        ids = (np.rint(h[:, :5]).astype(int) << np.arange(0, 20, 4)).sum(1).tolist()
+        text = self.texts.setdefault(j["seq"], [])
+        text[j["pos"]:] = ids
+        check, rows = j.get("check", 0), []
+        for kept in range(check + 1):
+            token, drafts, p = self.trace.after(text[:len(text) - check + kept])
+            rows.append(np.concatenate([[token], np.arange(1, TOP_K) + token, np.arange(TOP_K, 0, -1)]))
+            if kept == check or token != text[len(text) - check + kept]:
+                break
+        if j["out"] == "k":
+            return np.float32(rows[0])
+        n = 0
+        while n < min(j.get("draft", 0), len(drafts)) and drafts[n] >= 0 and np.prod(p[:n + 1]) >= j.get("min_p", 0):
+            n += 1
+        return np.float32(np.concatenate([[kept, n], *rows, np.stack([drafts[:n], p[:n]], 1).ravel()]))
+
+    def reset(self, seq):
+        self.texts.pop(seq, None)
+
+
+class Link:
+    """A device's connection: what it sends waits its turn on the upload, then travels for a round trip, as in Docker."""
+
+    def __init__(self, rtt_ms: float, up_mbit: float):
+        self.inbox, self.outbox, self.rtt, self.up, self.free, self.bytes = asyncio.Queue(), asyncio.Queue(), rtt_ms, up_mbit, 0.0, 0
+
+    async def send_bytes(self, data):  # the router's side
+        self.inbox.put_nowait(data)
+
+    async def receive_bytes(self):
+        return await self.outbox.get()
+
+    def __aiter__(self):  # the device's side
+        return self
+
+    async def __anext__(self):
+        return await self.inbox.get()
+
+    async def send(self, data):
+        loop, left, window, waits = asyncio.get_running_loop(), len(data), 14600, 0.0
+        self.bytes += left
+        while left > window and window * 8 / self.up / 1e3 < self.rtt:  # TCP starts slowly: 14 KB, then twice as much
+            left, window, waits = left - window, window * 2, waits + self.rtt / 1000  # after each round trip
+        self.free = max(loop.time(), self.free) + waits + left * 8 / self.up / 1e6
+        loop.call_at(self.free + (self.rtt + FRAME_MS) / 1000, self.outbox.put_nowait, data)
+
+
+def compose_devices() -> list[dict]:
+    """The simulated devices of docker/compose.yml."""
+    import yaml
+
+    out = []
+    for s in yaml.safe_load((ROOT / "docker/compose.yml").read_text())["services"].values():
+        cmd, env = s.get("command", []), s.get("environment", {})
+        if "blin.miner" in cmd and "--like" in cmd:
+            arg = lambda flag: cmd[cmd.index(flag) + 1]
+            out.append({"name": arg("--label"), "slow": float(arg("--slow")), "like": "gpu" if arg("--like") == "gpu" else "cpu",
+                        "rtt_ms": float(env["RTT_MS"]), "up_mbit": float(env["UP_MBIT"]), "mem_mib": int(s["mem_limit"][:-1]) * 0.95})
+    return out
+
+
+class Network:
+    """The router, and a line of simulated devices for each line of the plan."""
+
+    def __init__(self, devices: list[dict], model="qwen3.5-0.8b", quant="Q8_0", without=(), lines=None):
+        self.trace, kernels = Trace(model), "cpu-start" if "kernels" in without else "cpu"
+        self.router = Router(model, slots=SLOTS, without=[w for w in without if w != "kernels"])
+        self.router.max_ctx = CTX_PER_SEQ
+        prof = model_profile(model, quant, CTX_PER_SEQ * SLOTS, SLOTS)
+        self.timing = {d["name"]: Timing(kernels if d["like"] == "cpu" else d["like"], d["slow"]) for d in devices}
+        if lines is None:
+            chains, _ = plan([Device(d["name"], d["mem_mib"], self.timing[d["name"]].layer_ms(1), d["rtt_ms"] + FRAME_MS)
+                              for d in devices], prof)
+            lines = [[(d.id, a, b) for d, a, b in c] for c in chains]
+        self.lines, by = lines, {d["name"]: d for d in devices}
+        self.engines, self.links, self.tasks = {}, {}, []
+        for i, line in enumerate(lines):
+            for name, l0, l1 in line:
+                d, t = by[name], self.timing[name]
+                engine = self.engines[name] = Engine(self.trace, l0, l1, prof["n_layer"], t)
+                link = self.links[name] = Link(d["rtt_ms"], d["up_mbit"])
+                holder = blin.worker.Holder()
+                holder.engine = engine
+                holder.info = blin.worker.shard_info(engine, "trace", model, quant, (l1 - l0) * t.layer_ms(1), SLOTS)
+                w = Worker(link, {"name": name, "device": d["like"], "mem_mib": d["mem_mib"], "shard": holder.info})
+                w.uid, w.line, w.unit_ms, w.base_ms = len(self.links), i, t.layer_ms(1), d["rtt_ms"] + FRAME_MS
+                w.set_shard(holder.info)
+                self.tasks += [asyncio.create_task(self.router.pump(w)), asyncio.create_task(
+                    blin.worker.session(link, holder, lambda fn, *args, e=engine: self.compute(e, fn, *args)))]
+
+    @staticmethod
+    async def compute(engine, fn, *args):
+        y = fn(*args)
+        ms, engine.due = engine.due, 0.0
+        if ms:
+            await asyncio.sleep(ms / 1000)
+        return y
+
+    async def ask(self, prompt: str, tokens: int) -> dict:
+        return await self.router.generate(GenerateRequest(prompt=prompt, max_tokens=tokens))
+
+    async def measure(self, tokens: int = 128, together: int = 1) -> dict:
+        """One question at a time, then all of them at once, `together` times each."""
+        loop, res = asyncio.get_running_loop(), {}
+        await asyncio.sleep(0.01)
+        single = {k: await self.ask(p, tokens) for k, p in PROMPTS.items()}
+        t0, busy = loop.time(), sum(e.busy for e in self.engines.values())
+        many = await asyncio.gather(*(self.ask(p, tokens) for _ in range(together) for p in PROMPTS.values()))
+        made, busy = sum(r["tokens"] for r in many), sum(e.busy for e in self.engines.values()) - busy
+        res["tok_s_one"] = round(sum(r["tokens"] - 1 for r in single.values()) / sum((r["tokens"] - 1) / r["decode_tok_s"] for r in single.values()), 2)
+        res["tok_s_all"] = round(made / (loop.time() - t0), 2)
+        res["ttft_ms"] = round(statistics.median(r["ttft_ms"] for k, r in single.items() if k != LONG))
+        res["ttft_long_ms"] = round(single[LONG]["ttft_ms"])
+        res["tok_per_compute_s"] = round(made / busy * 1000, 2)
+        res["tokens_per_pass"] = round(statistics.mean(r["tokens_per_pass"] for r in single.values()), 2)
+        res["tok_s_by_prompt"] = {k: r["decode_tok_s"] for k, r in single.items()}
+        self.single, self.many = single, many
+        return res
+
+
+def simulate(devices, tokens=128, together=1, **kw) -> tuple[dict, Network]:
+    async def go():
+        blin.router.time = blin.worker.time = clock
+        net = Network(devices, **kw)
+        res = await net.measure(tokens, together)
+        for r in [*net.single.values(), *net.many]:  # the speed must never change the answer
+            i = net.trace.which[tuple(net.router.encode(GenerateRequest(prompt=PROMPTS[k])))] if (k := next(
+                (k for k, q in net.single.items() if q is r), None)) else None
+            assert i is None or r["token_ids"] == net.trace.answers[i][:r["tokens"]].tolist(), "the answer changed"
+        for t in net.tasks:
+            t.cancel()
+        return res, net
+
+    with asyncio.Runner(loop_factory=Loop) as runner:
+        return runner.run(go())
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--model", default="qwen3.5-0.8b", choices=list(MODELS))
+    ap.add_argument("--quant", default="Q8_0")
+    ap.add_argument("--record", action="store_true")
+    ap.add_argument("--without", default="", help=f"switch optimizations off, separated by commas: {', '.join(OPTIMIZATIONS)}, "
+                                                  "and kernels: the engine as it was on CPUs")
+    ap.add_argument("--lines", help="a result of scripts/bench_network.py: same devices on the same layers")
+    ap.add_argument("--tokens", type=int, default=128)
+    ap.add_argument("--together", type=int, default=1, help="times each question is asked when all are asked at once")
+    a = ap.parse_args()
+    if a.record:
+        return record(a.model, a.quant)
+    devices, lines = compose_devices(), None
+    if a.lines:
+        run = json.loads(Path(a.lines).read_text())
+        lines = [[(d["name"], *d["layers"]) for d in line] for line in _lines(run["devices"])]
+    res, net = simulate(devices, a.tokens, a.together, model=a.model, quant=a.quant, lines=lines,
+                        without=[w for w in a.without.split(",") if w])
+    for line in net.lines:
+        print("line:", " → ".join(f"{name} [{l0},{l1})" for name, l0, l1 in line))
+    print(json.dumps(res, indent=1))
+
+
+def _lines(devices: list[dict]) -> list[list[dict]]:
+    """The lines of a finished run, from the layers of its devices."""
+    left, lines = sorted(devices, key=lambda d: d["layers"]), []
+    while left:
+        line, at = [], 0
+        while d := next((d for d in left if d["layers"][0] == at), None):
+            line.append(d)
+            left.remove(d)
+            at = d["layers"][1]
+        if not line:
+            break
+        lines.append(line)
+    return lines
+
+
+if __name__ == "__main__":
+    main()

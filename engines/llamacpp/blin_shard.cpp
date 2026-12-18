@@ -1,17 +1,18 @@
 // blin-shard: the BLIN engine (blin_engine.h) as a program, driven over stdin/stdout by blin/engines.py. One request at a time:
-//   "I\n"                         -> "OK 7\n" + n_embd n_vocab n_layer l0 l1 first last   (as float32)
-//   "F seq pos0 n in out\n" + x   -> "OK count\n" + count float32
-//        in : t = n int32 token ids (first shard only), h = n*n_embd float32 hidden states
-//        out: h = hidden states of the n tokens (non-last shard)
-//             l = logits of the last token, a = logits of every token (last shard)
-//             k = top-K of the last token: K ids, K logits, then logsumexp over the vocabulary
-//   "R seq\n"                     -> forget the sequence
-//   "T seq p\n"                   -> drop positions >= p; payload 1 if the memory could do it
-// Errors answer "ERR message\n" and keep the stream in sync.
+//   "I\n"          -> "OK 9\n" + n_embd n_vocab n_layer l0 l1 first last max_draft drafts   (as float32)
+//   "B jobs\n"     a pass of several sequences: for each job a line
+//        "seq pos n in out check draft min_p temperature seed\n"
+//        in: t = n int32 token ids (first shard), h = n*n_embd float32 hidden states, b = both, hidden states first
+//        out, check, draft...: blin_engine.h
+//        then their inputs, in the same order
+//                  -> "OK n1 n2 ...\n" + for each job n float32, or if n < 0 an error message of -n bytes
+//   "T seq p\n"    -> drop positions >= p, p < 0: forget the sequence; 1 if the memory could do it
+// Errors of a whole request answer "ERR message\n".
 #include "blin_engine.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 static void reply(const float * v, size_t n) {
@@ -27,60 +28,100 @@ static void fail(const char * msg) {
 
 int main(int argc, char ** argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: %s model.gguf l0 l1 [n_ctx=4096] [n_gpu_layers=99] [threads=0] [n_seq=1]\n", argv[0]);
+        fprintf(stderr, "usage: %s model.gguf l0 l1 [n_ctx=4096] [n_gpu_layers=99] [threads=0] [n_seq=1] [draft_vocab=-1]\n", argv[0]);
         return 1;
     }
     const int n_ctx = argc > 4 ? atoi(argv[4]) : 4096;
     blin_engine * e = blin_open(argv[1], atoi(argv[2]), atoi(argv[3]), n_ctx, argc > 5 ? atoi(argv[5]) : 99,
-                                argc > 6 ? atoi(argv[6]) : 0, argc > 7 ? atoi(argv[7]) : 1, 1);
+                                argc > 6 ? atoi(argv[6]) : 0, argc > 7 ? atoi(argv[7]) : 1, 1, argc > 8 ? atoi(argv[8]) : -1);
     if (!e) return 1;
     const blin_info f = blin_get_info(e);
 
     char line[256];
-    std::vector<int32_t> tok;
-    std::vector<float> emb;
     while (fgets(line, sizeof line, stdin)) {
         const char op = line[0];
         if (op == 'Q') {
             break;
         }
         if (op == 'I') {
-            const float v[] = {(float) f.n_embd, (float) f.n_vocab, (float) f.n_layer, (float) f.l0, (float) f.l1, (float) f.first, (float) f.last};
-            reply(v, 7);
+            const float v[] = {(float) f.n_embd, (float) f.n_vocab, (float) f.n_layer, (float) f.l0, (float) f.l1,
+                               (float) f.first, (float) f.last, (float) f.max_draft, (float) f.drafts};
+            reply(v, 9);
             continue;
         }
-        if (op == 'R' || op == 'T') {
+        if (op == 'T') {
             int s = -1, p = -1;
             sscanf(line + 1, "%d %d", &s, &p);
-            const float ok = (float) blin_trim(e, s, op == 'R' ? -1 : p);
+            const float ok = (float) blin_trim(e, s, p);
             reply(&ok, 1);
             continue;
         }
-        if (op != 'F') {
-            fail("unknown op");
+        // shortcut: the requests of the version before (one sequence, "F seq pos n in out" and "R seq"), for a validator
+        // still running while its engine is rebuilt. To remove once every validator has restarted.
+        if (op == 'R') {
+            const float ok = (float) blin_trim(e, atoi(line + 1), -1);
+            reply(&ok, 1);
+            continue;
+        }
+        const bool old = op == 'F';
+        const int n_jobs = old ? 1 : op == 'B' ? atoi(line + 1) : 0;
+        if (n_jobs < 1 || n_jobs > 1024) {
+            fail("unknown request");
             continue;
         }
 
-        int s, p0, n;
-        char in, o;
-        if (sscanf(line + 1, "%d %d %d %c %c", &s, &p0, &n, &in, &o) != 5 || n <= 0 || n > n_ctx || (in != 't' && in != 'h')) {
-            fail("bad header");  // payload size unknown: the client must not send one after a bad header
+        std::vector<blin_job> jobs(n_jobs);
+        std::vector<std::vector<int32_t>> tok(n_jobs);
+        std::vector<std::vector<float>> emb(n_jobs);
+        std::vector<char> in(n_jobs);
+        bool good = true;
+        for (int j = 0; good && j < n_jobs; ++j) {
+            blin_job & b = jobs[j];
+            unsigned long long seed = 0;
+            if (old) {
+                good = sscanf(line + 1, "%d %d %d %c %c", &b.seq, &b.pos, &b.n, &in[j], &b.out) == 5 && b.n > 0 && b.n <= n_ctx;
+                break;
+            }
+            good = fgets(line, sizeof line, stdin) &&
+                   sscanf(line, "%d %d %d %c %c %d %d %f %f %llu", &b.seq, &b.pos, &b.n, &in[j], &b.out, &b.check, &b.draft,
+                          &b.min_p, &b.temperature, &seed) == 10 &&
+                   b.n > 0 && b.n <= n_ctx && strchr("thb", in[j]);
+            b.seed = seed;
+        }
+        if (!good) {  // the size of the inputs is unknown: the stream cannot go on
+            fail("bad job");
+            break;
+        }
+        for (int j = 0; good && j < n_jobs; ++j) {
+            blin_job & b = jobs[j];
+            b.tok = nullptr;
+            b.emb = nullptr;
+            if (in[j] != 't') {
+                emb[j].resize((size_t) b.n * f.n_embd);
+                good = fread(emb[j].data(), sizeof(float), emb[j].size(), stdin) == emb[j].size();
+                b.emb = emb[j].data();
+            }
+            if (good && in[j] != 'h') {
+                tok[j].resize(b.n);
+                good = fread(tok[j].data(), sizeof(int32_t), b.n, stdin) == (size_t) b.n;
+                b.tok = tok[j].data();
+            }
+        }
+        if (!good) break;
+
+        blin_run(e, jobs.data(), n_jobs);
+        if (old && jobs[0].error) {
+            fail(jobs[0].error);
             continue;
         }
-        const bool tokens_in = in == 't';
-        if (tokens_in) {
-            tok.resize(n);
-            if (fread(tok.data(), sizeof(int32_t), n, stdin) != (size_t) n) break;
-        } else {
-            const size_t n_in = (size_t) n * f.n_embd;
-            emb.resize(n_in);
-            if (fread(emb.data(), sizeof(float), n_in, stdin) != n_in) break;
+        printf("OK");
+        for (const blin_job & b : jobs) printf(" %lld", b.error ? -(long long) strlen(b.error) : (long long) b.n_y);
+        printf("\n");
+        for (const blin_job & b : jobs) {
+            if (b.error) fwrite(b.error, 1, strlen(b.error), stdout);
+            else         fwrite(b.y, sizeof(float), b.n_y, stdout);
         }
-        const float * v;
-        size_t n_v;
-        const char * err = blin_forward(e, s, p0, n, tokens_in ? tok.data() : nullptr, tokens_in ? nullptr : emb.data(), o, &v, &n_v);
-        if (err) fail(err);
-        else     reply(v, n_v);
+        fflush(stdout);
     }
     blin_close(e);
     return 0;

@@ -18,7 +18,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from blin.engines import TOP_K, LlamaCppShard
+from blin.engines import TOP_K, LlamaCppShard, Spec
 from blin.planner import units
 
 TOL_HIDDEN = 0.08  # per request: median of its calls, and all of them but a few (see MAX_SPIKES)
@@ -80,19 +80,23 @@ class Auditor:
         return s
 
     def replay(self, l0: int, l1: int, calls: list) -> tuple[bool, str, dict]:
-        """calls: [(pos, x, out, y)] in order, as the miner received and answered them.
-        Returns (ok, explanation, sample): the sample is a few of the numbers compared, to show them."""
+        """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them, drafts and the
+        tokens taken back included. Returns (ok, explanation, sample): the sample is a few of the numbers
+        compared, to show them. The drafts a miner proposes are not judged: bad ones only slow its line down."""
         ref = self.shard(l0, l1)
         ref.reset(0)
         errs, seen = [], {}
         try:
-            for pos, x, out, y in calls:
-                want = ref.forward(0, pos, x, "h" if out == "h" else "l")
-                ok, err, why = check_call(out, y, want)
-                seen = sample(out, y, want) | {"calls": len(errs) + 1}
-                if not ok:
-                    return False, f"position {pos}: {why}", seen
-                errs.append(err)
+            for pos, x, out, y, check in calls:
+                want = ref.forward(0, pos, x, "h" if out == "h" else "a" if check else "l")
+                # speculation: scores after the last right token before the drafts, and after each draft it kept
+                pairs = zip(Spec.read(y).topk, want[-1 - check:] if check else [want]) if out == "s" else [(y, want)]
+                for sent, found in pairs:
+                    ok, err, why = check_call(out, sent, found)
+                    seen = sample(out, sent, found) | {"calls": len(errs) + 1}
+                    if not ok:
+                        return False, f"position {pos}: {why}", seen
+                    errs.append(err)
         finally:
             ref.reset(0)
         med, worst = float(np.median(errs)), max(errs)

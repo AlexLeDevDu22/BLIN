@@ -17,6 +17,7 @@ import urllib.request
 import bittensor as bt
 
 from blin import common
+from blin.timing import Timing
 from blin.worker import Holder, capabilities, device_resources, serve
 
 
@@ -51,9 +52,9 @@ async def run(a):
     gpu = platform.system() == "Darwin" and platform.machine() == "arm64" or bool(os.environ.get("BLIN_ENGINE"))
     # shortcut: miners serve GGUF weights with llama.cpp only; MLX miners need an MLX auditor (stage 3)
     # BLIN_SIM_SCALE: a whole simulation runs that many times slower, so that one laptop can run every device
-    slow = a.slow * float(os.environ.get("BLIN_SIM_SCALE") or 1)
+    timing = Timing(a.like, a.slow * float(os.environ.get("BLIN_SIM_SCALE") or 1)) if a.like else None
     holder = Holder("llama", a.threads or max(1, round(cpus)), 99 if gpu and not a.cpu else 0, cheat=a.cheat,
-                    slow=slow, idle=float(os.environ.get("BLIN_IDLE_UNLOAD") or 0))
+                    timing=timing, idle=float(os.environ.get("BLIN_IDLE_UNLOAD") or 0))
     hello = capabilities(a.label, a.mem_mib)
     if not holder.gpu_layers:
         hello["gpu"] = None
@@ -98,8 +99,10 @@ def main():
                                                    "or half of this machine's memory)")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: the cores available)")
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU")
+    ap.add_argument("--like", help="SIMULATION ONLY: take the time of another device for every pass: cpu or gpu, as "
+                                   "measured on a real one (blin/calibration)")
     ap.add_argument("--slow", type=float, default=1.0, metavar="FACTOR",
-                    help="SIMULATION ONLY: compute FACTOR times slower, as a slower device would")
+                    help="with --like: its speed, FACTOR times 0.7 ms per layer (a Raspberry Pi 5 is 4)")
     ap.add_argument("--cheat", type=float, nargs="?", const=0.0, metavar="AFTER",
                     help="TEST ONLY: answer without computing (after AFTER seconds of honest work), "
                          "to see the audits catch it")

@@ -4,11 +4,12 @@
 #
 # Speed: Docker caps a container's CPU time but cannot slow its cores down. A capped container runs
 # short computations at full speed, then stalls for the rest of each 100 ms period: nothing like a
-# slow device. So each device computes --slow times slower than one core of this machine instead, with
-# one engine thread: more threads than fast cores, and the whole simulation crawls. Rough factors; the raspberry-pi one is checked against a
-# real Pi 5 (docs/MEASURES.md).
+# slow device. So each device takes the time a real one was measured to take for the same pass: --like cpu (a
+# Raspberry Pi 5) or gpu (a MacBook's), --slow times 0.7 ms per layer. A Pi 5 is 4 (blin/timing.py).
 #
-# No device lends enough memory to run the whole model alone (1.5 GB with its six sequence slots), nor
+# Network: each device has its own round trip (RTT_MS) and upload speed (UP_MBIT), as on fiber, Wi-Fi or 4G.
+#
+# No device lends enough memory to run the whole model alone (1.6 GB with its six sequence slots), nor
 # even two thirds of it: every line of the demo is a team.
 #
 # Memory: a hard limit, without swap (memswap_limit = mem_limit). With swap, a device short of memory
@@ -63,7 +64,7 @@ services:
     environment: {<<: *env, BLIN_HOST: "${BLIN_HOST:-}"}
     # --demo: the dashboard may pick a line and compare; BLIN_SLOTS=1 runs version 0 (one request per line)
     command: [python, -m, blin.validator, --demo, --slots, "${BLIN_SLOTS:-6}", --tests, "${BLIN_TESTS:-on}",
-              --lab, "http://lab:8766", --audit-threads, "1", --sponsor, miner]
+              --lab, "http://lab:8766", --audit-threads, "1", --sponsor, miner, --without, "${BLIN_WITHOUT:-}"]
     # this machine only: the dashboard can start containers. BLIN_BIND=0.0.0.0 lets a phone on the same Wi-Fi join
     ports: ["${BLIN_BIND:-127.0.0.1}:${BLIN_PORT:-8765}:8765"]
     mem_limit: 2560m  # no CPU cap: a throttled validator would stall while timing the devices
@@ -80,45 +81,45 @@ services:
 
   gaming-pc:
     <<: *device
-    environment: {<<: *env, RTT_MS: "6"}
-    command: [python, -m, blin.miner, --hotkey, m1, --label, gaming-pc, --slow, "1.5"]
-    mem_limit: 960m
-    memswap_limit: 960m
+    environment: {<<: *env, RTT_MS: "6", UP_MBIT: "300"}
+    command: [python, -m, blin.miner, --hotkey, m1, --label, gaming-pc, --slow, "1.5", --like, gpu]
+    mem_limit: 1024m
+    memswap_limit: 1024m
 
   laptop:
     <<: *device
-    environment: {<<: *env, RTT_MS: "12"}
-    command: [python, -m, blin.miner, --hotkey, m2, --label, laptop, --slow, "2"]
-    mem_limit: 960m
-    memswap_limit: 960m
+    environment: {<<: *env, RTT_MS: "12", UP_MBIT: "100"}
+    command: [python, -m, blin.miner, --hotkey, m2, --label, laptop, --slow, "2", --like, gpu]
+    mem_limit: 1024m
+    memswap_limit: 1024m
 
   raspberry-pi:
     <<: *device
-    environment: {<<: *env, RTT_MS: "2"}
-    command: [python, -m, blin.miner, --hotkey, m3, --label, raspberry-pi, --slow, "4"]
-    mem_limit: 960m
-    memswap_limit: 960m
+    environment: {<<: *env, RTT_MS: "2", UP_MBIT: "100"}
+    command: [python, -m, blin.miner, --hotkey, m3, --label, raspberry-pi, --slow, "4", --like, "${BLIN_CPU:-cpu}"]
+    mem_limit: 1024m
+    memswap_limit: 1024m
 
   phone:
     <<: *device
-    environment: {<<: *env, RTT_MS: "35"}
-    command: [python, -m, blin.miner, --hotkey, m4, --label, phone, --slow, "3"]
-    mem_limit: 768m
-    memswap_limit: 768m
+    environment: {<<: *env, RTT_MS: "35", UP_MBIT: "15"}
+    command: [python, -m, blin.miner, --hotkey, m4, --label, phone, --slow, "3", --like, gpu]
+    mem_limit: 832m
+    memswap_limit: 832m
 
   tablet:
     <<: *device
-    environment: {<<: *env, RTT_MS: "20"}
-    command: [python, -m, blin.miner, --hotkey, m5, --label, tablet, --slow, "6"]
-    mem_limit: 704m
-    memswap_limit: 704m
+    environment: {<<: *env, RTT_MS: "20", UP_MBIT: "20"}
+    command: [python, -m, blin.miner, --hotkey, m5, --label, tablet, --slow, "6", --like, gpu]
+    mem_limit: 768m
+    memswap_limit: 768m
 
   pi-zero:
     <<: *device
-    environment: {<<: *env, RTT_MS: "8"}
-    command: [python, -m, blin.miner, --hotkey, m6, --label, pi-zero, --slow, "16"]
-    mem_limit: 576m
-    memswap_limit: 576m
+    environment: {<<: *env, RTT_MS: "8", UP_MBIT: "20"}
+    command: [python, -m, blin.miner, --hotkey, m6, --label, pi-zero, --slow, "16", --like, "${BLIN_CPU:-cpu}"]
+    mem_limit: 608m
+    memswap_limit: 608m
 
   cheater:  # scripts/demo.sh cheat: works honestly for 90 s, earns weight, then cheats and gets caught
     <<: *device

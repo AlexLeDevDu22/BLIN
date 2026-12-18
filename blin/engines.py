@@ -5,8 +5,10 @@ Every engine has the same interface, so one pipeline can mix devices and runtime
         x   : int32 token ids [n] on the first shard, float32 hidden states [n, n_embd] on the others
         out : "h" hidden states [n, n_embd] (non-last shard)
               "l" logits of the last token [n_vocab], "a" logits of every token [n, n_vocab]
-              "k" top-K of the last token: K ids, K logits, logsumexp (last shard)
+              "k" top-K of the last token: K ids, then K logits, best first (last shard)
     reset(seq)  forget a sequence
+LlamaCppShard can also take back its last tokens (a pos0 below what the sequence holds), run several
+sequences in one pass (run) and, on the last shard, check drafted tokens and draft the next ones (out "s").
 """
 
 import json
@@ -14,12 +16,15 @@ import os
 import socket
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 SHARD_BIN = ROOT / "engines/llamacpp/build/blin-shard"
-TOP_K = 20  # same as blin_shard.cpp
+TOP_K = 20  # same as blin_engine.h
+MAX_DRAFT = 16  # same as blin_engine.h: tokens of a pass that can be taken back
+DRAFT_VOCAB = 32768  # drafts are chosen among the first tokens of the vocabulary, the most frequent ones
 
 MODELS = {
     "qwen3.5-0.8b": {
@@ -39,7 +44,7 @@ def gguf_path(model: str, quant: str | None = None) -> str:
     return hf_hub_download(repo, name)
 
 
-HEAD_UBATCH = 64  # tokens per micro-batch on the last shard (blin_shard.cpp): sizes its logits buffer
+HEAD_OUTPUTS = 64  # tokens of a pass whose logits the last shard can give (blin_engine.cpp): sizes its buffer
 
 
 def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> dict:
@@ -56,29 +61,48 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
     meta = lambda key, default=None: r.fields[f"{arch}.{key}"].contents() if f"{arch}.{key}" in r.fields else default
     n_layer = meta("block_count") - meta("nextn_predict_layers", 0)  # the MTP block is not a trunk layer
     mib = 1 / 2**20
-    layer = [0.0] * n_layer
+    layer, mtp = [0.0] * n_layer, 0.0
     sizes = {}
     for t in r.tensors:
         if t.name.startswith("blk."):
             i = int(t.name.split(".")[1])
             if i < n_layer:
                 layer[i] += int(t.n_bytes) * mib
+            else:
+                mtp += int(t.n_bytes) * mib
         else:
             sizes[t.name] = int(t.n_bytes) * mib
     embed = sizes["token_embd.weight"]
     n_vocab = next(int(t.shape[-1]) for t in r.tensors if t.name == "token_embd.weight")
-    # tied embeddings: the last shard loads the table as its head; plus its logits buffer (blin_shard.cpp)
-    head = sizes.get("output.weight", embed) + n_vocab * HEAD_UBATCH * 4 * mib
+    # tied embeddings: the last shard loads the table as its head; plus its logits buffer (blin_engine.cpp)
+    head = sizes.get("output.weight", embed) + n_vocab * HEAD_OUTPUTS * 4 * mib
     kv = n_ctx * meta("attention.head_count_kv") * (meta("attention.key_length") + meta("attention.value_length")) * 2 * mib
     interval = meta("full_attention_interval")
     if interval:
         state, inner, groups = meta("ssm.state_size"), meta("ssm.inner_size"), meta("ssm.group_count")
-        rec = (meta("ssm.time_step_rank") * state * state + (meta("ssm.conv_kernel") - 1) * (inner + 2 * groups * state)) * 4 * mib
+        conv, keys = inner + 2 * groups * state, groups * state
+        # its state, and the inputs of the last MAX_DRAFT + 1 tokens, which it replays to take some of them back
+        pending = (MAX_DRAFT + 1) * (conv + keys + inner + 2 * meta("ssm.time_step_rank"))
+        rec = (meta("ssm.time_step_rank") * state * state + (meta("ssm.conv_kernel") - 1) * conv + pending) * 4 * mib
         ctx = [kv if (i + 1) % interval == 0 else rec * n_seq for i in range(n_layer)]
     else:
         ctx = [kv] * n_layer
     return {"model": model, "quant": quant, "n_layer": n_layer, "n_embd": meta("embedding_length"),
-            "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head}
+            "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head + (mtp and mtp + kv)}
+
+
+class Spec(NamedTuple):
+    """An output "s" of the last shard: what it kept of the drafts it checked, and the ones it proposes next."""
+    kept: int
+    topk: np.ndarray  # [kept + 1, 2 * TOP_K], like an output "k" after each token kept
+    drafts: np.ndarray  # token ids
+    p: np.ndarray  # probability of each one, knowing the ones before it are right
+
+    @classmethod
+    def read(cls, y: np.ndarray) -> "Spec":
+        kept, n, row = int(y[0]), int(y[1]), 2 * TOP_K
+        tail = y[len(y) - 2 * n:].reshape(n, 2)
+        return cls(kept, y[2:len(y) - 2 * n].reshape(-1, row), tail[:, 0].astype(np.int32), tail[:, 1])
 
 
 class RemoteEngine:
@@ -103,8 +127,10 @@ class RemoteEngine:
 class LlamaCppShard:
     """A blin-shard process (patched llama.cpp): Metal on Apple GPUs, native CPU kernels elsewhere."""
 
-    def __init__(self, gguf: str, l0: int, l1: int, n_ctx=4096, gpu_layers=99, threads=0, log=None, n_seq=1):
-        args = [gguf, str(l0), str(l1), str(n_ctx), str(gpu_layers), str(threads), str(n_seq)]
+    def __init__(self, gguf: str, l0: int, l1: int, n_ctx=4096, gpu_layers=99, threads=0, log=None, n_seq=1,
+                 draft_vocab=-1):
+        """draft_vocab, for the last shard: -1 no draft head, 0 drafts among the whole vocabulary, n its first n tokens."""
+        args = [gguf, str(l0), str(l1), str(n_ctx), str(gpu_layers), str(threads), str(n_seq), str(draft_vocab)]
         if remote := os.environ.get("BLIN_ENGINE"):
             self.p = RemoteEngine(remote, args)
         else:
@@ -112,32 +138,53 @@ class LlamaCppShard:
                                       stderr=log or subprocess.DEVNULL)
         info = self._call("I\n").astype(int)
         self.n_embd, self.n_vocab, self.n_layer, self.l0, self.l1 = map(int, info[:5])
-        self.first, self.last = bool(info[5]), bool(info[6])
+        self.first, self.last, self.max_draft, self.drafts = bool(info[5]), bool(info[6]), int(info[7]), bool(info[8])
 
-    def _call(self, header: str, payload: bytes = b"") -> np.ndarray:
-        self.p.stdin.write(header.encode() + payload)
+    def _ask(self, request: bytes) -> list[int]:
+        """Sends a request; returns the sizes announced in the answer, which is still to be read."""
+        self.p.stdin.write(request)
         self.p.stdin.flush()
         line = self.p.stdout.readline()
         if not line:
             raise RuntimeError(f"blin-shard exited (code {self.p.poll()})")
         if line.startswith(b"ERR"):
             raise RuntimeError(line[4:].decode().strip())
-        n = int(line.split()[1])
+        return [int(v) for v in line.split()[1:]]
+
+    def _call(self, request: str) -> np.ndarray:
+        n, = self._ask(request.encode())
         return np.frombuffer(self.p.stdout.read(4 * n), dtype=np.float32)
 
-    def forward(self, seq: int, pos0: int, x: np.ndarray, out: str) -> np.ndarray:
-        n = len(x)
-        if self.first:
-            payload, kind = np.ascontiguousarray(x, dtype=np.int32).tobytes(), "t"
-        else:
-            payload, kind = np.ascontiguousarray(x, dtype=np.float32).tobytes(), "h"
-        y = self._call(f"F {seq} {pos0} {n} {kind} {out}\n", payload)
-        if out == "h":
-            return y.reshape(n, self.n_embd)
-        return y.reshape(n, self.n_vocab) if out == "a" else y
+    def run(self, jobs: list[dict]) -> list:
+        """One pass of several sequences. A job: seq, pos, x, out, and for out "s" (blin_engine.h) the token ids
+        of x if x is hidden states, check, draft, min_p, temperature, seed. Returns its output for each, or its error."""
+        lines, inputs = [f"B {len(jobs)}\n"], []
+        for j in jobs:
+            x, ids, kind = j["x"], j.get("ids"), "t"
+            if not self.first:
+                inputs.append(np.ascontiguousarray(x, dtype=np.float32).tobytes())
+                x, kind = ids, "h" if ids is None else "b"
+            if x is not None:
+                inputs.append(np.ascontiguousarray(x, dtype=np.int32).tobytes())
+            lines.append(f"{j['seq']} {j['pos']} {len(j['x'])} {kind} {j['out']} {j.get('check', 0)} {j.get('draft', 0)} "
+                         f"{j.get('min_p', 0.0)} {j.get('temperature', 0.0)} {j.get('seed', 0)}\n")
+        sizes, results = self._ask("".join(lines).encode() + b"".join(inputs)), []
+        for j, n in zip(jobs, sizes, strict=True):
+            if n < 0:
+                results.append(RuntimeError(self.p.stdout.read(-n).decode()))
+                continue
+            y = np.frombuffer(self.p.stdout.read(4 * n), dtype=np.float32)
+            results.append(y.reshape(-1, self.n_embd) if j["out"] == "h" else y.reshape(-1, self.n_vocab) if j["out"] == "a" else y)
+        return results
+
+    def forward(self, seq: int, pos0: int, x: np.ndarray, out: str, **spec) -> np.ndarray:
+        y, = self.run([{"seq": seq, "pos": pos0, "x": x, "out": out, **spec}])
+        if isinstance(y, Exception):
+            raise y
+        return y
 
     def reset(self, seq: int):
-        self._call(f"R {seq}\n")
+        self._call(f"T {seq} -1\n")
 
     def close(self):
         if self.p.poll() is None:
@@ -205,8 +252,10 @@ class MlxShard:
         if out == "l":
             return np.array(last)
         ids = mx.argsort(-last)[:TOP_K]
-        return np.concatenate([np.array(ids, dtype=np.float32), np.array(last[ids]),
-                               np.array(mx.logsumexp(last), dtype=np.float32)[None]])
+        return np.concatenate([np.array(ids, dtype=np.float32), np.array(last[ids])])
+
+    def run(self, jobs: list[dict]) -> list:
+        return [self.forward(j["seq"], j["pos"], j["x"], j["out"]) for j in jobs]
 
     def reset(self, seq: int):
         self.caches.pop(seq, None)

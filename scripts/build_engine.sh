@@ -16,9 +16,10 @@ if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$LLAMA_COMMIT" ]; then
   git -C "$SRC" fetch -q --depth 1 origin "$LLAMA_COMMIT"
   git -C "$SRC" checkout -q --force "$LLAMA_COMMIT"
 fi
-if git -C "$SRC" apply --reverse --check "$PWD/$PATCH" 2>/dev/null; then
+if git -C "$SRC" diff | cmp -s - "$PATCH"; then
   echo "patch already applied"
-else
+else  # none, or the one of an older version of BLIN
+  git -C "$SRC" checkout -q --force "$LLAMA_COMMIT"
   git -C "$SRC" apply "$PWD/$PATCH"
 fi
 

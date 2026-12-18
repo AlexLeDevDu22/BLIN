@@ -32,8 +32,8 @@ loads = []
 class Engine:
     first, last, n_embd, n_layer, l0, l1 = True, True, 4, 24, 0, 24
 
-    def forward(self, seq, pos, x, out):
-        return np.zeros(3, np.float32)
+    def run(self, jobs):
+        return [np.zeros(3, np.float32) for _ in jobs]
 
     def reset(self, seq):
         pass

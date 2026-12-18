@@ -9,6 +9,7 @@
 # Settings: BLIN_SIM_SCALE=4 makes every device 4x slower (a fanless laptop stays cool longer),
 #           BLIN_TESTS=off starts without the validator's automatic questions (also a switch in the Lab),
 #           BLIN_ENGINE=off keeps the devices off the Mac's GPU (slower, and more memory),
+#           BLIN_WITHOUT=mtp,... switches optimizations off (blin/router.py), BLIN_CPU=cpu-start the faster CPU engine,
 #           BLIN_SLOTS=1 runs version 0 (one request per line) to compare, BLIN_NO_BROWSER=1 opens nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -51,5 +52,5 @@ case "${1:-}" in
   plug) dc start "${2:?which device?}";;
   logs) shift; dc logs -f --tail 50 "$@";;
   down) dc --profile cheat down --remove-orphans; stop_engine;;
-  *) sed -n '2,13p' "$0"; exit 1;;
+  *) sed -n '2,14p' "$0"; exit 1;;
 esac

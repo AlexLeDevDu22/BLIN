@@ -23,13 +23,17 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from blin.engines import MODELS, TOP_K
+from blin.engines import MODELS, TOP_K, Spec
 from blin.planner import O_MS, units
 from blin.wire import from_bytes, pack, to_bytes, unpack
 from blin.worker import forward_frame
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
 SLO_MS = 250  # users prefer lines that make a token faster than this
+# What makes the network faster (docs/PERFORMANCE.md). Each one can be switched off, to measure what it brings
+OPTIMIZATIONS = {
+    "mtp": "the last device of a line proposes the next tokens with the model's own draft head",
+}
 _ids = itertools.count()
 
 
@@ -146,14 +150,26 @@ class GenerateRequest(BaseModel):
     chat: bool = True
 
 
-def check_output(y: np.ndarray, last: bool):
+def check_topk(y: np.ndarray):
     """Rejects output no honest shard returns; whether the numbers are right is for the audits."""
-    if not np.isfinite(y).all():
-        raise ValueError("non-finite output")
-    if last:
-        ids, logits = y[:TOP_K], y[TOP_K:2 * TOP_K]
-        if len(y) < 2 * TOP_K or (ids < 0).any() or (ids != np.floor(ids)).any() or (np.diff(logits) > 0).any():
-            raise ValueError(f"malformed top-{TOP_K}")
+    ids, logits = y[..., :TOP_K], y[..., TOP_K:2 * TOP_K]
+    if y.shape[-1] < 2 * TOP_K or not np.isfinite(y).all() or (ids < 0).any() or (ids != np.floor(ids)).any() \
+            or (np.diff(logits) > 0).any():
+        raise ValueError(f"malformed top-{TOP_K}")
+
+
+def read_last(y: np.ndarray, out: str, check: int, draft: int) -> Spec:
+    """The answer of the last device of a line, whatever it was asked: malformed, it is refused."""
+    if out == "k":
+        check_topk(y)
+        return Spec(0, y[None], np.empty(0, np.int32), np.empty(0, np.float32))
+    if len(y) < 2 or not 0 <= y[0] <= check or not 0 <= y[1] <= draft or len(y) != 2 + (y[0] + 1) * 2 * TOP_K + 2 * y[1]:
+        raise ValueError("malformed speculation")
+    r = Spec.read(y)
+    check_topk(r.topk)
+    if not np.isfinite(r.p).all() or (r.drafts < 0).any():
+        raise ValueError("malformed drafts")
+    return r
 
 
 def shortest_chain(workers: list[Worker]) -> list[Worker] | None:
@@ -182,8 +198,38 @@ def disjoint_chains(workers: list[Worker]) -> list[list[Worker]]:
     return chains
 
 
+MASK = (1 << 64) - 1
+
+
+def mix(x):
+    """splitmix64, on an int or an array of uint64."""
+    if isinstance(x, int):
+        return int(mix(np.array([x & MASK], np.uint64))[0])
+    with np.errstate(over="ignore"):
+        x = x + np.uint64(0x9E3779B97F4A7C15)
+        x = (x ^ (x >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        x = (x ^ (x >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        return x ^ (x >> np.uint64(31))
+
+
+def scores(topk: np.ndarray, temperature: float, seed: int, pos: int) -> tuple[np.ndarray, np.ndarray]:
+    """The candidates for position `pos`, from the top-K before it, and their logits, noise included. The noise comes
+    from the seed, the position and the token id alone (Gumbel-max sampling): a request gets the same answer whoever
+    draws it, on any line, and however many drafted tokens a pass checks. Same function in blin_engine.cpp."""
+    ids, logits = topk[:TOP_K], topk[TOP_K:2 * TOP_K].astype(np.float64)
+    if temperature <= 0:
+        return ids, logits
+    u = ((mix(np.uint64(mix(seed ^ mix(pos))) ^ ids.astype(np.uint64)) >> np.uint64(11)).astype(np.float64) + 0.5) / 2**53
+    return ids, logits - temperature * np.log(-np.log(u))
+
+
+def choose(topk: np.ndarray, temperature: float, seed: int, pos: int) -> int:
+    ids, s = scores(topk, temperature, seed, pos)
+    return int(ids[np.argmax(s)])
+
+
 class Router:
-    def __init__(self, model: str, wire: str = "float16", slots: int = 1):
+    def __init__(self, model: str, wire: str = "float16", slots: int = 1, without=()):
         from transformers import AutoTokenizer
 
         self.model, self.wire = model, wire
@@ -197,6 +243,11 @@ class Router:
         self.on_failure = None  # callback(worker, error) when a worker fails a request
         self.trusted = lambda w: True  # whether a worker may serve user requests
         self.testing = True  # the validator's own requests, which a demo can switch off
+        if unknown := set(without) - set(OPTIMIZATIONS):
+            raise ValueError(f"no such optimization: {', '.join(unknown)}")
+        self.on = set(OPTIMIZATIONS) - set(without)
+        self.draft = 4 if "mtp" in self.on else 0  # tokens the last device of a line may propose for the next pass
+        self.min_p = 0.2  # it stops when the chance that all its proposals are right falls below this
 
     def tests_on(self, line: list[Worker]) -> bool:
         """Switched off, tests still prove a line with a new device: before that, it cannot serve users."""
@@ -301,8 +352,9 @@ class Router:
 
     async def generate(self, req: GenerateRequest, emit=None, audit: list | None = None, organic: bool = True,
                        chain: list[Worker] | None = None, want: list[int] | None = None) -> dict:
-        """Runs one generation. emit(kind, **data) streams progress; `audit`, if given, receives the work
-        of every device on the lines that wrote the answer: (worker, l0, l1, [(pos, input, out, output)])."""
+        """Runs one generation. emit(kind, **data) streams progress; `audit`, if given, receives the work of every
+        device on the lines that wrote the answer: (worker, l0, l1, calls, tokens the line made after the first),
+        each call being (pos, input, out, output, drafts to check)."""
         emit = emit or (lambda kind, **data: None)
         ids = self.encode(req)
         if req.max_tokens is None:
@@ -310,9 +362,9 @@ class Router:
         if len(ids) + req.max_tokens > self.max_ctx:  # before any miner sees it: a full context is not their fault
             raise HTTPException(400, f"the prompt ({len(ids)} tokens) and max_tokens ({req.max_tokens}) exceed "
                                      f"the {self.max_ctx} tokens of a request")
-        rng = np.random.default_rng(req.seed)
+        seed = (random.getrandbits(63) if req.seed is None else req.seed) & MASK
         out: list[int] = []
-        timing = {"t0": time.perf_counter(), "t_first": None, "decode_s": 0.0, "decoded": 0}
+        timing = {"t0": time.perf_counter(), "t_first": None, "decode_s": 0.0, "decoded": 0, "passes": 0}
         failovers = 0
         while True:
             c, k = (chain, 0) if chain else await self.acquire(organic, want=want)
@@ -326,10 +378,12 @@ class Router:
                 for w in c:
                     if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:
                         asyncio.create_task(self._wake(w))
+            before = timing["decoded"]
             try:
-                hops, done = await self._run(c, k, ids, out, req, rng, emit, log, timing, stop)
+                hops, done = await self._run(c, k, ids, out, req, seed, emit, log, timing, stop)
                 if audit is not None:
-                    audit += [(w, w.shard["l0"], w.shard["l1"], calls) for w, calls in log.items()]
+                    made = timing["decoded"] - before
+                    audit += [(w, w.shard["l0"], w.shard["l1"], calls, made) for w, calls in log.items()]
                 if done or not organic:
                     break
                 emit("moved", tokens=len(out))
@@ -361,60 +415,93 @@ class Router:
             "cut": len(out) >= req.max_tokens,
             "ttft_ms": round((t_first - timing["t0"]) * 1000, 1),
             "decode_tok_s": round(timing["decoded"] / timing["decode_s"], 2) if timing["decoded"] else None,
+            "tokens_per_pass": round(timing["decoded"] / timing["passes"], 2) if timing["passes"] else None,
             "wire_bytes_per_token_per_hop": c[0].shard["n_embd"] * np.dtype(self.wire).itemsize,
             "failovers": failovers,
             "chain": per_worker,
         }
 
-    async def _run(self, chain, k, ids, out, req, rng, emit, log, timing, stop=None) -> tuple[dict, bool]:
-        """Prefills the prompt and the tokens made so far, then decodes until done, or until stop() (False)."""
-        n_embd = chain[0].shard["n_embd"]
-        x, pos = np.array(ids + out, np.int32), 0
+    async def _run(self, chain, k, ids, out, req, seed, emit, log, timing, stop=None) -> tuple[dict, bool]:
+        """Prefills the prompt and the tokens made so far, then decodes until done, or until stop() (False).
+
+        A pass carries the last token and, behind it, drafts of the next ones (speculation): the line computes them
+        together, for little more than one token and the same time on the network. The last device says which drafts
+        were right and proposes the next ones; the router checks its choice on the scores. The next pass starts after
+        the last right token: every device then takes back the drafts that were refused."""
+        n_embd, last = chain[0].shard["n_embd"], chain[-1]
+        room = min(w.shard.get("max_draft") or 0 for w in chain)  # drafts a pass of this line can carry
+        x, pos, drafts = np.array(ids + out, np.int32), 0, []
         hops = {w: [] for w in chain}
         shown = self.tok.decode(out)
         while len(out) < req.max_tokens:
             if stop and stop():
                 return hops, False
-            n, t_step, detail = len(x), time.perf_counter(), []
+            n, t_step, detail, tokens = len(x), time.perf_counter(), [], x
+            draft = max(0, min(self.draft, room, req.max_tokens - len(out) - 2)) if last.shard.get("drafts") else 0
             for w in chain:
-                header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "k" if w.last else "h", "dtype": self.wire}
+                header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": self.wire}
+                payload = to_bytes(x, "int32" if w.first else self.wire)
+                if w.last:
+                    header["out"] = "s" if room else "k"
+                    if room:
+                        header |= {"check": len(drafts), "draft": draft, "min_p": self.min_p,
+                                   "temperature": req.temperature, "seed": seed}
+                        payload += b"" if w.first else to_bytes(tokens, "int32")
                 queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
                 t0 = time.perf_counter()
                 try:
                     # a decode hop that waits behind other requests (a prompt being read takes long) gets more time
-                    h, body = await w.call(header, to_bytes(x, "int32" if w.first else self.wire),
-                                           timeout=120 if n > 1 or queued else 20)
-                    y = np.frombuffer(body, np.float32) if w.last else from_bytes(body, self.wire, (n, n_embd))
-                    check_output(y, w.last)
+                    h, body = await w.call(header, payload, timeout=120 if pos == 0 or queued else 20)
+                    if w.last:
+                        y = np.frombuffer(body, np.float32)
+                        spec = read_last(y, header["out"], len(drafts), draft)
+                    else:
+                        y = from_bytes(body, self.wire, (n, n_embd))
+                        if not np.isfinite(y).all():
+                            raise ValueError("non-finite output")
                 except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
                     raise HopError(w, e) from e
                 dt = (time.perf_counter() - t0) * 1000
                 w.work.append((time.time(), min(dt, float(h.get("ms") or dt))))
                 if log is not None:
-                    log.setdefault(w, []).append((pos, x, header["out"], y))
-                if n == 1:
-                    if not queued:
+                    log.setdefault(w, []).append((pos, x, header["out"], y, len(drafts)))
+                if pos:
+                    if not queued and n == 1:
                         w.record(dt, h["ms"])
                     hops[w].append((dt, h["ms"]))
                 detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
                 x = y
-            if n > 1:
+            if pos == 0:
                 emit("prefill", n=n, detail=detail)
-            pos += n
-            tok = self.sample(x, req.temperature, rng)
+            # the tokens this pass proved: the drafts that were right, and the one that follows them
+            at, made, end = pos + n - len(drafts), [], False
+            for i, row in enumerate(spec.topk):
+                tok = choose(row, req.temperature, seed, at + i)
+                end = tok in self.eos
+                if end:
+                    break
+                made.append(tok)
+                if i == len(drafts) or tok != drafts[i]:
+                    break
+            agreed = len(made) == spec.kept + 1  # else its proposals continue something else
+            made = made[:req.max_tokens - len(out)]
             if timing["t_first"] is None:
                 timing["t_first"] = time.perf_counter()
-            elif n == 1:
+            elif pos:
                 timing["decode_s"] += time.perf_counter() - t_step
-                timing["decoded"] += 1
-            if tok in self.eos:
+                timing["decoded"] += len(made) + end
+                timing["passes"] += 1
+            out += made
+            if made:
+                text = self.tok.decode(out)
+                if not text.endswith("\ufffd"):  # wait for the rest of a multi-byte character
+                    emit("token", text=text[len(shown):], detail=detail, n=n, made=len(made))
+                    shown = text
+            if end or not made:
                 break
-            out.append(tok)
-            text = self.tok.decode(out)
-            if not text.endswith("�"):  # wait for the rest of a multi-byte character
-                emit("token", text=text[len(shown):], detail=detail, n=n)
-                shown = text
-            x = np.array([tok], np.int32)
+            pos = at + len(made) - 1
+            drafts = [int(t) for t in spec.drafts[:max(0, req.max_tokens - len(out) - 1)]] if agreed else []
+            x = np.array([out[-1], *drafts], np.int32)
         return hops, True
 
     @staticmethod
@@ -431,14 +518,6 @@ class Router:
                 await w.call({"op": "reset", "seq": k}, timeout=10)
             except Exception:  # a worker that failed is dropped anyway
                 pass
-
-    @staticmethod
-    def sample(topk: np.ndarray, temperature: float, rng) -> int:
-        ids, logits = topk[:TOP_K].astype(int), topk[TOP_K:2 * TOP_K].astype(np.float64)
-        if temperature <= 0:
-            return int(ids[0])
-        p = np.exp((logits - logits.max()) / temperature)
-        return int(rng.choice(ids, p=p / p.sum()))
 
 
 def make_app(router: Router) -> FastAPI:

@@ -102,8 +102,8 @@ assert len(chains) == 1 and len(chains[0]) == 3, "the slow big device lends its 
 
 # 7. the simulated network of docker/compose.yml: speed = --slow x 0.6 ms per layer,
 # fixed hop cost = RTT_MS + 1 ms, memory = 95 % of the container's limit
-COMPOSE = [("gaming-pc", 960, 1.5, 6), ("laptop", 960, 2, 12), ("raspberry-pi", 960, 4, 2),
-           ("phone", 768, 3, 35), ("tablet", 704, 6, 20), ("pi-zero", 576, 16, 8)]
+COMPOSE = [("gaming-pc", 1024, 1.5, 6), ("laptop", 1024, 2, 12), ("raspberry-pi", 1024, 4, 2),
+           ("phone", 832, 3, 35), ("tablet", 768, 6, 20), ("pi-zero", 608, 16, 8)]
 DEMO = [Device(i, mem * 0.95, slow * 0.6, rtt + 1) for i, mem, slow, rtt in COMPOSE]
 before, after = check(DEMO, V0, 1), check(DEMO)
 t0, t1 = total(before[0], 1), total(after[0])
@@ -137,10 +137,10 @@ def pay_of(devs, ids):
 
 
 honest, rest = s1["gaming-pc"][0], DEMO[1:]
-lies = [("as 2 half-speed hotkeys sharing its memory", [Device(f"gpc-{i}", 960 * 0.95, 1.8, 7) for i in range(2)]),
-        ("as 3 third-speed hotkeys sharing its memory", [Device(f"gpc-{i}", 960 * 0.95 / 3, 2.7, 7) for i in range(3)]),
-        ("as 4 hotkeys with 2.4 times its memory", [Device(f"gpc-{i}", 576 * 0.95, 3.6, 7) for i in range(4)]),
-        ("announcing itself 2x slower", [Device("gaming-pc", 960 * 0.95, 1.8, 7)])]
+lies = [("as 2 half-speed hotkeys sharing its memory", [Device(f"gpc-{i}", 1024 * 0.95, 1.8, 7) for i in range(2)]),
+        ("as 3 third-speed hotkeys sharing its memory", [Device(f"gpc-{i}", 1024 * 0.95 / 3, 2.7, 7) for i in range(3)]),
+        ("as 4 hotkeys with 2.4 times its memory", [Device(f"gpc-{i}", 608 * 0.95, 3.6, 7) for i in range(4)]),
+        ("announcing itself 2x slower", [Device("gaming-pc", 1024 * 0.95, 1.8, 7)])]
 for name, devs in lies:
     got = pay_of(devs + rest, [d.id for d in devs])
     print(f"   gaming-pc {name}: {got:.1%} of the pay (honest: {honest:.1%})")
@@ -155,7 +155,7 @@ assert got < s1["raspberry-pi"][0]
 for gone in DEMO:
     chains, standby = check([d for d in DEMO if d is not gone])
     assert not standby, f"without {gone.id}: {[d.id for d in standby]} have no work"
-for mem, slow, rtt in ((768, 3, 35), (576, 16, 8), (960, 4, 2), (576, 10, 60)):
+for mem, slow, rtt in ((832, 3, 35), (608, 16, 8), (1024, 4, 2), (608, 10, 60)):
     chains, standby = check(DEMO + [Device("new", mem * 0.95, slow * 0.6, rtt + 1)])
     assert not standby and total(chains) >= 0.85 * t1, f"new x{slow}: {standby}, {total(chains):.1f} tok/s"
 chains, standby = check(DEMO + [Device("far", 480, 40.0, 300)])

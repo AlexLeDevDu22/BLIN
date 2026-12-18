@@ -32,10 +32,10 @@ def record(chain, ids, steps=24):
     for _ in range(steps):
         for i, s in enumerate(chain):
             out = "k" if s.last else "h"
-            y = s.forward(0, pos, x, out)
+            y, = s.run([{"seq": 0, "pos": pos, "x": x, "out": out}])
             if out == "h":
                 y = from_bytes(to_bytes(y, "float16"), "float16", y.shape)
-            log[i].append((pos, x, out, y))
+            log[i].append((pos, x, out, y, 0))
             x = y
         pos += len(log[0][-1][1])
         x = np.array([int(x[0])], np.int32)
@@ -72,7 +72,7 @@ def main():
 
     def off_by(log, which, size):  # the same work, with some calls off by `size`
         noise = lambda y: (d := rng.normal(0, 1, y.shape)) * np.linalg.norm(y, axis=1, keepdims=True) / np.linalg.norm(d, axis=1, keepdims=True)
-        return [(p, x, out, (y + size * noise(y)).astype(np.float32) if i in which else y) for i, (p, x, out, y) in enumerate(log)]
+        return [(p, x, out, (y + size * noise(y)).astype(np.float32) if i in which else y, check) for i, (p, x, out, y, check) in enumerate(log)]
     log = record([a, b, c], ids)[1]
     for what, which, size, should in [("honest, one odd token", {5}, 0.12, True), ("cheats on one call in five", set(range(0, 24, 5)), 0.15, False),
                                       ("cheats on a single call, for good", {5}, 0.5, False), ("a lone call, 4-bit", {0}, 0.15, False)]:

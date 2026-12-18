@@ -51,7 +51,7 @@ def run(event, organic=True):
                                 organic, want=None if organic else [None])
     out = asyncio.run(go())
     assert not a.seqs and not b.seqs, "a slot was not given back"
-    return out, seen, [(w.name, l0, l1, sum(len(x) == 1 for _, x, _, _ in calls)) for w, l0, l1, calls in legs]
+    return out, seen, [(w.name, l0, l1, made) for w, l0, l1, _, made in legs]
 
 
 def replanned(w):

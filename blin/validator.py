@@ -39,7 +39,7 @@ from blin import common, devices
 from blin.audit import Auditor
 from blin.engines import MODELS, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SLOTS, Device, balance, capacity, depth, plan, units
-from blin.router import GenerateRequest, LocalWorker, Router, Worker
+from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.wire import pack, to_bytes, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
@@ -120,7 +120,7 @@ class Validator:
         self.wallet = common.wallet(a.wallet, a.hotkey)
         self.hotkey = self.wallet.hotkey.ss58_address
         self.netuid = common.netuid()
-        self.router = Router(a.model, a.wire, a.slots)
+        self.router = Router(a.model, a.wire, a.slots, [w for w in a.without.split(",") if w])
         self.router.max_ctx = CTX_PER_SEQ
         self.router.on_failure = self.failed
         self.router.trusted = lambda w: self.score(w).streak >= PROBATION
@@ -560,11 +560,11 @@ class Validator:
                 entry["chain"] = [x["uid"] for x in d["chain"]]
                 self.publish("request", dict(entry))
             elif kind == "token":
-                self.tok_times.append(time.time())
+                self.tok_times.extend([time.time()] * d["made"])
                 entry["text"] = (entry["text"] + d["text"])[-4000:]
-                entry["tokens"] += 1
+                entry["tokens"] += d["made"]
                 self.publish("pulse", {"req": entry["id"], "kind": entry["kind"], "chain": entry.get("chain"),
-                                       "detail": d["detail"], "n": d["n"], "text": d["text"]})
+                                       "detail": d["detail"], "n": d["n"], "made": d["made"], "text": d["text"]})
             elif kind == "prefill":
                 self.publish("prefill", {"req": entry["id"], "kind": entry["kind"], "chain": entry.get("chain"), **d})
             elif kind == "failover":
@@ -583,10 +583,10 @@ class Validator:
         entry.update(status="done", tokens=res["tokens"], tok_s=res["decode_tok_s"], ttft_ms=res["ttft_ms"],
                      text=res["text"][:4000])
         draws = []
-        for w, l0, l1, calls in audit:  # the request is complete: its miners are owed their layers for every token they made
+        for w, l0, l1, calls, made in audit:  # the request is complete: its miners are owed their layers for every token they made
             work = (w, l0, l1, calls, entry)
             if self.router.trusted(w):
-                self.score(w).earned += units(l0, l1, self.prof["n_layer"]) * sum(1 for _, x, _, _ in calls if len(x) == 1)
+                self.score(w).earned += units(l0, l1, self.prof["n_layer"]) * made
                 self.latest[w.hotkey] = work
             elif self.score(w).drawn < PROBATION_DRAWS:  # on probation: unpaid, and every request is drawn
                 draws.append(work)
@@ -1010,6 +1010,8 @@ def main():
                                                                        "own requests, but those that prove new devices")
     ap.add_argument("--lab", help="with --demo: URL of the simulation's controls (blin/lab.py)")
     ap.add_argument("--audit-threads", type=int, default=2)
+    ap.add_argument("--without", default="", help="switch optimizations off, to measure what they bring, separated by "
+                                                  f"commas: {', '.join(OPTIMIZATIONS)}")
     asyncio.run(Validator(ap.parse_args()).run())
 
 

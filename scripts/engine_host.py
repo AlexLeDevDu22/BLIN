@@ -26,7 +26,7 @@ async def serve(gguf: str, reader, writer):
     p = None
     try:
         path, *numbers = json.loads(await reader.readline())
-        if Path(path).name != Path(gguf).name or len(numbers) != 6:
+        if Path(path).name != Path(gguf).name or len(numbers) != 7:
             raise ValueError(f"not a shard of {Path(gguf).name}")
         p = await asyncio.create_subprocess_exec(str(SHARD_BIN), gguf, *(str(int(v)) for v in numbers), limit=1 << 20,
                                                  stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

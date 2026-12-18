@@ -28,9 +28,11 @@ COPIED_ENV = ("BT_NETWORK", "BLIN_NETWORK", "HF_HUB_OFFLINE", "BLIN_SIM_SCALE", 
 
 class Device(BaseModel):
     name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,23}$")
-    slow: float = Field(1, ge=1, le=64)  # times slower than this machine's cores
+    slow: float = Field(1, ge=1, le=64)  # times 0.7 ms per layer (blin/timing.py)
+    like: str | None = Field(None, pattern="^(cpu|gpu)$")  # None: as it was, gpu for a new device
     mem_mib: int = Field(768, ge=384, le=4096)
     rtt_ms: int = Field(10, ge=0, le=500)
+    up_mbit: int | None = Field(None, ge=1, le=10000)  # upload speed. None: as it was, 50 for a new device
     cheat: bool = False
 
 
@@ -62,6 +64,7 @@ def describe(box: dict) -> dict | None:
     arg = lambda flag, default=None: cmd[cmd.index(flag) + 1] if flag in cmd else default
     env = dict(e.split("=", 1) for e in box["Config"]["Env"] if "=" in e)
     return {"name": arg("--label"), "hotkey": arg("--hotkey"), "slow": float(arg("--slow", 1)),
+            "like": arg("--like", "gpu"), "up_mbit": int(env.get("UP_MBIT") or 50),
             "mem_mib": box["HostConfig"]["Memory"] >> 20,
             "rtt_ms": int(env.get("RTT_MS") or 0), "cheat": "--cheat" in cmd, "running": box["State"]["Running"],
             "id": box["Id"]}
@@ -75,9 +78,10 @@ def devices() -> dict[str, dict]:
 
 def container(d: Device, hotkey: str) -> dict:
     """The same container as the x-device services of docker/compose.yml."""
-    cmd = ["python", "-m", "blin.miner", "--hotkey", hotkey, "--label", d.name, "--slow", f"{d.slow:g}"]
+    cmd = ["python", "-m", "blin.miner", "--hotkey", hotkey, "--label", d.name, "--slow", f"{d.slow:g}",
+           "--like", d.like]
     return {"Image": "blin:dev", "Cmd": cmd + (["--cheat", "90"] if d.cheat else []),
-            "Env": [f"{k}={os.environ[k]}" for k in COPIED_ENV if k in os.environ] + [f"RTT_MS={d.rtt_ms}"],
+            "Env": [f"{k}={os.environ[k]}" for k in COPIED_ENV if k in os.environ] + [f"RTT_MS={d.rtt_ms}", f"UP_MBIT={d.up_mbit}"],
             # compose's labels: `docker compose stop NAME` and `down --remove-orphans` see it as theirs
             "Labels": {"com.docker.compose.project": PROJECT, "com.docker.compose.service": d.name,
                        "com.docker.compose.container-number": "1", "com.docker.compose.oneoff": "False"},
@@ -119,6 +123,7 @@ def put(d: Device):
         raise HTTPException(409, f"{MAX_DEVICES} devices at most on one computer: remove one first")
     if not old and d.name in ("chain", "model", "setup", "validator", "lab"):
         raise HTTPException(409, f"{d.name} is already part of the simulation: pick another name")
+    d.like, d.up_mbit = d.like or (old["like"] if old else "gpu"), d.up_mbit or (old["up_mbit"] if old else 50)
     hotkey = old["hotkey"] if old else register()
     if old:
         docker("DELETE", f"/containers/{old['id']}?force=1")

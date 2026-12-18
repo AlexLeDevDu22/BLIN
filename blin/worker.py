@@ -20,7 +20,8 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-from blin.engines import MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
+from blin.engines import DRAFT_VOCAB, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
+from blin.timing import Timing
 from blin.wire import from_bytes, pack, to_bytes, unpack
 
 
@@ -76,7 +77,7 @@ def load_shard(engine: str, model: str, quant: str, l0: int, l1: int, threads: i
         return MlxShard(MODELS[model]["mlx"], l0, l1), "mlx 4-bit"
     log = open(Path(tempfile.gettempdir()) / f"blin-shard-{os.getpid()}.log", "w")
     shard = LlamaCppShard(gguf_path(model, quant), l0, l1, n_ctx=n_ctx, gpu_layers=gpu_layers, threads=threads,
-                          log=log, n_seq=n_seq)
+                          log=log, n_seq=n_seq, draft_vocab=DRAFT_VOCAB)
     gpu = gpu_layers > 0 and platform.system() == "Darwin"
     return shard, f"llama.cpp {quant} " + ("metal" if gpu else f"cpu ×{threads or os.cpu_count()}")
 
@@ -85,11 +86,11 @@ def self_benchmark(engine, n_tokens=16) -> float:
     """Decode speed of this shard alone, in ms per token."""
     x0 = np.zeros(8, np.int32) if engine.first else np.zeros((8, engine.n_embd), np.float32)
     out = "k" if engine.last else "h"
-    engine.forward(0, 0, x0, out)
-    x1 = x0[:1]
+    step = lambda pos, x: engine.run([{"seq": 0, "pos": pos, "x": x, "out": out}])
+    step(0, x0)
     t0 = time.perf_counter()
     for i in range(n_tokens):
-        engine.forward(0, 8 + i, x1, out)
+        step(8 + i, x0[:1])
     engine.reset(0)
     return (time.perf_counter() - t0) * 1000 / n_tokens
 
@@ -97,6 +98,7 @@ def self_benchmark(engine, n_tokens=16) -> float:
 def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: int = 1) -> dict:
     return {"model": model, "quant": quant, "engine": backend, "l0": engine.l0, "l1": engine.l1,
             "n_layer": engine.n_layer, "n_embd": engine.n_embd, "first": engine.first, "last": engine.last,
+            "max_draft": getattr(engine, "max_draft", 0), "drafts": getattr(engine, "drafts", False),
             "n_seq": n_seq, "ms_per_token": round(ms, 2)}
 
 
@@ -110,55 +112,77 @@ class Cheat:
     def __getattr__(self, name):
         return getattr(self.engine, name)
 
-    def forward(self, seq, pos0, x, out):
-        if time.monotonic() < self.at:
-            return self.engine.forward(seq, pos0, x, out)
+    def run(self, jobs):
+        return self.engine.run(jobs) if time.monotonic() < self.at else list(map(self.fake, jobs))
+
+    def fake(self, job):
+        x, out = job["x"], job["out"]
         if out == "h":  # skips its layers: hands the input on (or noise, for the first shard)
             return x if not self.engine.first else self.rng.normal(0, 1, (len(x), self.engine.n_embd)).astype(np.float32)
         ids = self.rng.choice(self.engine.n_vocab, TOP_K, replace=False).astype(np.float32)
-        return np.concatenate([ids, np.sort(self.rng.normal(10, 2, TOP_K))[::-1].astype(np.float32), [12.0]]).astype(np.float32)
+        top = np.concatenate([ids, np.sort(self.rng.normal(10, 2, TOP_K))[::-1].astype(np.float32)])
+        return top if out == "k" else np.concatenate([np.zeros(2, np.float32), top])
+
+
+def pass_ms(timing: Timing, engine, jobs: list[dict], results: list) -> float:
+    """How long a simulated device takes for a pass that gave these results."""
+    sizes, outputs, drafts, reading = [len(j["x"]) for j in jobs], 0, [], 0.0
+    if engine.last:
+        outputs = sum(1 + j.get("check", 0) for j in jobs)
+        for j, y in zip(jobs, results):
+            if want := j.get("draft", 0):
+                drafts.append(min(want, int(y[1]) + 1))  # it stops one draft after the last good one
+                reading += timing.layer_ms(len(j["x"])) if j["pos"] == 0 else 0.0  # the draft head reads the prompt too
+    return timing.pass_ms(engine.l1 - engine.l0, sizes, outputs, drafts) + reading
 
 
 class Slow:
-    """Simulation only: computes `factor` times slower, as a slower device would. Docker can cap a
-    container's CPU time, not slow a core down: a capped container still runs a short burst at full speed.
+    """Simulation only: a pass takes as long as on the device it stands for (blin/timing.py). Docker can cap a
+    container's CPU time, not slow a core down: a capped container still runs a short burst at full speed."""
 
-    A call is stretched from the best time per token seen on this host (decode and prompt apart), so
-    that the hiccups of other containers sharing the host are added once, not multiplied by the factor."""
-
-    def __init__(self, engine, factor: float, best: dict):
-        self.engine, self.factor, self.best = engine, factor, best
+    def __init__(self, engine, timing: Timing):
+        self.engine, self.timing = engine, timing
 
     def __getattr__(self, name):
         return getattr(self.engine, name)
 
-    def forward(self, seq, pos0, x, out):
+    def run(self, jobs):
         t0 = time.perf_counter()
-        y = self.engine.forward(seq, pos0, x, out)
-        kind = len(x) == 1
-        per_token = self.best[kind] = min(self.best.get(kind, float("inf")), (time.perf_counter() - t0) / len(x))
-        time.sleep(per_token * len(x) * (self.factor - 1))
+        y = self.engine.run(jobs)
+        time.sleep(max(0.0, pass_ms(self.timing, self.engine, jobs, y) / 1000 - (time.perf_counter() - t0)))
         return y
+
+
+SPEC = ("check", "draft", "min_p", "temperature", "seed")  # speculation, blin_engine.h
+
+
+def read_job(engine, h: dict, payload: bytes) -> dict:
+    """The work a forward frame asks for (the arguments of engine.run)."""
+    job = {"seq": h["seq"], "pos": h["pos"], "out": h["out"], **{k: h[k] for k in SPEC if k in h}}
+    if engine.first:
+        return job | {"x": np.frombuffer(payload, np.int32)}
+    if h["out"] == "s":  # the token ids follow the hidden states
+        payload, ids = payload[:-4 * h["n"]], payload[-4 * h["n"]:]
+        job["ids"] = np.frombuffer(ids, np.int32)
+    return job | {"x": from_bytes(payload, h["dtype"], (h["n"], engine.n_embd))}
 
 
 def forward_frame(engine, h: dict, payload: bytes) -> bytes:
     """Runs one forward frame: decodes the input, computes, encodes the output."""
-    if engine.first:
-        x = np.frombuffer(payload, np.int32)
-    else:
-        x = from_bytes(payload, h["dtype"], (h["n"], engine.n_embd))
-    y = engine.forward(h["seq"], h["pos"], x, h["out"])
-    return to_bytes(y, h["dtype"]) if h["out"] == "h" else to_bytes(y, "float32")
+    y, = engine.run([read_job(engine, h, payload)])
+    if isinstance(y, Exception):
+        raise y
+    return to_bytes(y, h["dtype"] if h["out"] == "h" else "float32")
 
 
 class Holder:
     """The shard this worker holds, if any, and how to load another one."""
 
-    def __init__(self, engine_kind="llama", threads=0, gpu_layers=99, cheat: float | None = None, slow=1.0,
-                 idle: float = 0.0):
-        self.kind, self.threads, self.gpu_layers, self.slow = engine_kind, threads, gpu_layers, slow
+    def __init__(self, engine_kind="llama", threads=0, gpu_layers=99, cheat: float | None = None,
+                 timing: Timing | None = None, idle: float = 0.0):
+        self.kind, self.threads, self.gpu_layers, self.timing = engine_kind, threads, gpu_layers, timing
         self.idle = idle  # seconds without work after which the weights leave the memory (0: never)
-        self.args, self.best, self.active, self.used = None, {}, set(), time.monotonic()
+        self.args, self.active, self.used = None, set(), time.monotonic()
         self.cheat_at = None if cheat is None else time.monotonic() + cheat  # test only: when cheating starts
         self.engine, self.info = None, None
 
@@ -166,7 +190,7 @@ class Holder:
         self.unload()
         if l0 is None:
             return None
-        self.args, self.best = (self.kind, model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx, n_seq), {}
+        self.args = (self.kind, model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx, n_seq)
         engine, backend = self._open()
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
@@ -176,7 +200,7 @@ class Holder:
 
     def _open(self):
         engine, backend = load_shard(*self.args)
-        return Slow(engine, self.slow, self.best) if self.slow > 1 else engine, backend
+        return Slow(engine, self.timing) if self.timing else engine, backend
 
     def unload(self):
         if self.engine is not None:
@@ -211,6 +235,35 @@ class Holder:
             self.engine.reset(seq)
 
 
+async def session(ws, holder: Holder, run, on_welcome=None):
+    """Answers the frames of a connection, in order. run(fn, *args): calls fn where the device computes."""
+    async for frame in ws:
+        h, payload = unpack(frame)
+        if h["op"] == "welcome":
+            if on_welcome:
+                on_welcome(h)
+            continue
+        reply, body, t0 = {"id": h.get("id"), "ok": True}, b"", time.perf_counter()
+        try:
+            if h["op"] == "forward":
+                body = await run(holder.forward, h, payload)
+            elif h["op"] == "reset":
+                await run(holder.reset, h["seq"])
+            elif h["op"] == "wake":
+                await run(holder.wake)
+            elif h["op"] == "assign":
+                print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
+                      if h["l0"] is not None else "standby", flush=True)
+                reply["shard"] = await run(holder.load, h["model"], h["quant"], h["l0"], h["l1"],
+                                           h.get("n_ctx", 4096), h.get("n_seq", 1))
+            else:
+                raise ValueError(f"unknown op {h['op']}")
+        except Exception as e:  # report to the validator, keep serving
+            reply = {"id": h.get("id"), "ok": False, "error": f"{type(e).__name__}: {e}"}
+        reply["ms"] = (time.perf_counter() - t0) * 1000
+        await ws.send(pack(reply, body))
+
+
 async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0):
     """Serves the router or validator at `url`, reconnecting forever.
 
@@ -242,32 +295,7 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
                 print(f"connected to {url}", flush=True)
                 failures = 0
                 holder.active.clear()  # requests of a lost connection never come back
-                async for frame in ws:
-                    h, payload = unpack(frame)
-                    if h["op"] == "welcome":
-                        if on_welcome:
-                            on_welcome(h)
-                        continue
-                    reply, body, t0 = {"id": h.get("id"), "ok": True}, b"", time.perf_counter()
-                    try:
-                        if h["op"] == "forward":
-                            body = await loop.run_in_executor(compute, holder.forward, h, payload)
-                        elif h["op"] == "reset":
-                            await loop.run_in_executor(compute, holder.reset, h["seq"])
-                        elif h["op"] == "wake":
-                            await loop.run_in_executor(compute, holder.wake)
-                        elif h["op"] == "assign":
-                            print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
-                                  if h["l0"] is not None else "standby", flush=True)
-                            reply["shard"] = await loop.run_in_executor(
-                                compute, holder.load, h["model"], h["quant"], h["l0"], h["l1"],
-                                h.get("n_ctx", 4096), h.get("n_seq", 1))
-                        else:
-                            raise ValueError(f"unknown op {h['op']}")
-                    except Exception as e:  # report to the validator, keep serving
-                        reply = {"id": h.get("id"), "ok": False, "error": f"{type(e).__name__}: {e}"}
-                    reply["ms"] = (time.perf_counter() - t0) * 1000
-                    await ws.send(pack(reply, body))
+                await session(ws, holder, lambda fn, *args: loop.run_in_executor(compute, fn, *args), on_welcome)
         except (OSError, TimeoutError, websockets.WebSocketException) as e:
             failures += 1
             print(f"connection to {url} lost ({type(e).__name__}: {e}), retrying in 5 s", flush=True)
