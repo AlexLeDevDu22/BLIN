@@ -60,7 +60,7 @@ class Pipe:
 
 def rows(log) -> dict[int, np.ndarray]:
     """Position of a token -> the scores its line chose it from."""
-    return {pos + len(x) - check + i: row for pos, x, _, y, check in log[-1][3] if check >= 0
+    return {pos + len(x.read()) - check + i: row for pos, x, _, y, check in log[-1][3] if check >= 0
             for i, row in enumerate(Spec.read(y).topk)}
 
 
@@ -124,7 +124,7 @@ async def main():
     check(max(shared) > 1, "the devices compute several requests together")
 
     cost, log = router.pass_cost, []
-    router.pass_cost = lambda chain: (cost(chain)[0], 1e9)
+    router.pass_cost = lambda *a: (cost(*a)[0], 1e9)
     await ask(prompts[1], 0.0, log)
     router.pass_cost = cost
     check(max(len(Spec.read(y).drafts) for *_, y, n in log[-1][3] if n >= 0) == 1, "a round of drafts that costs too much is the last one")

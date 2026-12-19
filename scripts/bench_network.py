@@ -4,7 +4,8 @@
     uv run python scripts/bench_network.py --url http://localhost:8766 --label testnet
 
 First one question at a time, then a conversation, then a full network: every slot taken, a new question as soon as one
-ends. Greedy answers, so that two runs of the same network write the same text. Results go to docs/perf/<label>.json
+ends. Until then the validator asks nothing itself; last, one question at a time while it does, as on the real network.
+Greedy answers, so that two runs of the same network write the same text. Results go to docs/perf/<label>.json
 (docs/PERFORMANCE.md explains them).
 """
 import argparse
@@ -100,13 +101,14 @@ async def talk(url: str, tokens: int) -> list[dict]:
     return answers
 
 
-def summary(single: dict, chat: list[dict], full: float) -> dict:
+def speed(runs: list[dict]) -> float:
+    return round(sum(r["tokens"] - 1 for r in runs) / sum((r["tokens"] - 1) / r["decode_tok_s"] for r in runs), 2)
+
+
+def summary(single: dict, chat: list[dict], full: float, tested: list[dict]) -> dict:
     """The numbers of docs/PERFORMANCE.md."""
-    runs = [r for rs in single.values() for r in rs]
-    decoded = sum(r["tokens"] - 1 for r in runs)
-    seconds = sum((r["tokens"] - 1) / r["decode_tok_s"] for r in runs)
     short = [r["ttft_ms"] for k, rs in single.items() if k != LONG for r in rs]
-    return {"tok_s_one": round(decoded / seconds, 2),
+    return {"tok_s_one": speed([r for rs in single.values() for r in rs]), "tok_s_one_tested": speed(tested),
             "tok_s_by_prompt": {k: round(statistics.mean(r["decode_tok_s"] for r in rs), 2) for k, rs in single.items()},
             "tok_s_full": round(full, 2),
             "ttft_ms": round(statistics.median(short)), "ttft_long_ms": round(statistics.median(r["ttft_ms"] for r in single[LONG])),
@@ -134,12 +136,16 @@ async def main():
     users = sum(c["slots"] for c in st["chains"])
     full = await fill(a.url, users, a.tokens)
     print(f"full, {users} questions at once: {full:.2f} tok/s in all", flush=True)
+    call(a.url, "/api/testing", {"on": True})
+    await asyncio.sleep(WARM_S)
+    tested = [await ask(a.url, p, a.tokens) for p in PROMPTS.values()]
+    print(f"one question at a time while the validator tests the devices: {speed(tested)} tok/s", flush=True)
     out = {"label": a.label, "date": time.strftime("%Y-%m-%d %H:%M"),
            "commit": subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True).strip(),
            "model": st["model_name"], "quant": st["quant"], "network": st["network"],
            "devices": [{k: d.get(k) for k in ("name", "device", "engine", "layers", "unit_ms", "base_ms", "rtt_ms", "mem_mib")}
                        for d in st["devices"] if d.get("chain") is not None],
-           "summary": summary(single, chat, full), "single": single,
+           "summary": summary(single, chat, full, tested), "single": single,
            "chat": [{x: r.get(x) for x in ("tokens", "prompt_tokens", "cached_tokens", "decode_tok_s", "ttft_ms", "text")} for r in chat]}
     path = ROOT / "docs/perf" / f"{a.label}.json"
     path.write_text(json.dumps(out, indent=1, ensure_ascii=False))

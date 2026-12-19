@@ -755,8 +755,6 @@ class Validator:
                 inflight = max(len(w.seqs) for w in line)
                 if not self.router.tests_on(line) or not self.router.testing and inflight:
                     continue  # switched off: one short test at a time, only to prove a new device
-                if self.router.users and all(map(self.router.trusted, line)):
-                    continue  # users wait: their questions fill every line that can serve them
                 if self.a.slots == 1:  # version 0: one request per line, users first
                     if self.router.waiting or inflight:
                         continue

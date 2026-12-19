@@ -1,7 +1,8 @@
 # BLIN measurements
 
-Stage 1, measured on 14 December 2026. Every number comes from a script in this repository and can
-be reproduced (commands at the end).
+Measured from 14 to 19 December 2026. Every number comes from a script in this repository and can
+be reproduced (commands at the end). What each optimization brought to the whole network is in
+[PERFORMANCE.md](PERFORMANCE.md).
 
 **Setup**
 - Model: **Qwen3.5-0.8B**: 24 layers (18 Gated DeltaNet, 6 full attention), hidden size 1,024,
@@ -81,10 +82,22 @@ French, code), next-token prediction at every position.
 - **Mixing engines costs nothing**: every mix sits between the two pure engines.
 - **8-bit weights are near-lossless, 4-bit weights are not** (on this small model).
 
-**Wire format.** Hidden states travel as float16: 2,048 bytes per token per hop.
-- Largest hidden value at any of the 23 possible cuts: **5.9** (float16 limit: 65,504).
-- Faithfulness with Q8_0 weights: float16 wire KL 5.07e-4 vs float32 wire 5.08e-4 on Metal,
-  1.46e-3 vs 1.50e-3 on CPU. float16 costs no quality.
+**Wire format.** Hidden states travel as 8-bit integers, with one float16 scale for every 32 values: 1,088 bytes
+per token per hop. What fewer bits cost, against the float32 reference, with Q8_0 weights and three cuts in a row
+(18 December):
+
+| Wire | Bytes per token | Same next token | KL divergence |
+|---|---:|---:|---:|
+| float16 (until 18 December) | 2,048 | 99.0 % | 5.1e-4 |
+| **8 bits, a scale for 32 values** | **1,088** | **99.3 %** | **5.8e-4** |
+| 8 bits, a scale for 64 values | 1,056 | 99.0 % | 6.0e-4 |
+| 6 bits | 832 | 97.4 % | 1.8e-3 |
+| 5 bits | 704 | 94.1 % | 6.0e-3 |
+| 4 bits | 576 | 88.5 % | 2.6e-2 |
+
+- Below 8 bits the model no longer says the same thing: rejected.
+- Largest hidden value at any of the 23 possible cuts: **5.9** (float16 limit: 65,504), and float16 costs nothing
+  against float32: KL 5.07e-4 against 5.08e-4 on Metal, 1.46e-3 against 1.50e-3 on CPU.
 - On CPU, llama.cpp re-quantizes activations to 8 bits, so any perturbation (float16 rounding,
   or another chip) can flip a near-tie: a float16 and a float32 greedy generation forked once on
   the Mac CPU, never on Metal or on the Pi, with no loss of faithfulness.
@@ -119,7 +132,8 @@ generated token.
 | llama.cpp `[0,24)` CPU | 65.7 | 43.9 | 14.92 + 0.29 |
 
 A local hop costs about **0.3 ms**. The last shard is always the slowest: the output head (248k-word
-vocabulary) costs about as much as ten layers.
+vocabulary) costs about as much as ten layers, and as much as sixteen now that the same device also drafts
+the next tokens (section 9).
 
 **Mac + Raspberry Pi 5 over the internet**
 
@@ -141,8 +155,8 @@ vocabulary) costs about as much as ten layers.
 ## 6. Audits by replay
 
 The validator recomputes a miner's layers on its own CPU, on the inputs it recorded, and compares.
-Calibrated on honest devices of the running demo (miners on the Mac's GPU, reference on its CPU; 16,000
-calls with hidden states and 12,500 with logits), against cheats:
+The limits were set on honest devices of the running demo (miners on the Mac's GPU, reference on its CPU;
+16,000 calls with hidden states and 12,500 with logits), against cheats:
 
 | Shard | Honest | Mildest cheat measured | Threshold |
 |---|---:|---:|---:|
@@ -159,6 +173,20 @@ judges the request by its median.
 `tests/test_audit.py` passes the honest shards and catches the cheats (skipped layers, noise, invented
 answer, 4-bit weights), and checks that a few spikes pass when many, or one enormous, do not.
 
+**The whole text in one go** (19 December). The validator first replayed a request call by call, as the miner had
+computed it. It now reads the text of the request once, with one copy of the model that switches from one range of layers
+to another in 0.4 ms, and checks a last shard on 32 words in a row drawn at random:
+
+| Where the audits run | Before | Now | Audits per second |
+|---|---:|---:|---:|
+| Mac CPU, 2 threads | 363 ms | **237 ms** | 4.2 |
+| Mac CPU, 4 threads | | 155 ms | 6.3 |
+| Mac GPU | | **33 ms** | 27 |
+
+(8 layers and 284 tokens on average.) Five hundred devices are each checked every two minutes by two CPU cores. Honest
+devices stay as far from the limits as before: hidden states off by 1.9 % for the median call and 3.5 % for the worst of
+559 (limit: 8 % for the median of a request), logits by 0.10 and 0.33 over 1,280 words (limit: 0.6).
+
 **Memory.** The last shard computes the scores of all 248k words for a whole micro-batch of tokens:
 485 MiB at llama.cpp's default of 512 tokens, which got three of the validator's audit shards killed
 for lack of memory in Docker. At 64 tokens it is 61 MiB, and only the prompt is processed a little
@@ -166,8 +194,11 @@ slower, on that shard only.
 
 ## 7. Pipelined lines and fair pay (15 December)
 
-**Several requests in one line, bit for bit.** Each shard holds 6 sequence slots (llama.cpp
-`n_seq_max`), so a line works on up to 6 requests at once, like an assembly line.
+The planner has changed since: today's lines and pay are in [INCENTIVE.md](INCENTIVE.md) §3, and what they bring in
+[PERFORMANCE.md](PERFORMANCE.md). This section is how it began.
+
+**Several requests in one line, bit for bit.** Each shard held 6 sequence slots (llama.cpp
+`n_seq_max`; 8 to 16 today), so a line works on several requests at once, like an assembly line.
 `tests/test_pipeline.py` runs 3 prompts interleaved through a 2-shard line and compares each with
 the same prompt alone: top-20 ids and logits, and the hidden states between the shards, are
 **identical (error 0.0)** on CPU and on the Metal GPU. A slot reset mid-run does not disturb the
@@ -237,6 +268,45 @@ others work. Past six, the lines are full and the time grows with the number of 
 a network only goes further with more devices. The seconds are those of one simulated laptop; the shape is
 what carries over. The dashboard's Lab measures this curve again on any network (`/api/curve`).
 
+## 9. How long a pass takes a device (18 December)
+
+`scripts/calibrate.py` times the real engine on every shape of pass, on the Pi 5 (4 cores) and on the M5 (GPU). The
+planner, the router and the simulated devices all use these times (`blin/calibration/`, `blin/timing.py`), scaled to each
+device by what the validator measures. One layer of Qwen3.5-0.8B (Q8_0), milliseconds:
+
+| Pass | Raspberry Pi 5 | M5 GPU |
+|---|---:|---:|
+| 1 token | 2.45 | 0.245 |
+| 4 tokens (3 drafts to check) | 2.97 | 0.311 |
+| 8 tokens | 4.54 | 0.343 |
+| 64 tokens (a piece of prompt) | 22.5 | 1.13 |
+| 512 tokens | 211 | 5.61 |
+| 4 requests together, 1 token each | 4.15 | 0.389 |
+| 4 requests together, 4 tokens each | 8.61 | 0.606 |
+| Output head, 1 token | 19.0 | 2.07 |
+| One more draft (MTP block) | 5.6 | 0.86 |
+
+- **Checking 3 drafts costs 21 to 27 % more than computing one token**, for 2.2 tokens instead of 1 on average: this is why
+  speculation pays on every device, not only because of the network.
+- **Our CPU kernels** for small batches (`engines/llamacpp/`) took a token from 2.84 to 2.45 ms per layer on the Pi 5,
+  and four requests together from 5.60 to 4.15 ms.
+- The times were taken with 64 tokens already in memory: they are a little optimistic for long texts.
+
+## 10. What one relay can carry (19 December)
+
+The real router and real WebSockets, with devices that answer at once, on one core of the MacBook Air:
+
+| | Before | Now |
+|---|---:|---:|
+| Hops per second, 8 lines of 4 devices | 12,765 | **21,165** |
+| Hops per second, 32 lines of 3 devices | 12,911 | **18,412** |
+| Choosing a line among 8 | 1.08 ms | 0.32 ms |
+| Choosing a line among 512 | 49 ms | **1.75 ms** |
+
+The relay now hands hidden states on without decoding them, and looks closely at a sample of the lines only. A device
+makes about 32 hops per second at full load, so one process serves about **575 devices**. Hidden states make 5 KB per
+hop each way: 11 KB per token written.
+
 ## Reproduce
 
 ```bash
@@ -245,7 +315,8 @@ uv run python tests/test_reference.py          # sections 2 and 4 (add --gpu-lay
 uv run python tests/test_audit.py              # section 6
 uv run python tests/test_move.py               # section 7, an answer changes lines
 uv run python tests/test_pipeline.py           # section 7 (add --gpu-layers 99 for Metal)
-uv run python tests/test_planner.py            # section 7, plan and pay of the demo devices
+uv run python tests/test_planner.py            # section 7, plan and pay of the demo devices, today's planner
+uv run python scripts/calibrate.py             # section 9 (see the script's help)
 uv run python scripts/chip_gap.py dump in.npz  # section 4, chip gap (see the script's help)
 uv run python scripts/pipeline_bench.py "llama:0:24" "mlx:0:12 llama:12:24"   # section 5
 uv run python scripts/bench_engines.py mlx     # section 1 (llama.cpp: llama-bench)

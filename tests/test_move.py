@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -92,4 +93,54 @@ async def queue():
     assert not r.users and not r.waiting and not r.workers[0].seqs
 
 asyncio.run(queue())
+
+
+async def users_first():
+    """Validation fills the time that users leave on a device, and gives them its places."""
+    w, went = Fake("a", 0), []
+
+    async def validation(name, s):
+        async with w.between_users(s):
+            went.append(name)
+            await asyncio.sleep(0)
+    w.users[0] = time.perf_counter() + 10  # the next pass of a user comes in ten seconds
+    waits = [asyncio.create_task(validation(*v)) for v in (("6 s", 6), ("5 s", 5), ("too long", 11), ("leaves", 1), ("last", 1))]
+    await asyncio.sleep(0)
+    assert went == ["6 s"], went  # 6 + 5 would make the user wait
+    await asyncio.sleep(0.01)
+    assert went == ["6 s", "5 s"], went
+    waits[3].cancel()
+    w.users.clear()
+    w.let_in()
+    await asyncio.gather(*waits, return_exceptions=True)
+    assert went == ["6 s", "5 s", "too long", "last"] and not w.door and w.ahead == 0, (went, w.ahead)
+
+    r = Router("qwen3.5-0.8b", slots=2, without=OPTIMIZATIONS)
+    r.model, r.tok, r.eos, r.workers = "m", Tok(), set(), [w]
+    w.shard["n_seq"] = 2
+    ask = lambda organic: asyncio.create_task(r.generate(GenerateRequest(prompt="hi", max_tokens=25, chat=False), organic=organic))
+    tests = [ask(False)]
+    await asyncio.sleep(0.001)
+    users = [ask(True), ask(True)]  # one takes the place left, the other the place of the validation request
+    answers = await asyncio.wait_for(asyncio.gather(*users, *tests), 5)
+    assert [a["token_ids"] for a in answers[:2]] == [WORDS[:25]] * 2 and answers[2]["tokens"] < 25, answers
+    assert not w.seqs and not w.users and not w.door
+
+    # Users who come together fill every place, whatever line each of them likes best: nobody waits while one is free
+    async def slow(header, *_, **__):
+        await asyncio.sleep(60 if header["op"] == "forward" else 0)
+        return {"ok": True}, b""
+    r = Router("qwen3.5-0.8b", slots=4, without=OPTIMIZATIONS)
+    r.model, r.tok, r.eos, r.workers = "m", Tok(), set(), [Fake("a", 0), Fake("b", 1)]
+    for w in r.workers:
+        w.call, w.shard["n_seq"] = slow, 4
+    r.workers[1].base_ms = 50.0
+    tests = [ask(False) for _ in range(6)]
+    await asyncio.sleep(0.001)
+    assert [len(w.seqs) for w in r.workers] == [3, 3], "validation leaves the last place of a line"
+    places = await asyncio.wait_for(asyncio.gather(*(r.acquire() for _ in range(8))), 5)
+    assert len({(c[0].name, k) for c, k, _ in places}) == 8, places
+    await asyncio.gather(*tests)
+
+asyncio.run(users_first())
 print("ok")

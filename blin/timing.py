@@ -38,6 +38,7 @@ class Timing:
             b, n = map(int, key.split("x"))
             self.layer.setdefault(b, {})[n] = ms
         self.base, self.head, self.draft = points(c["base_ms"]), points(c["head_ms"]), points(c["draft_ms"])
+        self.lone = self.typical(3, 3, 3)[1]  # how many times longer a request takes alone than among three
 
     def typical(self, tokens: int, drafts: int, together: int) -> tuple[float, float, float]:
         """What the planner needs to know of a device whose passes carry `tokens` tokens, the last shard proposing

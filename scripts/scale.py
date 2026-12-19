@@ -2,6 +2,7 @@
 
     uv run python scripts/scale.py region --devices 100            # one region: the validator's own code on a virtual clock
     uv run python scripts/scale.py region --devices 100 --churn 5  # a device leaves and another joins every 5 seconds
+    uv run python scripts/scale.py region --demo --users 1         # the devices of the Docker simulation, one user
     uv run python scripts/scale.py world --devices 1000 1000000    # the whole Earth: regions, each planned by the real planner
     uv run python scripts/scale.py check --devices 1000000         # one of these regions, as the first command does it
 
@@ -17,7 +18,7 @@ import statistics
 import sys
 import time
 from argparse import Namespace
-from collections import deque
+from collections import Counter, deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -33,7 +34,7 @@ from blin.planner import CTX_PER_SEQ, SLOTS, Device, capacity, chain_ms, line_sl
 from blin.router import GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
 from blin.validator import PROBATION, Validator  # noqa: E402
-from scripts.bench import FRAME_MS, Engine, Link, Loop, Trace, clock  # noqa: E402
+from scripts.bench import FRAME_MS, Engine, Link, Loop, Trace, clock, compose_devices  # noqa: E402
 from scripts.bench_network import PROMPTS, TOKENS  # noqa: E402
 
 MODEL, QUANT = "qwen3.5-0.8b", "Q8_0"
@@ -139,7 +140,7 @@ class Region:
             quiet = 0.0 if busy or not all(v.router.trusted(w) for c in v.router.chains() for w in c) else quiet + 0.5
 
 
-async def region(devices: list[dict], churn: float, load: float, seconds: float, proven: bool = False) -> dict:
+async def region(devices: list[dict], churn: float, load: float, seconds: float, proven: bool = False, many: int | None = None) -> dict:
     loop, rng, n = asyncio.get_running_loop(), random.Random(1), len(devices)
     net, count = Region(devices, proven), itertools.count(n)
     t0 = loop.time()
@@ -151,6 +152,12 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
     slots = [line_slots(c, v.prof) for c in lines]
     promised = sum(capacity(c, net.n_layer, s) for c, s in zip(lines, slots))
     questions, done, made, failed, waits = itertools.cycle(PROMPTS.values()), [], [0, 0], [], []
+    paid, owe = Counter(), v.owe  # tokens of each line that its devices are owed, those of validation included
+
+    def count_paid(w, l0, l1, calls, tokens, entry):
+        paid[w.line] += tokens * (l0 == 0)
+        owe(w, l0, l1, calls, tokens, entry)
+    v.owe = count_paid
 
     def count_tokens(kind, **d):
         if kind == "token":
@@ -164,9 +171,10 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
             except Exception as e:
                 failed.append(str(getattr(e, "detail", e)))
                 await asyncio.sleep(1)
-    users = [asyncio.create_task(user()) for _ in range(max(1, round(load * sum(slots))))]
+    users = [asyncio.create_task(user()) for _ in range(max(1, round(load * sum(slots))) if many is None else many)]
     await asyncio.sleep(20)
     done.clear()
+    paid.clear()
     made[:], start, work, moves, audits = [0, 0], loop.time(), [], len(net.log), v.totals["audits"]
     while loop.time() < start + seconds:
         await asyncio.sleep(churn or 5)
@@ -182,8 +190,9 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
     return {"devices": n, "lines": len(lines), "devices per line": round(sum(map(len, lines)) / len(lines), 2), "places": sum(slots),
             "users": len(users), "formed in s": round(formed, 1), "tok_s": round(made[0] / took, 1), "passes_s": round(made[1] / took, 1),
             "passes_s promised by the planner": round(promised, 1),
-            "tok_s per user": round(statistics.median(r["decode_tok_s"] for r in done), 2),
-            "first word ms": round(statistics.median(r["ttft_ms"] for r in done)),
+            "tok_s of the lines, validation included": [round(x / took, 1) for _, x in sorted(paid.items())][:8],
+            "tok_s per user": round(statistics.median(r["decode_tok_s"] for r in done), 2) if done else None,
+            "first word ms": round(statistics.median(r["ttft_ms"] for r in done)) if done else None,
             "devices at work": round(statistics.mean(work), 3), "answers": len(done), "failed": failed,
             "answers that changed line": sum(r["failovers"] > 0 for r in done), "reloads": kinds.count("assign"),
             "audits per s": round((v.totals["audits"] - audits) / took, 1),
@@ -329,6 +338,8 @@ def main():
     ap.add_argument("--devices", type=int, nargs="+", default=[100])
     ap.add_argument("--churn", type=float, default=0.0, help="seconds between two changes: one device leaves, another joins")
     ap.add_argument("--load", type=float, default=1.0, help="share of the places taken")
+    ap.add_argument("--users", type=int, help="users at once, instead of --load")
+    ap.add_argument("--demo", action="store_true", help="region: the six devices of docker/compose.yml")
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--city", default="Seattle", help="check: the region around it")
     ap.add_argument("--sample", type=int, default=48, help="world: regions planned, at most")
@@ -351,8 +362,8 @@ def main():
         devices, proven = members(at, g, relay), True  # the first command shows how devices prove themselves
     else:
         rng = random.Random(0)
-        devices, proven = [device(rng, i) for i in range(n)], False
-    print(json.dumps(virtual(region(devices, a.churn, a.load, a.seconds, proven)) | {"took s": round(time.perf_counter() - t)}, indent=1))
+        devices, proven = compose_devices() if a.demo else [device(rng, i) for i in range(n)], False
+    print(json.dumps(virtual(region(devices, a.churn, a.load, a.seconds, proven, a.users)) | {"took s": round(time.perf_counter() - t)}, indent=1))
 
 
 if __name__ == "__main__":

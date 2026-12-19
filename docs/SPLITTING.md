@@ -86,13 +86,14 @@ float32 reference, next-token prediction on a 304-token text, Q8_0 weights:
 
 | Wire | Bytes per token | Same next token | KL divergence |
 |---|---:|---:|---:|
-| float16 (today) | 2,048 | 99.0 to 99.3 % | 5.1e-4 |
+| float16 | 2,048 | 99.0 to 99.3 % | 5.1e-4 |
 | int8, one scale per token | 1,028 | 98.0 to 99.0 % | 6.3e-4 to 8.9e-4 |
 | **int8, one scale per 64 values** | 1,088 | 99.0 to 99.3 % | **5.2e-4 to 5.7e-4** |
 
 (cuts after layers 4, 12 and 20; for scale, 4-bit weights cost a KL of 0.11.) Half the bytes, the same
 quality. The prompt can also flow in chunks, so that the second device starts on the first chunk while
 the first device sends the next: the transfer of a long prompt is then paid about once, not per hop.
+**Both are in the code since 18 December** (one scale for 32 values): [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Other ideas, judged
 
@@ -120,6 +121,10 @@ In order of gain on the internet:
 5. **Direct routing between devices**, once audits by sampling are designed.
 
 Tensor and expert parallelism over the internet: no.
+
+**State on 19 December:** 1 (with the draft head that ships with the model) and 2 are in the code. 3 became the choice
+of the line, by the time it needs to end the answer, and of a relay near its devices: in a star, the order of the devices
+changes nothing. The others are for later ([OPTIMIZATIONS.md](OPTIMIZATIONS.md)).
 
 ## Sources
 

@@ -86,13 +86,28 @@ scrap. In a balanced, full line every stage takes about c, and a device earns ab
 speed in layer-tokens per second, whoever its line-mates are.
 
 **Traffic keeps every line full.** Every 0.2 s, a line with fewer than d = min(S − 1, ⌈L / c⌉) requests in
-flight gets one more validation request (64 tokens, random prompt and seed). A user request takes a free
+flight gets one more validation request (64 tokens, random prompt and seed). A user request takes a
 slot on the proven line that should end its answer first: the time to read its prompt, then its passes
-with the requests already on that line. Validation never takes the last slot. When a user waits all the same, validation
-gives way: no request of its own starts on a proven line, and one under way ends at its next pass, its devices owed what
-they made. The place goes to the user who has waited the longest; a question asked meanwhile cannot take it. Every line
-therefore runs at its capacity whoever sends the traffic: users cannot move pay between lines, and the validator has no
-traffic to steer. *In code.*
+with the users already on that line. Validation never takes the last slot of a line, and gives its others when users
+need them: one of its requests ends at once, its devices owed what they made. When all the slots hold users, the next
+place goes to the one who has waited the longest; a question asked meanwhile cannot take it. Every line
+therefore works all the time whoever sends the traffic, and the validator has no traffic to steer. *In code.*
+
+**Users go first on every device.** The validator knows when the next pass of a user should come to a device: it
+timed the ones before. A pass of its own goes in only if it should be over by then, give or take 5 % of a pass.
+So validation fills the gaps, devices are paid for those gaps, and users keep most of their speed. On the demo network
+(simulated: `scripts/scale.py region --demo --users 1`), tokens per second for each user and for their line, validation
+included (validation alone has that line make 48):
+
+| Users | Each user, before | Each user, now | The line, before | The line, now |
+|---|---:|---:|---:|---:|
+| 1, asks all the time | 14.8 | **24.8** | 54 | 40 |
+| 1, reads 6 s between two questions | 14.5 | **24.5** | 52 | 47 |
+| 3, ask all the time | 15.4 | **21.3** | 64 | 59 |
+| 3, read 6 s between two questions | 15.0 | **24.4** | 59 | 47 |
+
+A user alone would have 29.2 without any validation. One who wanted to lower the pay of a line could take 17 % from it at
+most, by asking all the time. Miners are not told which passes are validation. *In code.*
 
 Demo network, modelled from `docker/compose.yml` (pay: `tests/test_planner.py` prints it; "busy now":
 the devices' engines on the virtual network of `scripts/bench.py`, every slot taken):
@@ -227,6 +242,7 @@ marks what is designed and scheduled before the final submission.
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
 | `O_MS` | 0.8 ms | fixed device cost per hop in the stage model |
 | `VALIDATION_TOKENS` | 64 | long enough to fill a line, short enough to vary prompts |
+| `LATE` | 0.05 | share of a pass that validation may make a user wait on a device: at 0.3 a user alone loses 15 % of its speed and the line makes 23 % more, at 0 the user gains 5 % and the line loses 10 % |
 | `--audit-rate` | 0.3 | audits of paid miners per completed request, at most: a small network does not keep the auditor busy for nothing |
 | `IDLE_AUDIT_S` | 10 s | however few the requests, one paid miner is audited this often: pay keeps flowing at low traffic |
 | `BLOCK` | 32 words | part of an answer whose scores are checked, for a last shard: the output head is most of its cost |
@@ -258,7 +274,7 @@ marks what is designed and scheduled before the final submission.
    rule that gives them less is beaten by splitting.
 6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
    pruning removes the lowest-earning, so the smallest, devices first.
-7. **User latency.** Validation leaves its place to a user who waits for one, but until then an answer shares its line
-   with test requests. Priority dispatch (user frames first) is designed and does not change pay.
+7. **A user alone lowers the pay of a line by up to 17 %** (§3): the devices wait for the passes of the user, and
+   validation cannot fill every gap. Letting validation make users wait longer would give it back, at their expense.
 8. **The demo numbers in §3 are a model** of `docker/compose.yml`, where devices sleep instead of
    computing; [MEASURES.md](MEASURES.md) publishes what is measured live.
