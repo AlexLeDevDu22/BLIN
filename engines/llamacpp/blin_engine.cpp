@@ -116,7 +116,7 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
     llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = n_gpu_layers;
     mp.load_mtp     = draft_vocab >= 0;  // the loader skips it on a shard without the last layer, below
-    if (!use_mmap) {
+    if (!use_mmap && n_gpu_layers != 0) {  // on the CPU the draft head reads words in the mapped file: not in the packed head
         mp.load_mode = LLAMA_LOAD_MODE_NONE;
     }
     llama_model * model = llama_model_load_from_file(gguf, mp);

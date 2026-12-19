@@ -67,7 +67,7 @@ How each works, with its equations: [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 nothing. 300 s for each full network, mean of two starts. From the planner on, the two agree within 3 % for one user. With
 every place taken, Docker is up to 10 % lower: the Mac plays six devices at once and cannot always keep up with them.
 
-| Step | One user, tok/s | Every place taken, tok/s | First word | 500 words | Next question | Tokens per trip | Tokens per second of computing |
+| Step | One user, tok/s | Every place taken, tok/s | First word | 500 words | Next question | Tokens per trip (mean of the ten questions) | Tokens per second of computing |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Start | 8.3 | 65.2 | 462 ms | 3,736 ms | 2,364 ms | 1.00 | 12.6 |
 | + Planner | 14.2 | 71.3 | 212 | 1,101 | 716 | 1.00 | 13.8 |

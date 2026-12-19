@@ -75,6 +75,17 @@ struct CoreTests {
         }
     }
 
+    /// Both ends of the model open on this machine and compute, the last one with its draft head: without a GPU, as in the
+    /// simulator, opening it once crashed the app. Needs the model file:
+    /// TEST_RUNNER_BLIN_GGUF=/path/to/Qwen3.5-0.8B-Q8_0.gguf xcodebuild test -project ios/BLIN.xcodeproj -scheme BLIN -destination ...
+    @Test(.enabled(if: gguf != nil), arguments: [(0, 2), (22, 24)])
+    func bothEndsOfTheModelCompute(_ l0: Int, _ l1: Int) async throws {
+        let shard = try await Shard.open(URL(filePath: Self.gguf!), l0, l1, context: 8 * 1024, slots: 8)
+        #expect((shard.info.first != 0, shard.info.last != 0, shard.info.drafts != 0) == (l0 == 0, l1 == 24, l1 == 24))
+        #expect(try await shard.benchmark() > 0)
+    }
+    private static let gguf = ProcessInfo.processInfo.environment["BLIN_GGUF"]
+
     @Test func titleMarksAreHidden() {
         #expect(String(AttributedString.answer("Why:\n### 1. The **sun**\nC# stays").characters) == "Why:\n1. The sun\nC# stays")
     }

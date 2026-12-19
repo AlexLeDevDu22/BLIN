@@ -64,6 +64,9 @@ NETUID=$(cat .localnet/netuid)
 root AdminUtils.sudo_set_network_pow_registration_allowed "{\"netuid\": $NETUID, \"registration_allowed\": true}"
 root AdminUtils.sudo_set_min_difficulty "{\"netuid\": $NETUID, \"min_difficulty\": 10000}"
 root AdminUtils.sudo_set_difficulty "{\"netuid\": $NETUID, \"difficulty\": 10000}"
+# A phone pays its registration. On a new chain the price falls by half every 10 blocks here, so that it soon is one
+# that the validator accepts (MAX_BURN, blin/devices.py): at the default pace a phone was refused for 10 minutes.
+root AdminUtils.sudo_set_burn_half_life "{\"netuid\": $NETUID, \"burn_half_life\": 10}"
 
 hotkey() { python3 -c "import json;print(json.load(open('$BT_WALLET_PATH/$1/hotkeys/$2'))['ss58Address'])"; }
 registered() { btcli query metagraph --netuid "$NETUID" --json | grep -q "$(hotkey "$1" "$2")"; }

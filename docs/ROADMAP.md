@@ -284,7 +284,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 
 **3.0 Le point de départ**
 - [x] Banc de mesure reproductible sur le simulateur (mêmes questions, mêmes appareils) : tokens/s pour une question, tokens/s au total quand toutes les places sont prises, temps avant le premier mot — *Extra* → `scripts/bench_network.py` sur Docker (chaque appareil simulé met le temps **mesuré** sur un vrai Pi 5 ou une vraie puce M5), et `scripts/bench.py` sur une horloge virtuelle, insensible à la chaleur du Mac
-- [ ] Performances de départ notées dans `docs/PERFORMANCE.md` — *Medium*
+- [x] Performances de départ notées dans `docs/PERFORMANCE.md` — *Medium* → 9,5 tok/s pour un utilisateur, 56 tok/s réseau plein, premier mot en 0,45 s (4,1 s pour 500 mots à lire)
 
 **3.1 Plusieurs tokens par aller-retour (décodage spéculatif)**
 - [x] B2 — Tête MTP de Qwen3.5 sur le dernier appareil : il propose les mots suivants, la ligne les vérifie en un passage — *Max* → vitesse d'un utilisateur ×1,8 ; il a fallu apprendre à notre moteur à revenir en arrière dans les couches récurrentes
@@ -318,14 +318,14 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 - [ ] C5 — Le meilleur moteur par puce et par phase — *Extra* → fait pour le client Python (MLX sur Mac, llama.cpp sur CPU) ; MLX dans l'appli Mac et iPhone : pas fait
 
 **3.6 Le résultat**
-- [ ] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra*
+- [x] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra* → `docs/perf/curve.jpg` (page à animer : `scripts/video/curve.html`). *(19 déc. : un utilisateur ×2,8, réseau plein ×2,6, premier mot d'une longue question 4,7 fois plus tôt, question suivante d'une conversation 14 fois plus tôt)*
 - [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra*
 
 **✅ Pour valider l'étape 3**
-- [ ] Chaque optimisation gardée a un gain **mesuré**, comparé au modèle de `scripts/split_cost.py` quand il existe.
-- [ ] Le test de référence passe toujours (la spéculation ne change aucun mot ; l'int8 reste dans l'écart mesuré et noté).
-- [ ] Les contrôles par rejeu restent valides avec tout activé.
-- [ ] Ce qui n'a pas marché est écrit, avec la raison.
+- [x] Chaque optimisation gardée a un gain **mesuré**, comparé au modèle de `scripts/split_cost.py` quand il existe. *(19 déc. : neuf étapes mesurées une par une, puis le réseau final privé de chacune. Le modèle n'existait que pour la spéculation : ×1,9 prévu, ×1,75 mesuré avec la tête MTP seule, car un passage ramène 2,2 mots et non 3)*
+- [x] Le test de référence passe toujours (la spéculation ne change aucun mot ; l'int8 reste dans l'écart mesuré et noté). *(19 déc. : `test_reference` et `test_speculation`, sur carte graphique et sur processeur)*
+- [x] Les contrôles par rejeu restent valides avec tout activé. *(19 déc. : `test_audit`, `test_speculation`, et `test_subnet` sur la simulation Docker : aucun appareil honnête accusé, le tricheur attrapé en 172 s)*
+- [x] Ce qui n'a pas marché est écrit, avec la raison. *(`docs/PERFORMANCE.md`, « What we tried and did not keep » : 13 idées)*
 - [ ] `docs/OPTIMIZATIONS.md` est à jour : ✅ avec le chiffre mesuré, ou ❌ avec la raison.
 
 ---
@@ -333,7 +333,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 ### Étape 4 — Le vrai mécanisme (3–8 janv.) — niveau par défaut : **Extra**
 Elle passe après l'optimisation pour une raison technique : la spéculation, les lots et l'int8 changent ce qu'un appareil calcule, donc ce qu'on paie et ce qu'on contrôle. On écrit la version finale du mécanisme sur le moteur final. **Elle reste obligatoire avant la présentation : 30 % de la note.**
 - [ ] Fonction de score complète, conforme à `INCENTIVE.md` — *Max*
-- [ ] Paie et contrôles adaptés à la spéculation : seuls les tokens **gardés** sont payés, le contrôle rejoue aussi les retours en arrière — *Max*
+- [x] Paie et contrôles adaptés à la spéculation : seuls les tokens **gardés** sont payés, le contrôle rejoue aussi les retours en arrière — *Max* → fait avec la spéculation *(19 déc. : `tests/test_speculation.py` vérifie les deux)*
 - [ ] Endpoint compatible OpenAI (le point d'entrée des clients) — *Extra*
 - [x] Vérification par recalcul ponctuel d'une tranche — *Max* → `blin/audit.py`, période d'essai, seuils calibrés (`docs/INCENTIVE.md` §2)
 - [x] Mineur tricheur de démo, détecté et pénalisé — *Extra* → `scripts/demo.sh cheat` : honnête 90 s (poids 0,067 gagné), puis attrapé au premier contrôle, poids retombé à 0 *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*

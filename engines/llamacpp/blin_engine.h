@@ -47,7 +47,7 @@ typedef struct {
 } blin_job;
 
 // Loads only the layers [l0, l1) of the file (l1 < 0: up to the last). NULL if it fails.
-// use_mmap = 0 reads them into memory: the file may then have holes where the other layers would be.
+// use_mmap = 0, on a GPU only, reads them into memory: the file may then have holes where the other layers would be.
 // draft_vocab, for the last shard: -1 = no draft head, 0 = drafts among the whole vocabulary, n = among the first n tokens.
 blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_layers, int threads, int n_seq, int use_mmap,
                         int draft_vocab);
