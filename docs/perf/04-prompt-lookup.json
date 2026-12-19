@@ -1,0 +1,912 @@
+{
+ "label": "04-prompt-lookup",
+ "date": "2026-12-19 09:37",
+ "commit": "6a10fd7",
+ "model": "Qwen3.5-0.8B",
+ "quant": "Q8_0",
+ "network": "ws://chain:9944",
+ "devices": [
+  {
+   "name": "raspberry-pi",
+   "device": "Linux aarch64",
+   "engine": "llama.cpp Q8_0 cpu ×1",
+   "layers": [
+    23,
+    24
+   ],
+   "unit_ms": 2.8,
+   "base_ms": 3.75,
+   "rtt_ms": 3.83,
+   "mem_mib": 973
+  },
+  {
+   "name": "gaming-pc",
+   "device": "Linux aarch64",
+   "engine": "llama.cpp Q8_0 cpu ×1",
+   "layers": [
+    13,
+    24
+   ],
+   "unit_ms": 1.22,
+   "base_ms": 6.83,
+   "rtt_ms": 7.74,
+   "mem_mib": 973
+  },
+  {
+   "name": "pi-zero",
+   "device": "Linux aarch64",
+   "engine": "llama.cpp Q8_0 cpu ×1",
+   "layers": [
+    0,
+    2
+   ],
+   "unit_ms": 10.36,
+   "base_ms": 10.74,
+   "rtt_ms": 9.01,
+   "mem_mib": 578
+  },
+  {
+   "name": "laptop",
+   "device": "Linux aarch64",
+   "engine": "llama.cpp Q8_0 cpu ×1",
+   "layers": [
+    0,
+    13
+   ],
+   "unit_ms": 1.68,
+   "base_ms": 12.66,
+   "rtt_ms": 12.75,
+   "mem_mib": 973
+  },
+  {
+   "name": "tablet",
+   "device": "Linux aarch64",
+   "engine": "llama.cpp Q8_0 cpu ×1",
+   "layers": [
+    14,
+    23
+   ],
+   "unit_ms": 4.71,
+   "base_ms": 19.18,
+   "rtt_ms": 7.25,
+   "mem_mib": 730
+  },
+  {
+   "name": "phone",
+   "device": "Linux aarch64",
+   "engine": "llama.cpp Q8_0 cpu ×1",
+   "layers": [
+    2,
+    14
+   ],
+   "unit_ms": 2.52,
+   "base_ms": 25.51,
+   "rtt_ms": 28.16,
+   "mem_mib": 790
+  }
+ ],
+ "summary": {
+  "tok_s_one": 25.68,
+  "tok_s_one_tested": 26.87,
+  "tok_s_by_prompt": {
+   "chat": 21.23,
+   "story": 18.81,
+   "reasoning": 28.98,
+   "code": 29.42,
+   "french": 18.84,
+   "edit": 89.91,
+   "extract": 45.8,
+   "translate": 16.54,
+   "summary": 27.62,
+   "long": 26.41
+  },
+  "tok_s_full": 92.87,
+  "ttft_ms": 222,
+  "ttft_long_ms": 1310,
+  "ttft_chat_ms": 831
+ },
+ "single": {
+  "chat": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 27,
+    "decode_tok_s": 21.25,
+    "ttft_ms": 196.0,
+    "text": "Imagine the sky is a giant, fluffy cloud made of tiny, colorful balloons! 🎈\n\nHere is the simple science behind why the sky looks blue:\n\n1.  **The Sun is a Hot, Bright Star:** The sun is like a giant, glowing fireball. It is very hot, which means it is very hot.\n2.  **The Sun Makes Tiny Particles:** Because the sun is so hot, it pushes tiny, invisible particles (atoms) out of the air around it. These particles are like tiny dust motes in the air.\n3.  **The Sun Makes the Sky Blue:**",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 41.66,
+      "compute_ms": 24.69,
+      "network_ms": 16.97
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 45.75,
+      "compute_ms": 35.77,
+      "network_ms": 9.98
+     }
+    ],
+    "tokens_per_pass": 1.87
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 27,
+    "decode_tok_s": 21.21,
+    "ttft_ms": 169.6,
+    "text": "Imagine the sky is a giant, fluffy cloud made of tiny, colorful balloons! 🎈\n\nHere is the simple science behind why the sky looks blue:\n\n1.  **The Sun is a Hot, Bright Star:** The sun is like a giant, glowing fireball. It is very hot, which means it is very hot.\n2.  **The Sun Makes Tiny Particles:** Because the sun is so hot, it pushes tiny, invisible particles (atoms) out of the air around it. These particles are like tiny dust motes in the air.\n3.  **The Sun Makes the Sky Blue:**",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 41.8,
+      "compute_ms": 24.92,
+      "network_ms": 16.88
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 45.82,
+      "compute_ms": 36.03,
+      "network_ms": 9.79
+     }
+    ],
+    "tokens_per_pass": 1.87
+   }
+  ],
+  "story": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 29,
+    "decode_tok_s": 18.66,
+    "ttft_ms": 171.9,
+    "text": "The fog in the harbor of the old harbor town was thick and grey, a blanket that seemed to swallow the sails of the ships that passed by. Elias, the lighthouse keeper, stood by the railing, his hands stained with salt and the white wax of the glass. He watched the sea, a vast, indifferent ocean that seemed to watch him with a strange, unblinking gaze.\n\nTonight, the wind picked up, carrying the scent of rain and old wood. Elias reached into his pocket and pulled out a small, leather-bound box. It was a strange thing to find in his possession; usually, he kept his tools",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 41.65,
+      "compute_ms": 24.66,
+      "network_ms": 16.99
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 44.07,
+      "compute_ms": 34.43,
+      "network_ms": 9.64
+     }
+    ],
+    "tokens_per_pass": 1.61
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 29,
+    "decode_tok_s": 18.96,
+    "ttft_ms": 177.5,
+    "text": "The fog in the harbor of the old harbor town was thick and grey, a blanket that seemed to swallow the sails of the ships that passed by. Elias, the lighthouse keeper, stood by the railing, his hands stained with salt and the white wax of the glass. He watched the sea, a vast, indifferent ocean that seemed to watch him with a strange, unblinking gaze.\n\nTonight, the wind picked up, carrying the scent of rain and old wood. Elias reached into his pocket and pulled out a small, leather-bound box. It was a strange thing to find in his possession; usually, he kept his tools",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 40.43,
+      "compute_ms": 23.79,
+      "network_ms": 16.65
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 43.95,
+      "compute_ms": 34.37,
+      "network_ms": 9.59
+     }
+    ],
+    "tokens_per_pass": 1.61
+   }
+  ],
+  "reasoning": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 57,
+    "decode_tok_s": 29.09,
+    "ttft_ms": 225.1,
+    "text": "To find the actual time the train was moving, we need to calculate the total duration of the journey and subtract the time spent on the stops.\n\nHere is the step-by-step logical deduction:\n\n### Step 1: Calculate the Total Duration of the Journey\nFirst, determine how long the train travels from the departure time to the arrival time.\n\n*   **Departure Time:** 9:40\n*   **Arrival Time:** 13:05\n\nWe can calculate the difference between the minutes and the hours:\n*   **Minutes:** $13:05 - 9:40",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 43.77,
+      "compute_ms": 26.83,
+      "network_ms": 16.94
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 52.75,
+      "compute_ms": 42.68,
+      "network_ms": 10.07
+     }
+    ],
+    "tokens_per_pass": 2.82
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 57,
+    "decode_tok_s": 28.87,
+    "ttft_ms": 217.9,
+    "text": "To find the actual time the train was moving, we need to calculate the total duration of the journey and subtract the time spent on the stops.\n\nHere is the step-by-step logical deduction:\n\n### Step 1: Calculate the Total Duration of the Journey\nFirst, determine how long the train travels from the departure time to the arrival time.\n\n*   **Departure Time:** 9:40\n*   **Arrival Time:** 13:05\n\nWe can calculate the difference between the minutes and the hours:\n*   **Minutes:** $13:05 - 9:40",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 43.49,
+      "compute_ms": 26.59,
+      "network_ms": 16.9
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 53.73,
+      "compute_ms": 43.32,
+      "network_ms": 10.41
+     }
+    ],
+    "tokens_per_pass": 2.82
+   }
+  ],
+  "code": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 39,
+    "decode_tok_s": 29.33,
+    "ttft_ms": 206.2,
+    "text": "```python\nimport re\nimport csv\n\ndef split_csv_line(line, delimiter=','):\n    \"\"\"\n    Split a single line of a CSV file into fields, handling quoted fields.\n    \n    Parameters:\n    line (str): The line to split.\n    delimiter (str): The delimiter character to use for splitting.\n    \n    Returns:\n    list: A list of field values.\n    \n    Raises:\n    ValueError: If the line does not contain the delimiter or is empty.\n    \"\"\"\n    if not line or not line.strip():\n        raise ValueError(\"Line cannot be empty or contain",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 43.0,
+      "compute_ms": 26.19,
+      "network_ms": 16.81
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 50.67,
+      "compute_ms": 40.66,
+      "network_ms": 10.01
+     }
+    ],
+    "tokens_per_pass": 2.76
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 39,
+    "decode_tok_s": 29.51,
+    "ttft_ms": 187.1,
+    "text": "```python\nimport re\nimport csv\n\ndef split_csv_line(line, delimiter=','):\n    \"\"\"\n    Split a single line of a CSV file into fields, handling quoted fields.\n    \n    Parameters:\n    line (str): The line to split.\n    delimiter (str): The delimiter character to use for splitting.\n    \n    Returns:\n    list: A list of field values.\n    \n    Raises:\n    ValueError: If the line does not contain the delimiter or is empty.\n    \"\"\"\n    if not line or not line.strip():\n        raise ValueError(\"Line cannot be empty or contain",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 42.87,
+      "compute_ms": 25.77,
+      "network_ms": 17.09
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 50.22,
+      "compute_ms": 40.23,
+      "network_ms": 9.99
+     }
+    ],
+    "tokens_per_pass": 2.76
+   }
+  ],
+  "french": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 21,
+    "decode_tok_s": 18.86,
+    "ttft_ms": 178.5,
+    "text": "Une pile électrique fonctionne comme une petite **électrolyse** (une réaction chimique) qui transforme l'énergie chimique d'un combustible en énergie électrique.\n\nVoici le processus simple, étape par étape :\n\n1.  **L'élément actif (le combustible)** : C'est le matériau qui se dégrade (ex: une balle de plomb, une balle de zinc, ou une balle de cuivre). Il contient des ions (particules chargées positivement ou négativement) qui sont libres de se déplacer.\n2.  **L'élément réactif (le",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 40.98,
+      "compute_ms": 24.34,
+      "network_ms": 16.63
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 44.92,
+      "compute_ms": 35.27,
+      "network_ms": 9.65
+     }
+    ],
+    "tokens_per_pass": 1.63
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 21,
+    "decode_tok_s": 18.81,
+    "ttft_ms": 176.4,
+    "text": "Une pile électrique fonctionne comme une petite **électrolyse** (une réaction chimique) qui transforme l'énergie chimique d'un combustible en énergie électrique.\n\nVoici le processus simple, étape par étape :\n\n1.  **L'élément actif (le combustible)** : C'est le matériau qui se dégrade (ex: une balle de plomb, une balle de zinc, ou une balle de cuivre). Il contient des ions (particules chargées positivement ou négativement) qui sont libres de se déplacer.\n2.  **L'élément réactif (le",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 41.18,
+      "compute_ms": 24.83,
+      "network_ms": 16.35
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 44.96,
+      "compute_ms": 35.41,
+      "network_ms": 9.54
+     }
+    ],
+    "tokens_per_pass": 1.63
+   }
+  ],
+  "edit": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 174,
+    "decode_tok_s": 89.72,
+    "ttft_ms": 382.5,
+    "text": "```python\nimport json\nimport sys\n\n\ndef load(path):\n    with open(path) as f:\n        data = json.load(f)\n    return data\n\n\ndef total(data):\n    result = 0\n    for item in data:\n        result += item[\"price\"] * item[\"quantity\"]\n    return result\n\n\ndef report(data):\n    for item in data:\n        print(item[\"name\"], item[\"price\"], item[\"quantity\"])\n    print(\"total\", total(data))\n\n\nif __name__ == \"__main__\":\n    data = load(sys.argv[1])\n    report",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 86.21,
+      "compute_ms": 64.88,
+      "network_ms": 21.33
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 90.24,
+      "compute_ms": 78.51,
+      "network_ms": 11.73
+     }
+    ],
+    "tokens_per_pass": 15.88
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 174,
+    "decode_tok_s": 90.1,
+    "ttft_ms": 406.0,
+    "text": "```python\nimport json\nimport sys\n\n\ndef load(path):\n    with open(path) as f:\n        data = json.load(f)\n    return data\n\n\ndef total(data):\n    result = 0\n    for item in data:\n        result += item[\"price\"] * item[\"quantity\"]\n    return result\n\n\ndef report(data):\n    for item in data:\n        print(item[\"name\"], item[\"price\"], item[\"quantity\"])\n    print(\"total\", total(data))\n\n\nif __name__ == \"__main__\":\n    data = load(sys.argv[1])\n    report",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 85.14,
+      "compute_ms": 64.59,
+      "network_ms": 20.54
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 90.47,
+      "compute_ms": 78.7,
+      "network_ms": 11.78
+     }
+    ],
+    "tokens_per_pass": 15.88
+   }
+  ],
+  "extract": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 140,
+    "decode_tok_s": 45.88,
+    "ttft_ms": 333.9,
+    "text": "```json\n[\n  {\n    \"customer\": \"Marie Lambert\",\n    \"product\": \"oak chairs\",\n    \"quantity\": 3,\n    \"price\": 89,\n    \"delivery_date\": \"14 January\"\n  },\n  {\n    \"customer\": \"Tom Becker\",\n    \"product\": \"round table\",\n    \"quantity\": 1,\n    \"price\": 240,\n    \"delivery_date\": \"20 January\"\n  },\n  {\n    \"customer\": \"Aisha Khan\",\n    \"product\":",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 47.74,
+      "compute_ms": 30.9,
+      "network_ms": 16.84
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 58.32,
+      "compute_ms": 48.06,
+      "network_ms": 10.26
+     }
+    ],
+    "tokens_per_pass": 4.88
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 140,
+    "decode_tok_s": 45.71,
+    "ttft_ms": 331.5,
+    "text": "```json\n[\n  {\n    \"customer\": \"Marie Lambert\",\n    \"product\": \"oak chairs\",\n    \"quantity\": 3,\n    \"price\": 89,\n    \"delivery_date\": \"14 January\"\n  },\n  {\n    \"customer\": \"Tom Becker\",\n    \"product\": \"round table\",\n    \"quantity\": 1,\n    \"price\": 240,\n    \"delivery_date\": \"20 January\"\n  },\n  {\n    \"customer\": \"Aisha Khan\",\n    \"product\":",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 48.35,
+      "compute_ms": 30.88,
+      "network_ms": 17.48
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 58.04,
+      "compute_ms": 47.79,
+      "network_ms": 10.25
+     }
+    ],
+    "tokens_per_pass": 4.88
+   }
+  ],
+  "translate": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 113,
+    "decode_tok_s": 16.52,
+    "ttft_ms": 277.2,
+    "text": "L'atelier s'ouvre à huit heures. À ce moment-là, le boulanger voisin, qui se trouve à l'autre bout du boulevard, a déjà vendu la moitié de son pain, et le parfum suit chaque client jusqu'au magasin. Nora répare les horlogers. Certains d'eux sont plus anciens que même la rue elle-même, et leurs propriétaires reviennent chaque année, moins pour les horloges que pour les histoires qu'elle raconte sur eux. En hiver, lorsque la lumière s'efface tôt, elle travaille avec une petite lampe et écoute les trente poumons qui batent sur les murs",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 41.19,
+      "compute_ms": 24.45,
+      "network_ms": 16.74
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 43.76,
+      "compute_ms": 34.49,
+      "network_ms": 9.27
+     }
+    ],
+    "tokens_per_pass": 1.41
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 113,
+    "decode_tok_s": 16.56,
+    "ttft_ms": 277.4,
+    "text": "L'atelier s'ouvre à huit heures. À ce moment-là, le boulanger voisin, qui se trouve à l'autre bout du boulevard, a déjà vendu la moitié de son pain, et le parfum suit chaque client jusqu'au magasin. Nora répare les horlogers. Certains d'eux sont plus anciens que même la rue elle-même, et leurs propriétaires reviennent chaque année, moins pour les horloges que pour les histoires qu'elle raconte sur eux. En hiver, lorsque la lumière s'efface tôt, elle travaille avec une petite lampe et écoute les trente poumons qui batent sur les murs",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 40.87,
+      "compute_ms": 24.28,
+      "network_ms": 16.59
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 43.89,
+      "compute_ms": 34.46,
+      "network_ms": 9.44
+     }
+    ],
+    "tokens_per_pass": 1.41
+   }
+  ],
+  "summary": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 288,
+    "decode_tok_s": 27.42,
+    "ttft_ms": 621.7,
+    "text": "* A small town in the north of the country discovered a new way to heat its swimming pool by using the warm air from a nearby data center.\n* The project involved eight months of construction, including two hundred meters of insulated pipe and a heat exchanger sized like a small car.\n* The initial cost was high, but the project paid for itself in four years by saving the town ninety thousand euros annually.\n* While the system works year-round, the town must close the pool twice a year when the data center stops for maintenance.\n* The town council is now considering applying this same system to schools and libraries on the",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 43.84,
+      "compute_ms": 26.05,
+      "network_ms": 17.8
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 48.31,
+      "compute_ms": 38.22,
+      "network_ms": 10.09
+     }
+    ],
+    "tokens_per_pass": 2.54
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 288,
+    "decode_tok_s": 27.83,
+    "ttft_ms": 597.9,
+    "text": "* A small town in the north of the country discovered a new way to heat its swimming pool by using the warm air from a nearby data center.\n* The project involved eight months of construction, including two hundred meters of insulated pipe and a heat exchanger sized like a small car.\n* The initial cost was high, but the project paid for itself in four years by saving the town ninety thousand euros annually.\n* While the system works year-round, the town must close the pool twice a year when the data center stops for maintenance.\n* The town council is now considering applying this same system to schools and libraries on the",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 42.63,
+      "compute_ms": 25.78,
+      "network_ms": 16.85
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 48.14,
+      "compute_ms": 38.2,
+      "network_ms": 9.94
+     }
+    ],
+    "tokens_per_pass": 2.54
+   }
+  ],
+  "long": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 675,
+    "decode_tok_s": 26.49,
+    "ttft_ms": 1337.3,
+    "text": "Based on the rules provided, here is the step-by-step analysis to determine what you need to do, pay, and be careful about for using the laser cutter on a Sunday with two non-members:\n\n### 1. What You Need to Do\n*   **Book the machine:** You must book the laser cutter online before the session.\n*   **Attend the training:** You must attend the mandatory training session on the first Saturday of the month.\n*   **Clean the machine:** You must clean the machine used and empty the dust bag when it is more than half full.\n*   **Sign the sheet:** You",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 43.04,
+      "compute_ms": 26.17,
+      "network_ms": 16.87
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 50.54,
+      "compute_ms": 40.98,
+      "network_ms": 9.56
+     }
+    ],
+    "tokens_per_pass": 2.49
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 675,
+    "decode_tok_s": 26.32,
+    "ttft_ms": 1282.4,
+    "text": "Based on the rules provided, here is the step-by-step analysis to determine what you need to do, pay, and be careful about for using the laser cutter on a Sunday with two non-members:\n\n### 1. What You Need to Do\n*   **Book the machine:** You must book the laser cutter online before the session.\n*   **Attend the training:** You must attend the mandatory training session on the first Saturday of the month.\n*   **Clean the machine:** You must clean the machine used and empty the dust bag when it is more than half full.\n*   **Sign the sheet:** You",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "laptop",
+      "uid": 3,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       0,
+       13
+      ],
+      "hop_ms": 43.46,
+      "compute_ms": 26.76,
+      "network_ms": 16.7
+     },
+     {
+      "name": "gaming-pc",
+      "uid": 2,
+      "device": "Linux aarch64",
+      "engine": "llama.cpp Q8_0 cpu ×1",
+      "layers": [
+       13,
+       24
+      ],
+      "hop_ms": 50.72,
+      "compute_ms": 40.69,
+      "network_ms": 10.04
+     }
+    ],
+    "tokens_per_pass": 2.49
+   }
+  ]
+ },
+ "chat": [
+  {
+   "tokens": 128,
+   "prompt_tokens": 38,
+   "cached_tokens": 0,
+   "decode_tok_s": 19.46,
+   "ttft_ms": 192.2,
+   "text": "Starting a run at 35 is a fantastic milestone! You are in a prime age for building fitness, and the key to success is **consistency over intensity**. Since you have no prior experience, the goal isn't to run fast or long distances immediately; it is to build a sustainable habit that improves your overall health and longevity.\n\nHere is a structured, low-impact roadmap to get you started safely and effectively:\n\n### 1. The \"Zero to One\" Phase (Months 1–3)\nBefore you run a single mile, you need to establish a routine without the pressure of competition.\n*  "
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 189,
+   "cached_tokens": 0,
+   "decode_tok_s": 22.56,
+   "ttft_ms": 418.9,
+   "text": "At 35, your body is still in a very active recovery phase, and your joints are still resilient. The goal here is **consistency** rather than frequency.\n\nHere is the recommended frequency to start:\n\n*   **Frequency:** **3 to 4 times per week**.\n*   **Duration:** **20 to 30 minutes** of running.\n\n### Why this schedule works for you:\n*   **Recovery:** Running 30 minutes is enough to warm up, cool down, and activate your muscles without causing injury.\n*   **Progression:** You can gradually increase the distance"
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 339,
+   "cached_tokens": 0,
+   "decode_tok_s": 22.45,
+   "ttft_ms": 687.1,
+   "text": "Before a run, your body needs fuel for energy, hydration, and recovery. Since you are starting out, the focus should be on **hydration** and **balanced nutrition** rather than high-carb or high-fat meals.\n\nHere is a simple, effective plan:\n\n### 1. Hydration (Non-Negotiable)\n*   **Drink:** 500–700 ml (about 2–3 cups) of water **1 hour before** your run.\n*   **Why:** This helps you stay hydrated and prevents cramping.\n*   **Tip:** If you are sweating heavily,"
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 496,
+   "cached_tokens": 0,
+   "decode_tok_s": 21.81,
+   "ttft_ms": 975.6,
+   "text": "That is a very common reaction to running, especially after your first few runs. Your knees are still healing from the initial impact, and the muscles are still adapting.\n\nHere is what to do next:\n\n### 1. Rest and Cool Down\n*   **Stop immediately:** Do not continue running. Your knees are likely in the \"recovery phase.\"\n*   **Cool down:** Take a warm shower or a hot bath for 10–15 minutes. This helps relax the muscles and reduces inflammation.\n*   **Avoid:** Running again immediately.\n\n### 2. Modify Your Run\n*   **"
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 648,
+   "cached_tokens": 0,
+   "decode_tok_s": 28.52,
+   "ttft_ms": 1220.7,
+   "text": "Here is a simple, sustainable plan for your first month. The goal is to build a habit without burning out your knees.\n\n### **Month 1: The Foundation**\n*   **Frequency:** 3 runs per week (e.g., Monday, Wednesday, Friday).\n*   **Distance:** 0.5 to 1 mile (1 km).\n*   **Duration:** 20–25 minutes.\n*   **Focus:** Warm-up, cool-down, and light stretching. No running.\n\n### **Month 2: Building the Habit**\n*   **Frequency:** 3 runs per"
+  }
+ ]
+}

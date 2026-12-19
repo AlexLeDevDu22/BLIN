@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BLIN, what each optimization brings</title>
+<style>
+:root { --ivory: #F4EBDA; --text: #E8EEF5; --muted: #9DAEC4; --rule: #1D2C42;
+  --sign: "DIN Alternate", "Bahnschrift", system-ui, sans-serif; --body: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0B1524; color: var(--text); font: 400 24px/1.4 var(--body); -webkit-font-smoothing: antialiased; }
+header { position: absolute; left: 72px; top: 48px; width: 1780px; }
+h1 { font: 700 54px/1.05 var(--sign); color: var(--ivory); }
+header p { margin-top: 12px; color: var(--muted); }
+svg { position: absolute; inset: 0; }
+text { fill: var(--text); }
+.title { font: 600 25px var(--body); fill: var(--ivory); }
+.unit, .tick { font: 400 20px var(--body); fill: var(--muted); }
+.step { font: 500 20px var(--body); text-anchor: middle; }
+.value { font: 600 23px var(--body); text-anchor: middle; }
+.gain { font: 700 50px var(--sign); fill: var(--ivory); }
+.grid { stroke: var(--rule); }
+</style>
+</head>
+<body>
+<header><h1></h1><p></p></header>
+<svg viewBox="0 0 1920 1080"></svg>
+<script>
+"use strict";
+const {title, text, steps} = DATA, LEFT = 440, RIGHT = 1650, SPEED = "#C29026", WAIT = "#3B9FD6";
+const PANELS = [
+  {key: "tok_s_one", title: "One user", unit: "tokens per second", top: 208, h: 196, colour: SPEED, ticks: [10, 20], show: (v) => v.toFixed(1)},
+  {key: "tok_s_full", title: "Every place taken", unit: "tokens per second, in all", top: 446, h: 196, colour: SPEED, ticks: [50, 100, 150], show: (v) => v.toFixed(0)},
+  {key: "ttft_long_ms", title: "A question of 500 words", unit: "seconds before the first word", top: 684, h: 112, colour: WAIT, ticks: [2000, 4000], show: (v) => (v / 1000).toFixed(v < 1000 ? 2 : 1)},
+  {key: "ttft_chat_ms", title: "Next question of a chat", unit: "seconds before the first word", top: 838, h: 112, colour: WAIT, ticks: [1000, 2000], show: (v) => (v / 1000).toFixed(v < 1000 ? 2 : 1)},
+];
+document.querySelector("h1").textContent = title;
+document.querySelector("header p").textContent = text;
+const out = [], put = (tag, a, inside = "") => out.push(`<${tag} ${Object.entries(a).map(([k, v]) => `${k}="${v}"`).join(" ")}>${inside}</${tag}>`);
+const x = (i) => LEFT + (RIGHT - LEFT) * i / (steps.length - 1);
+steps.forEach((s, i) => {
+  put("line", {x1: x(i), x2: x(i), y1: PANELS[0].top - 14, y2: 962, class: "grid"});
+  s.name.split(" / ").forEach((t, k) => put("text", {x: x(i), y: 992 + 26 * k, class: "step"}, t));
+});
+for (const p of PANELS) {
+  const v = steps.map((s) => s[p.key]), most = Math.max(...v) * 1.06, y = (q) => p.top + p.h * (1 - q / most), base = p.top + p.h;
+  put("text", {x: 72, y: p.top + p.h / 2 - 4, class: "title"}, p.title);
+  put("text", {x: 72, y: p.top + p.h / 2 + 26, class: "unit"}, p.unit);
+  for (const t of [0, ...p.ticks.filter((t) => t < most)]) {
+    put("line", {x1: LEFT, x2: RIGHT, y1: y(t), y2: y(t), class: "grid"});
+    put("text", {x: LEFT - 32, y: y(t) + 7, class: "tick", "text-anchor": "end"}, p.unit.startsWith("seconds") ? t / 1000 : t);
+  }
+  const line = v.map((q, i) => `${i ? "L" : "M"}${x(i)} ${y(q)}`).join("");
+  put("path", {d: `${line}L${RIGHT} ${base}L${LEFT} ${base}Z`, fill: p.colour, opacity: 0.1});
+  put("path", {d: line, fill: "none", stroke: p.colour, "stroke-width": 3, "stroke-linejoin": "round"});
+  v.forEach((q, i) => {
+    const last = i === v.length - 1, change = i ? q / v[i - 1] - 1 : 0, matters = !i || last || Math.abs(change) >= 0.08;
+    put("circle", {cx: x(i), cy: y(q), r: matters ? 7 : 4, fill: p.colour, stroke: "#0B1524", "stroke-width": 2});
+    if (matters) put("text", {x: x(i), y: y(q) - 17, class: "value"}, p.show(q));
+  });
+  const gain = v.at(-1) / v[0];
+  put("text", {x: 1716, y: p.top + p.h / 2 + 17, class: "gain"}, gain > 1 ? `× ${gain.toFixed(1)}` : `÷ ${(1 / gain).toFixed(1)}`);
+}
+document.querySelector("svg").innerHTML = out.join("");
+</script>
+</body>
+</html>

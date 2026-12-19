@@ -304,7 +304,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 - [x] C4 — Cache des conversations : la question suivante va vers la ligne qui a déjà lu le début — *Max* → premier mot en 180 ms au lieu de 569 ; un début partagé entre plusieurs utilisateurs : plus tard
 
 **3.4 L'orchestrateur**
-- [x] C2 — Coût de chaque appareil selon la phase — *Max* → mesuré sur un Pi 5 et un M5 pour chaque forme de passage (`blin/timing.py`)
+- [x] C2 — Coût de chaque appareil selon la phase — *Max* → mesuré sur un Pi 5 et un M5 pour chaque forme de passage (`blin/timing.py`). *(19 déc. : la lecture de la question compte aussi ; sans elle, un Pi avait pris la place du portable dans la ligne rapide, et le premier mot d'une longue question passait de 1,3 à 4,6 s)*
 - [x] A9 — Chaque question prend la ligne qui la finit le plus tôt, files d'attente comprises, et les utilisateurs sont servis dans l'ordre — *Extra*
 - [x] A10 — Placement global sur un réseau énorme, vérifié en simulation à grande échelle — *Max* → lignes cherchées par fenêtres de 32 appareils : 99 % d'une recherche complète, 0,4 s par changement ; 488 appareils simulés avec le vrai code du validateur
 - [x] A5 — Ordre des appareils d'une ligne selon le plus court chemin — *Extra* → **rejeté tant que tout passe par le relais** : l'ordre ne change rien dans une étoile (à reprendre avec A7)
@@ -408,6 +408,8 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 - [ ] Clés : rotation, coldkey hors ligne, aucun secret sur un serveur — *Extra*
 
 **8.4 Que ce soit déployable**
+- [ ] A6 — Plusieurs relais, un par région, dont les notes s'additionnent (aujourd'hui un seul relais, les régions sont simulées) — *Max*
+- [ ] Au-delà des 256 places (UID) d'un subnet : des groupes d'appareils derrière une même clé, payés entre eux selon leurs contrôles — *Max*
 - [ ] Installation sans terminal sur iPhone, Mac, Windows, Linux et Android ; apps signées et sur les stores — *Extra*
 - [ ] Validateur sur un serveur loué, installable par un tiers avec une seule commande — *Extra*
 - [ ] Passage sur mainnet : coût, budget, règles d'inscription sans identités gratuites — *Max*

@@ -6,13 +6,42 @@ memory allows. The validator measures every device, cuts the model into **lines*
 requests through them, replays a sample of each miner's work to catch cheaters, and pays verified work
 on chain. Built for the 2026 Bittensor Global Hackathon (Track 1: Build a Subnet).
 
-Status: **stage 2**. The subnet runs end to end on a local chain: hotkey-authenticated miners,
-measured planning, balanced pipelined lines (each device works on several requests at once), audits by
-replay, pay released only after a check, weights on chain, a live dashboard and a Docker simulation of
-six devices. No device of the six can hold the model alone; the planner gives every one of them its
-share of work, and pays the four small ones 41 % for 41 % of the computing power. Testnet subnet: **NetUID 733**, live: a validator and real devices (a MacBook Air, a Raspberry Pi 5, an iPhone 15) serve it, and anyone can join with the test clients below. How it works: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Incentive
-mechanism and attacks: [docs/INCENTIVE.md](docs/INCENTIVE.md). Numbers: [docs/MEASURES.md](docs/MEASURES.md). Pipeline, tensor, MoE and speculation compared: [docs/SPLITTING.md](docs/SPLITTING.md). Every optimization and the orchestrator: [docs/OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md).
-Plan: [docs/ROADMAP.md](docs/ROADMAP.md).
+**Where it stands.** The subnet runs end to end: hotkey-authenticated miners, measured planning, balanced
+lines whose devices work on several requests at once, audits by replay, pay released only after a check,
+weights on chain, a live dashboard, and a Docker simulation of six devices. No device of the six can hold the
+model alone; the planner gives every one of them its share of work, and pays the four small ones 41 % for 41 %
+of the computing power. On Bittensor's testnet it is **subnet 733**, where a MacBook Air, a Raspberry Pi 5 and
+an iPhone 15 have served the same model together; anyone can join with the test clients below.
+
+## Fast, on slow devices
+
+![What each optimization brings, from the start to the last one](docs/perf/curve.jpg)
+
+Same six simulated devices, before and after: one user went from 9.5 to 27 tokens per second, the whole network from 56
+to 147, the first word of a long question from 4.1 s to 0.9 s. Speculation with the model's own MTP head, prompt lookup,
+int8 hidden states, chunked prefill, continuous batching, a conversation cache and the planner each have their measured
+gain, and what did not work is written too: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Made for a very large network
+
+![A simulation of a million devices on the Earth](docs/perf/world.jpg)
+
+Nothing in BLIN grows with the size of the network: it is cut into regions of 500 devices at most, each with its relay.
+The validator's own code runs one region of 488 simulated devices (2,946 users at once, 14,900 tokens per second, every
+device checked about once a minute); the Earth is 2,097 of them. The regions are a simulation, the testnet has one relay:
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
+
+## The documents
+
+| | |
+|---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why |
+| [INCENTIVE.md](docs/INCENTIVE.md) | what is paid, every attack we know, and its defence |
+| [PERFORMANCE.md](docs/PERFORMANCE.md) | what each optimization brings, measured one by one |
+| [OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md) | the whole catalogue: done, rejected, later, with the equations |
+| [MEASURES.md](docs/MEASURES.md) | engines, devices, precision, audits: every other measure |
+| [SPLITTING.md](docs/SPLITTING.md) | pipeline, tensor, experts and speculation compared |
+| [ROADMAP.md](docs/ROADMAP.md) | the plan and the decisions (in French) |
 
 ## Join the test network
 
