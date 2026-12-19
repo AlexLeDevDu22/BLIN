@@ -35,6 +35,7 @@ struct blin_engine {
     llama_batch_ext * mtp_batch = nullptr;
     blin_info info = {};
     int n_ctx = 0, n_pos = 1, n_draft_vocab = 0;
+    int l0 = 0, l1 = 0;  // the layers loaded; info has the ones it computes
 
     std::vector<blin_seq> seqs;
     std::vector<std::vector<float>> out;  // results, one per job
@@ -132,6 +133,8 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
     f.n_vocab = llama_vocab_n_tokens(llama_model_get_vocab(model));
     f.l0      = l0;
     f.l1      = l1 < 0 ? f.n_layer : std::min(l1, f.n_layer);
+    e->l0     = f.l0;
+    e->l1     = f.l1;
     f.first   = l0 <= 0;
     f.last    = f.l1 >= f.n_layer;
     const llama_rope_type rope = llama_model_rope_type(model);
@@ -211,6 +214,22 @@ static const char * go_to(blin_engine * e, int s, int p) {
         q.end = q.held = p;
     }
     return nullptr;
+}
+
+int blin_layers(blin_engine * e, int l0, int l1) {
+    blin_info & f = e->info;
+    if (l1 < 0) l1 = f.n_layer;
+    if (l0 < e->l0 || l1 > e->l1 || l0 >= l1) return 0;
+    for (int s = 0; s < (int) e->seqs.size(); ++s) forget(e, s);
+    if (l0 == f.l0 && l1 == f.l1) return 1;
+    f.l0     = l0;
+    f.l1     = l1;
+    f.first  = l0 <= 0;
+    f.last   = l1 >= f.n_layer;
+    f.drafts = f.last && e->mtp;
+    llama_set_embeddings_nextn(e->ctx, true, false);  // for good: a shard that stops before the last layer needs it
+    llama_blin_set_layers(e->ctx, l0, l1);
+    return 1;
 }
 
 int blin_trim(blin_engine * e, int seq, int p) {

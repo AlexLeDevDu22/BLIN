@@ -8,6 +8,7 @@ vendor/
 engines/llamacpp/build/
 tests/shards.log
 *.npz
+!docs/perf/trace-*.npz
 demo-video/
 
 # iOS app: built by scripts/build_engine_ios.sh and xcodegen

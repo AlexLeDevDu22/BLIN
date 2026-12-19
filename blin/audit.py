@@ -1,9 +1,9 @@
 """Audits: the validator recomputes a miner's work on its own copy of the same layers.
 
 Every activation entering and leaving a miner goes through the validator (star topology), so the
-validator can record a whole request for one miner and replay it afterwards. The choice of the
-audited request and miner is made once the request is over: a miner cannot tell which work will
-be checked, so it must compute everything honestly.
+validator can record a whole request for one miner and replay it afterwards. What is checked is drawn
+at random among all the work the audit will pay for, once it is done (Validator.owe): a miner cannot
+tell which, so it must compute everything honestly.
 
 Tolerances, measured on Qwen3.5-0.8B Q8_0 (docs/MEASURES.md):
   hidden states (relative error of a call), honest GPU vs CPU over 16,000 calls: 1.8 % typically, 4.5 % in
@@ -14,13 +14,15 @@ Tolerances, measured on Qwen3.5-0.8B Q8_0 (docs/MEASURES.md):
   worst per call, 0.05-0.18 as a request median; 4-bit weights 1.10-2.44 as a median.
 """
 
-from collections import OrderedDict
+import random
 
 import numpy as np
 
 from blin.engines import TOP_K, LlamaCppShard, Spec
-from blin.planner import units
 from blin.wire import Packed
+
+RNG = random.SystemRandom()  # what will be checked: the seeds of the questions, which miners see, must say nothing of it
+BLOCK = 32  # words of an answer whose scores are checked, for a last shard: the head is most of its cost
 
 TOL_HIDDEN = 0.08  # per request: median of its calls, and all of them but a few (see MAX_SPIKES)
 TOL_SPIKE = 0.30  # per call: no honest call comes near it
@@ -72,65 +74,61 @@ def held(calls: list, n: int) -> np.ndarray:
 
 
 class Auditor:
-    """Reference shards on the validator's CPU, kept for the layer ranges audited last.
+    """The validator's own copy of the model, on its CPU: one for all the devices, since it can compute any of its layers."""
 
-    models: how many copies of the whole model the kept shards may add up to. Each shard is a process
-    with its own copy of its weights, so this bounds the auditor's memory.
-    """
+    def __init__(self, gguf: str, threads: int = 2):
+        self.gguf, self.threads, self.engine = gguf, threads, None
 
-    def __init__(self, gguf: str, threads: int = 2, models: float = 1.5):
-        self.gguf, self.threads, self.models = gguf, threads, models
-        self.shards: OrderedDict[tuple[int, int], LlamaCppShard] = OrderedDict()
-
-    def shard(self, l0: int, l1: int) -> LlamaCppShard:
-        if (l0, l1) in self.shards:
-            self.shards.move_to_end((l0, l1))
-            return self.shards[(l0, l1)]
-        if self.shards:  # evict the least recently audited ranges until the new one fits
-            n = next(iter(self.shards.values())).n_layer
-            size = lambda r: units(*r, n)
-            while self.shards and sum(map(size, self.shards)) + size((l0, l1)) > self.models * size((0, n)):
-                self.shards.popitem(last=False)[1].close()
-        s = self.shards[(l0, l1)] = LlamaCppShard(self.gguf, l0, l1, gpu_layers=0, threads=self.threads)
-        return s
+    def layers(self, l0: int, l1: int) -> LlamaCppShard:
+        """The engine, about to compute these layers, with an empty memory."""
+        if self.engine and self.engine.p.poll() is not None:  # it died: no reason for the next audits to fail as well
+            self.engine = None
+        self.engine = self.engine or LlamaCppShard(self.gguf, 0, -1, gpu_layers=0, threads=self.threads)
+        self.engine.select(l0, l1)
+        return self.engine
 
     def replay(self, l0: int, l1: int, calls: list) -> tuple[bool, str, dict]:
-        """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them, drafts and the
-        tokens taken back included. y None: a pass of an earlier answer of the conversation, whose text the miner still
-        held. Returns (ok, explanation, sample): the sample is a few of the numbers compared, to show them. The drafts
-        a miner proposes are not judged: bad ones only slow its line down."""
-        ref = self.shard(l0, l1)
-        ref.reset(0)
+        """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them. y None: a pass of an
+        earlier answer of the conversation, whose text the miner still held. Returns (ok, explanation, sample): the sample
+        is a few of the numbers compared, to show them.
+
+        The text is computed in one go, a lot faster than the miner could, pass by pass. Two things are not judged, which
+        change the speed of a line and never its answer: what followed a draft that was refused, and the drafts proposed."""
+        calls = [(pos, read(x), out, y, check) for pos, x, out, y, check in calls]
+        ends = [c[0] for c in calls[1:]] + [calls[-1][0] + len(calls[-1][1])]  # the next pass starts where drafts were refused
+        done = [(*c, end) for c, end in zip(calls, ends) if c[3] is not None]
+        ref, out = self.layers(l0, l1), done[0][2]
+        if out == "h":
+            want = ref.forward(0, 0, held(calls, ends[-1]), "h")
+            pairs = [(pos, read(y)[:end - pos], want[pos:end]) for pos, x, _, y, check, end in done]
+        else:  # the scores each token of the answer was chosen from, one position after the other: a block of them, at random
+            rows = [(pos + len(x) - 1 - check + i, row) for pos, x, _, y, check, _ in done if check >= 0
+                    for i, row in enumerate(Spec.read(y).topk if out == "s" else [y])]
+            first = BLOCK * RNG.randrange(-(-len(rows) // BLOCK))
+            rows = rows[first:first + BLOCK]
+            a, b = rows[0][0], rows[-1][0] + 1
+            x = held(calls, b)
+            want = [ref.forward(0, 0, x[:a + 1], "l"), *(ref.forward(0, a + 1, x[a + 1:], "a") if b > a + 1 else [])]
+            pairs = [(pos, row, want[pos - a]) for pos, row in rows]
         errs, seen = [], {}
-        before = [c for c in calls if c[3] is None]
-        calls = calls[len(before):]
-        try:
-            if before:
-                ref.forward(0, 0, held(before, calls[0][0]), "h" if calls[0][2] == "h" else "l")
-            for pos, x, out, y, check in calls:
-                y, want = read(y), ref.forward(0, pos, read(x), "h" if out == "h" else "a" if check > 0 else "l")
-                # speculation: scores after the last right token before the drafts, and after each draft it kept
-                pairs = zip(Spec.read(y).topk, want[-1 - check:] if check > 0 else [want]) if out == "s" else [(y, want)]
-                for sent, found in pairs:
-                    ok, err, why = check_call(out, sent, found)
-                    seen = sample(out, sent, found) | {"calls": len(errs) + 1}
-                    if not ok:
-                        return False, f"position {pos}: {why}", seen
-                    errs.append(err)
-        finally:
-            ref.reset(0)
+        for pos, sent, found in pairs:
+            ok, err, why = check_call(out, sent, found)
+            seen = sample(out, sent, found) | {"calls": len(errs) + 1}
+            if not ok:
+                return False, f"position {pos}: {why}", seen
+            errs.append(err)
         med, worst = float(np.median(errs)), max(errs)
-        if calls[0][2] == "h":
+        if out == "h":
             seen["error"] = med
             over = sum(e > TOL_HIDDEN for e in errs)
             if med > TOL_HIDDEN or over > MAX_SPIKES(len(errs)):
                 return False, f"hidden states differ by more than {TOL_HIDDEN:.0%} in {over} of {len(errs)} calls", seen
-            return True, f"{len(calls)} calls match: hidden states within {med:.2%} (median), {worst:.2%} at worst", seen
+            return True, f"{len(errs)} calls match: hidden states within {med:.2%} (median), {worst:.2%} at worst", seen
         if med > TOL_LOGIT_MEDIAN:  # small errors everywhere: lighter weights than the ones assigned
-            return False, f"logits off by {med:.2f} in the median call (tolerance {TOL_LOGIT_MEDIAN})", seen
-        return True, f"{len(calls)} calls match: logits within {med:.2f} (median), {worst:.2f} at worst", seen
+            return False, f"logits off by {med:.2f} in the median word (tolerance {TOL_LOGIT_MEDIAN})", seen
+        return True, f"{len(errs)} words match: logits within {med:.2f} (median), {worst:.2f} at worst", seen
 
     def close(self):
-        for s in self.shards.values():
-            s.close()
-        self.shards.clear()
+        if self.engine:
+            self.engine.close()
+        self.engine = None

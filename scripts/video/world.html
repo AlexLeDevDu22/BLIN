@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BLIN, a million devices</title>
+<style>
+:root { --ivory: #F4EBDA; --text: #E8EEF5; --muted: #9DAEC4; --gold: #EDBE4F;
+  --sign: "DIN Alternate", "Bahnschrift", system-ui, sans-serif; --body: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #080E1A; color: var(--text); font: 400 24px/1.4 var(--body); -webkit-font-smoothing: antialiased; }
+img, canvas { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+header { position: absolute; left: 72px; top: 54px; }
+h1 { font: 700 62px/1.05 var(--sign); color: var(--ivory); }
+header p { margin-top: 12px; color: var(--muted); }
+#scale { position: absolute; left: 72px; bottom: 54px; }
+#scale b, dl b { color: var(--ivory); font-weight: 600; }
+dl { position: absolute; right: 72px; bottom: 54px; display: flex; gap: 56px; }
+dt { font: 700 54px/1 var(--sign); color: var(--ivory); font-variant-numeric: tabular-nums; }
+dd { margin: 8px 0 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<img id="lights" alt="">
+<canvas width="3840" height="2160"></canvas>
+<header><h1>The same network with a million devices</h1><p>A simulation. Every light is a device that computes a part of the model.</p></header>
+<p id="scale"></p>
+<dl></dl>
+<script>
+"use strict";
+const KIND = {"gaming-pc": "#4FC3F7", laptop: "#FF9A5A", "raspberry-pi": "#A98BF5", phone: "#6CCB6A", tablet: "#F07FB0", "old-pc": "#5C82F5"};  // as on the dashboard
+const {result, region, from, lights} = DATA, million = (n) => `${(n / 1e6).toPrecision(2)} million`;
+document.querySelector("#lights").src = lights;
+document.querySelector("dl").innerHTML = [[result.relays.toLocaleString("en"), "regions, each with its relay"], [million(result["users at once"]), "users at once"],
+  [million(result.tok_s), "tokens per second"]].map(([n, what]) => `<div><dt>${n}</dt><dd>${what}</dd></div>`).join("");
+const g = document.querySelector("canvas").getContext("2d");
+g.scale(2, 2);
+// one region through a magnifying glass: its devices where they are, and who shares a line with whom
+const R = 176, cx = 72 + R, cy = 716;
+const middle = [0, 1].map((k) => { const v = region.xy.map((p) => p[k]).sort((a, b) => a - b); return (v[Math.floor(v.length * 0.01)] + v[Math.floor(v.length * 0.99)]) / 2; });
+const far = region.xy.map(([x, y]) => Math.hypot(x - middle[0], y - middle[1])).sort((a, b) => a - b), zoom = (R - 16) / far[Math.floor(far.length * 0.99)];
+const place = ([x, y]) => {  // the few that are farther stay inside the glass
+  const d = Math.hypot(x - middle[0], y - middle[1]) * zoom, k = Math.min(1, (R - 12) / d);
+  return [cx + (x - middle[0]) * zoom * k, cy - (y - middle[1]) * zoom * k];
+};
+const at = region.xy.map(place), relay = place([0, 0]);
+g.strokeStyle = "#EDBE4F"; g.lineWidth = 1.5;
+g.beginPath(); g.arc(from[0], from[1], 9, 0, 7); g.stroke();
+const a = Math.atan2(from[1] - cy, from[0] - cx);
+g.globalAlpha = 0.55;
+g.beginPath(); g.moveTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g.lineTo(from[0] - 9 * Math.cos(a), from[1] - 9 * Math.sin(a)); g.stroke();
+g.globalAlpha = 1;
+g.fillStyle = "#0B1524F0"; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill(); g.stroke();
+const path = (line) => { g.beginPath(); line.forEach(([i], k) => k ? g.lineTo(...at[i]) : g.moveTo(...at[i])); g.stroke(); };
+g.lineWidth = 0.8; g.strokeStyle = "#EDBE4F"; g.globalAlpha = 0.22;
+region.lines.forEach(path);
+g.globalAlpha = 1;
+region.kinds.forEach((k, i) => { g.fillStyle = KIND[k]; g.beginPath(); g.arc(...at[i], 2.3, 0, 7); g.fill(); });
+g.lineWidth = 3; g.strokeStyle = "#F4EBDA"; g.fillStyle = "#0B1524"; g.beginPath(); g.arc(...relay, 8, 0, 7); g.fill(); g.stroke();
+document.querySelector("#scale").innerHTML = `<b>A region:</b> ${region.kinds.length} devices around their relay,<br>${region.lines.length} lines that each hold the whole model`;
+</script>
+</body>
+</html>

@@ -101,6 +101,11 @@ per shard instead of one, and buys three things:
 3. **Instant re-routing**: when a miner drops mid-answer, the request goes on on another line from
    the tokens already generated (measured: phone unplugged after 13 tokens, 160 tokens delivered).
 
+The relay is cheap: it hands hidden states from one miner to the next as they came, without decoding them.
+One process relays 18,000 to 21,000 hops per second on one core of a MacBook Air, the work of about 575
+devices at full load; choosing a line among 512 takes 1.8 ms. Section 10 says what that means for a network
+of any size.
+
 A chain mode (miner → miner with signed activation receipts) is designed for groups of miners on
 the same low-latency network.
 
@@ -126,14 +131,22 @@ the same low-latency network.
   with whom is chosen for the capacity of the network and for the speed its users see: fast devices together
   make an express line. On the demo network the plan equals the best of all 203 groupings.
 - **Traffic.** Validation requests keep every line at its depth `min(slots − 1, ⌈L / c⌉)`; a user request
-  takes the line that should end its answer first, on a slot validation never uses. Why this makes
+  takes the line that should end its answer first. When all the places are taken, users wait in order: a place
+  given back goes straight to the first of them, and validation gives its own way to them. Why this makes
   each device earn its own speed is in [INCENTIVE.md](INCENTIVE.md) §2–3.
+- **A conversation goes on where it was.** A finished answer stays in the memory of its line, for 10 minutes
+  or until the place is needed, and the next question of the same conversation goes to that line: its devices
+  only read what is new. If one of them has forgotten, the line reads everything again (`tests/test_cache.py`).
 - The **output head** (the projection onto the 248k-word vocabulary, and the drafts of section 6) is a unit
   of work of its own: it costs as much as about sixteen layers of the 0.8B model.
 - The validator replans at once when a line breaks (a device leaves, fails or is banned). A device
   that joins is placed if the plan gains at least 10 %, and a replan for the gain alone (25 %)
-  happens at most every 5 minutes: each move costs a reload. Designed for Jan 12: local repairs instead of
-  global replans.
+  happens at most every 5 minutes: each move costs a reload.
+- **Beyond 16 devices, the network is planned 32 at a time**, among devices of about the same speed. Only
+  the lines that broke are made again, and one group of 32, each in its turn, is drawn again if that brings
+  10 %. A change takes 0.4 s to plan whatever the size of the network, and makes 7 devices load other layers
+  out of 100 when one leaves and another joins; after 60 such changes the plan is still worth 96 % of a new one
+  (`tests/test_planner.py`).
 - **Answers move, they are not lost.** When the lines change or a device disappears, the requests in
   progress stop at the next token and go on, from the words already made, on another line. Each line is
   credited for the tokens it made, and each part is audited on its own (`tests/test_move.py`).
@@ -166,10 +179,11 @@ What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
   on different chips, because each uses its own optimized kernels: 1.2 % relative difference after
   8 layers between the M5 GPU, the M5 CPU and the Raspberry Pi 5, with 99.0–99.7 % of next tokens
   identical. The tolerance comes from these measurements, not from a guess.
-- **Audit by replay.** After a request, the validator draws a miner of the line and recomputes
-  its layers on the recorded inputs, on its own CPU. New devices are audited on every request until
-  they pass 3 in a row, and only then serve users. A failed audit wipes the miner's score and bans
-  it for 10 minutes. Thresholds, attacks and defenses: [INCENTIVE.md](INCENTIVE.md).
+- **Audit by replay.** The validator takes the miner whose last audit is the oldest, draws one request among
+  all it has worked on since, and recomputes its layers on the recorded inputs, on its own CPU: in one go for
+  the whole text, with one copy of the model that switches from a range of layers to another. Pay waits for
+  that audit. New devices must pass 3 in a row before they serve users. A failed audit wipes the miner's score
+  and bans it for 10 minutes. Thresholds, attacks and defenses: [INCENTIVE.md](INCENTIVE.md).
 
 ## 8. A role for every device — *designed*
 
@@ -201,6 +215,7 @@ squeeze a model into 4 bits; a network of small devices, each holding a fraction
 | `blin/client.py`, `scripts/install.sh` | the test client for Linux and macOS (`blin`), and its one-line installer |
 | `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
 | `blin/planner.py` | measured speed model, plans the lines |
+| `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a Raspberry Pi 5 and an M5 |
 | `blin/audit.py` | audit by replay on the validator's CPU |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
@@ -210,10 +225,15 @@ squeeze a model into 4 bits; a network of small devices, each holding a fraction
 | `ios/` | the app for iPhone and Mac (SwiftUI); `scripts/build_engine_ios.sh` builds its engine |
 | `scripts/testnet.sh` | starts the real network on the testnet subnet |
 | `docker/`, `scripts/demo.sh` | the Docker simulation: local chain, validator, 6 simulated devices |
+| `scripts/bench_network.py` | measures a running network: speed for one user, for a full network, first word |
+| `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
+| `scripts/scale.py`, `scripts/cities.txt` | a region of hundreds of devices on the virtual clock, and the whole Earth |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
-| `tests/test_audit.py`, `tests/test_planner.py` | audits catch cheats; lines fit their devices |
+| `tests/test_audit.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
+| `tests/test_planner.py`, `tests/test_assign.py`, `tests/test_move.py` | lines fit their devices; devices change layers; answers move, and users wait in order |
+| `tests/test_speculation.py`, `tests/test_drafts.py`, `tests/test_cache.py` | speculation and the cache never change an answer |
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |

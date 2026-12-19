@@ -186,6 +186,12 @@ class LlamaCppShard:
     def reset(self, seq: int):
         self._call(f"T {seq} -1\n")
 
+    def select(self, l0: int, l1: int):
+        """Computes only the layers [l0, l1) from now on, among the ones it loaded. Every sequence starts again."""
+        if not self._call(f"L {l0} {l1}\n")[0]:
+            raise ValueError(f"layers [{l0}, {l1}) are not loaded")
+        self.l0, self.l1, self.first, self.last = l0, l1, l0 == 0, l1 == self.n_layer
+
     def close(self):
         if self.p.poll() is None:
             self.p.stdin.write(b"Q\n")

@@ -88,10 +88,11 @@ speed in layer-tokens per second, whoever its line-mates are.
 **Traffic keeps every line full.** Every 0.2 s, a line with fewer than d = min(S − 1, ⌈L / c⌉) requests in
 flight gets one more validation request (64 tokens, random prompt and seed). A user request takes a free
 slot on the proven line that should end its answer first: the time to read its prompt, then its passes
-with the requests already on that line. Validation never takes the last slot, so a user always finds one;
-a user stream counts toward the depth, so it replaces a validation request and never pauses validation
-elsewhere. Every line therefore runs at its capacity whoever sends the traffic: users cannot move pay
-between lines, and the validator has no traffic to steer. *In code.*
+with the requests already on that line. Validation never takes the last slot. When a user waits all the same, validation
+gives way: no request of its own starts on a proven line, and one under way ends at its next pass, its devices owed what
+they made. The place goes to the user who has waited the longest; a question asked meanwhile cannot take it. Every line
+therefore runs at its capacity whoever sends the traffic: users cannot move pay between lines, and the validator has no
+traffic to steer. *In code.*
 
 Demo network, modelled from `docker/compose.yml` (pay: `tests/test_planner.py` prints it; "busy now":
 the devices' engines on the virtual network of `scripts/bench.py`, every slot taken):
@@ -136,10 +137,15 @@ The validator is the hub: every activation goes miner → validator → next min
 every call, what went in and what came out.
 
 - **What is replayed.** One miner's shard over a whole request, recomputed on the validator's CPU
-  from the exact inputs the validator sent it, the drafts and the tokens taken back included. Hidden-state shards: relative error of every call; the request's median
+  from the exact inputs the validator sent it. Hidden-state shards: relative error of every call; the request's median
   and all its calls but a few (2, plus 1 in 32) must be within 8 %, and no call beyond 30 %.
-  Last shard (it returns the top-20 next tokens and their logits): its top token within 0.5 logit
-  of the best, every logit within 2.0, the request's median error within 0.6. *In code.*
+  Last shard (it returns the top-20 next tokens and their logits): 32 consecutive words of the answer, drawn at
+  random: its top token within 0.5 logit of the best, every logit within 2.0, the median error within 0.6. What
+  followed a draft that was refused is not judged: nothing came out of it. *In code.*
+- **What it costs.** The miner computed the text pass by pass; the auditor, which knows all of it, computes it in one go.
+  One copy of the model does for every miner: it switches from a range of layers to another in 0.4 ms. An audit of 8 layers
+  over 284 tokens takes 240 ms on two CPU cores of a MacBook Air (4.2 audits per second; 27 on its GPU), half of what it
+  took pass by pass. *In code.*
 - **Calibrated tolerances.** Different chips give slightly different numbers (Metal GPU vs CPU
   reference), and an honest device is very rarely further off on one call. Over 28,500 calls:
 
@@ -149,29 +155,33 @@ every call, what went in and what came out.
   | Hidden states (one call) | 12 %, about 1 call in 8,000 above 8 % | 13 %, on every call | 8 % but for a few calls, 30 % for any |
   | Last shard (median logit error per request) | 0.18 | 1.10 (4-bit weights instead of 8) | 0.6 |
   | Last shard (largest logit error per call) | 0.97 | | 2.0 |
-- **Who is drawn, and when.** After each completed request: every member still on probation (at
-  most 3 audits waiting each), then one paid miner of the whole network, on the latest request it
-  served, weighted by how long its pay has been waiting: a small device is checked, and so paid, as
-  often as a big one (weighted by what is owed, the fastest device was drawn most and the small ones
-  waited minutes). A miner with an audit already waiting is skipped. That paid draw happens with
-  probability 0.3, and also whenever the auditor is idle (at most once every 10 s), so that pay is
-  released steadily even when traffic is light.
-  The draw happens after the request is over,
-  on user and validation requests alike, so a miner cannot behave only when watched. Draws wait in
-  line for the auditor and are never skipped: there is no audit-free moment to exploit, even for a
-  miner watching the dashboard. *In code.*
+- **Who is drawn, and when.** The auditor takes its work itself, one audit after the other: the paid miner whose last
+  audit is the oldest, so that a small device is checked, and paid, as often as a big one. What it replays is **one
+  request drawn at random among all those the miner worked on since its last audit**, with a chance proportional to what
+  each one pays (reservoir sampling: one recorded request per miner is enough). A miner that cheats on a fraction *f* of
+  its work is therefore caught at its next audit with probability *f* at least, whichever part it chose, however rare the
+  audits are: it can neither wait for a quiet moment, nor hide in a busy one. It saves a fraction *f* of its computing and
+  loses, with probability *f*, all the pay of the period and its place for a while: never worth it. `tests/test_draw.py`
+  checks it on the validator's own code. The draws come from the operating system's random source, not from the generator
+  of the seeds that miners see. *In code.*
+- **Any size of network.** The number of audits is what the auditor can do, whatever the traffic: a larger network waits
+  longer between two audits of a device, so for its pay, and nothing else changes. No request is ever refused or slowed
+  down by the audits (until December 18 the validator paused its traffic when 8 audits were waiting, then refused users at
+  32, which a region of 500 devices would have reached within a minute). In the simulated region of 100 devices
+  (`scripts/scale.py`) each one is audited every 14 s, 31 s at most; 500 devices would wait 2 minutes on two CPU cores, 20 s
+  on a GPU. On a small network the auditor rests: at most 0.3 audit of a paid miner per completed request, and one every
+  10 s at least while pay is waiting. *In code.*
 - **Paid only after a check.** A completed request credits its miners' layers × decode tokens to a
   pending balance. A passed audit releases everything earned up to its draw into work, which the
   score counts. A slow auditor delays pay but never pays unverified work, and a miner that cheats on
   every request is never paid at all. A failed attempt (disconnect, timeout, malformed output)
   credits no one. *In code.*
-- **Probation, unpaid.** A device that joins, or that failed an audit, is drawn on every request and
-  earns nothing until it passes 3 audits in a row; users only ride lines of proven devices. That is
-  the entry price of every new identity. *In code.*
+- **Probation, unpaid.** A device that joins, or that failed an audit, earns nothing until it passes 3 audits in a row;
+  users only ride lines of proven devices. Newcomers are audited first, the line closest to serving users before the
+  others, but never more than every other audit when paid miners wait: a crowd of new identities cannot stop the pay of the
+  others. That is the entry price of every new identity. *In code.*
 - **Penalty.** A failed audit wipes the score and everything pending, restarts probation, and bans
   the hotkey for 10 min × 2^(failures − 1). The validator replans the lines without it. *In code.*
-- **Governor.** Traffic never outgrows the auditor: validation pauses while 8 audits are waiting,
-  and users get HTTP 503 while 32 are waiting. *In code.*
 - **Cheap checks on every call.** Non-finite numbers, negative or fractional token ids, or logits
   out of order fail the hop at once: the producer is blamed and the request moves to another line.
   What the miner says it loaded must equal its assignment (model, quantization, layers, slots),
@@ -187,11 +197,13 @@ marks what is designed and scheduled before the final submission.
 | Skip its layers, send noise, invent the next token | Replay: hidden states off by 79 % / 1 660 % (threshold 8 %), top token 24 logits below the best | in code, `tests/test_audit.py` |
 | Run 4-bit weights instead of 8-bit | Request-median logit error 1.10 or more, vs 0.18 at most for honest miners (threshold 0.6) | in code, `tests/test_audit.py` |
 | Lighter quantization inside the tolerance (Q6_K, Q5), truncated context | Measure these cheat cases and set the thresholds from them; per-request median on hidden states; 1 audit in 20 replays the whole line; 1 validation request in 20 near 1 024 tokens | Jan 12 |
-| Cheat from the first request, or rotate identities | Unpaid probation, drawn on every request; ban doubles at each failure | in code; live: a cheater banned 3 s after its first request |
-| Behave well, then cheat, or cheat on a fraction of tokens | Draws after the fact, never skipped; each audit replays every call of the request; one failure wipes score and pending | in code; `tests/test_subnet.py` |
+| Cheat from the first request, or rotate identities | Unpaid probation, 3 audits in a row; ban doubles at each failure | in code; live: a cheater banned 3 s after its first request |
+| Behave well, then cheat, or cheat on a fraction of the work | Drawn after the fact among all the work since the last audit: caught with at least the probability of the fraction; one failure wipes score and pending | in code; `tests/test_draw.py`, `tests/test_subnet.py` |
 | Abort before the audit (disconnect, garbage final frame) | Only completed requests are credited; malformed output fails the hop | in code; Jan 12: a disconnect with requests in flight counts as a failure |
 | Lie about the shard held, to earn the head's 16 units | Units come from the validator's assignment; a mismatching load fails | in code |
-| Switch audits off: flood, dilute, wait for an audit-free moment | Draws never skipped; pay released only by a later passed audit; governor 8 / 32; picking a line or comparing only with `--demo` | in code |
+| Switch audits off: flood, dilute, wait for an audit-free moment | All the work since the last audit is in the draw, whenever it was done; pay released only by a later passed audit; picking a line or comparing only with `--demo` | in code |
+| Guess the draws from the seeds of the validation questions | They come from the operating system's random source | in code |
+| Crowd the auditor with new identities | Newcomers take at most every other audit | in code; `tests/test_draw.py` |
 | Steer paid traffic through the public API | Validation keeps every line at its depth whatever users do; a user replaces one validation stream | in code |
 | Long prompts to tax a rival line (prefill is unpaid) | 1 024-token context per request, checked before any miner sees it; one user slot per line | in code; Jan 12: per-client rate limit |
 | Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −63 %, −16 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | in code, `tests/test_planner.py` |
@@ -215,9 +227,9 @@ marks what is designed and scheduled before the final submission.
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
 | `O_MS` | 0.8 ms | fixed device cost per hop in the stage model |
 | `VALIDATION_TOKENS` | 64 | long enough to fill a line, short enough to vary prompts |
-| `--audit-rate` | 0.3 | chance that a completed request draws one paid miner, on top of probation draws |
-| `IDLE_AUDIT_S` | 10 s | an idle auditor draws a paid miner at most this often: pay keeps flowing at low traffic |
-| `PAUSE_AUDITS`, `REFUSE_AUDITS` | 8, 32 | traffic never outgrows what the validator can audit |
+| `--audit-rate` | 0.3 | audits of paid miners per completed request, at most: a small network does not keep the auditor busy for nothing |
+| `IDLE_AUDIT_S` | 10 s | however few the requests, one paid miner is audited this often: pay keeps flowing at low traffic |
+| `BLOCK` | 32 words | part of an answer whose scores are checked, for a last shard: the output head is most of its cost |
 | `PROBATION` | 3 audits in a row, unpaid | entry price of a new identity |
 | `--ban` | 600 s × 2^(failures − 1) | repeat offenders are excluded for longer and longer |
 | Replan gate | 1.1 × capacity when a device joins (`JOIN_GAIN`), 1.25 × for a gain alone, at most every 5 min (`REOPTIMIZE_S`); none for a broken line | moving layers costs a reload; on the demo, the cheater adds 24 % |
@@ -229,18 +241,24 @@ marks what is designed and scheduled before the final submission.
 1. **One planning validator.** Until miners serve several validators at once (designed: one shard,
    seq slots per validator; stretch goal before Jan 12), the top-stake validator is the only one
    that measures the miners, so Yuma consensus has nothing to clip against. Its planner, fill rule
-   and draw rule are deterministic and published.
+   and draw rule are published. A network too large for one relay (limit 4) is cut into regions, and
+   consensus would clip the weight of a miner that a single validator measured: either one validator runs
+   a relay per region and adds up their scores, or validators exchange the records of their audits and
+   replay a sample of each other's. Designed, not built.
 2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless.
    Commit-reveal and multi-homed miners reduce it; validators also earn as paid API gateways.
-3. **Audit capacity is the validator's CPU.** When it lags, pay is delayed, never unverified.
-   Auditor miners are on the roadmap.
-4. **The validator relays every activation**: one process handles about 90 devices. Sharded hubs,
-   or forwarding between miners with signed receipts, are on the roadmap.
+3. **The pay waits for the audit.** The larger the region, the longer: about 2 minutes for 500 devices on two CPU cores.
+   Weights are set every 20 minutes at most, so this hardly shows. Auditor miners are on the roadmap.
+4. **The validator relays every activation.** One process on one core of a MacBook Air relays the hops of
+   about 575 devices at full load (measured: 18,400 hops per second, a device makes 32), so a region is 500
+   devices at most, and a million devices need 2,000 such processes. Each token written costs about 11 KB of
+   traffic at the relay: nothing on a server with a flat rate, a lot at the price of cloud egress. Forwarding
+   between miners with signed receipts would halve it: on the roadmap.
 5. **Big operators earn their verified compute share** (40 % on the demo). This is deliberate: any
    rule that gives them less is beaten by splitting.
 6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
    pruning removes the lowest-earning, so the smallest, devices first.
-7. **User latency.** Validation never yields, so a user stream shares its line with test requests.
-   Priority dispatch (user frames first) is designed and does not change pay.
+7. **User latency.** Validation leaves its place to a user who waits for one, but until then an answer shares its line
+   with test requests. Priority dispatch (user frames first) is designed and does not change pay.
 8. **The demo numbers in §3 are a model** of `docker/compose.yml`, where devices sleep instead of
    computing; [MEASURES.md](MEASURES.md) publishes what is measured live.

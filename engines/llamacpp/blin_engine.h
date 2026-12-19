@@ -51,6 +51,10 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
 void          blin_close(blin_engine * e);
 blin_info     blin_get_info(const blin_engine * e);
 
+// Computes only the layers [l0, l1) from now on, among the ones it loaded: the validator checks any part of the model with one
+// copy of it. Every sequence starts again. Returns 0 if it did not load them all.
+int blin_layers(blin_engine * e, int l0, int l1);
+
 // Runs the jobs together, one per sequence. Each one gets its result or its error. Short jobs (up to BLIN_MAX_DRAFT + 1
 // tokens) all take the time of the longest one: llama.cpp computes sequences together only if they are of equal length.
 void blin_run(blin_engine * e, blin_job * jobs, int n_jobs);

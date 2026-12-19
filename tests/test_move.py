@@ -84,10 +84,11 @@ async def queue():
     users = [asyncio.create_task(user(*u)) for u in (("first",), ("leaves",), ("second",), ("begun", True), ("turn lost", True))]
     await asyncio.sleep(0)
     users[1].cancel()
-    r.release(line, k)  # wakes "begun"...
+    users.append(asyncio.create_task(user("newcomer")))  # asks after the place is given back, before anybody has woken up
+    r.release(line, k)  # the place of "begun"...
     users[3].cancel()  # ...which leaves at the same moment: its turn goes to the next
     await asyncio.wait_for(asyncio.gather(*users, return_exceptions=True), 5)
-    assert order == ["turn lost", "first", "second"], order
+    assert order == ["turn lost", "first", "second", "newcomer"], order
     assert not r.users and not r.waiting and not r.workers[0].seqs
 
 asyncio.run(queue())

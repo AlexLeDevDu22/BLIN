@@ -20,6 +20,7 @@ import random
 import time
 import weakref
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -354,10 +355,10 @@ class Router:
         self.tok = AutoTokenizer.from_pretrained(MODELS[model]["hf"])
         self.eos = {self.tok.eos_token_id, self.tok.convert_tokens_to_ids("<|endoftext|>")}
         self.workers: list[Worker] = []
-        # who waits for a place: users in order, those whose answer has begun first (begun or not, rank, what wakes them);
-        # and the requests for one line or of the validator, few, which look again at each change
-        self.users: list[tuple[bool, int, asyncio.Future]] = []
-        self.others: list[asyncio.Future] = []
+        # who waits for a place: users in order, those whose answer has begun first (begun or not, rank, what wakes them,
+        # what finds them a place); and the requests for one line or of the validator
+        self.users: list[tuple[bool, int, asyncio.Future, Callable]] = []
+        self.others: list[tuple[asyncio.Future, Callable]] = []
         self.slots = slots  # requests a line carries at once, at least (blin/planner.py)
         self.max_ctx = 4096  # tokens per request, prompt and answer
         self.waiting = 0  # user requests waiting for a chain: with one slot, synthetic traffic yields to them
@@ -391,18 +392,24 @@ class Router:
                                           for c in disjoint_chains(by_line[k])]
         return list(self.lines[1])
 
-    def notify(self, places: int | None = None):
-        """Requests that wait look for a line again: as many users as there are places (None: to be counted)."""
-        others, self.others = self.others, []
-        if places is None:
-            places = sum(self.line_slots(c) - self.used(c) for c in self.chains()) if self.users else 0
+    def notify(self, places: float = math.inf):
+        """Gives the free places (this many at most) to the requests that wait: users first, in their order. A place is
+        theirs at once: a question asked in the meantime cannot take it, or someone could wait for ever."""
         while self.users and places > 0:
-            turn = heapq.heappop(self.users)[2]
-            places -= not turn.done()
-            others.append(turn)
-        for turn in others:
+            _, _, turn, take = self.users[0]
             if not turn.done():
-                turn.set_result(None)
+                if not (place := take()):
+                    break
+                turn.set_result(place)
+                places -= 1
+            heapq.heappop(self.users)
+        waiting, self.others = self.others, []
+        for turn, take in waiting:
+            if not turn.done():
+                if place := take():
+                    turn.set_result(place)
+                else:
+                    self.others.append((turn, take))
 
     async def pump(self, w: Worker):
         """Delivers a worker's replies until it disconnects, then forgets it."""
@@ -544,9 +551,6 @@ class Router:
         Validation never takes the last slot of a line, so a user always finds one.
         kept: the conversation the request goes on with; returned if the line taken is the one that holds it.
         begun: its user is already reading the answer, it goes first."""
-        loop = asyncio.get_running_loop()
-        deadline, rank = loop.time() + timeout, next(_ids)
-
         def top(line):
             return self.line_slots(line) if organic else max(self.line_slots(line) - 1, 1)
 
@@ -564,41 +568,45 @@ class Router:
             line, _, mine = choice
             return self.reading(line, prompt - (mine.held if mine else 0))[0] + min(answer, ANSWER) / PER_PASS * self.pace(line)
 
+        def take():  # a place, if there is one
+            nonlocal want
+            lines = self.chains()
+            if want:
+                line = next((c for c in lines if [w.uid for w in c] == want), None)
+                lines = [line] if line else lines
+                want = want if line else None  # that line is gone (new plan): any line will do
+            if not (found := len(lines) > SAMPLE and free(random.sample(lines, SAMPLE)) or free(lines)):
+                return None
+            if organic:
+                best = heapq.nsmallest(SHORT, found, key=self.pace)
+                best += [kept.line] if kept and kept.alive() and kept.line in lines else []
+                chain, k, mine = min(map(slot, best), key=eta)
+            else:
+                chain, k, mine = slot(random.choice(found))
+            for w in chain:
+                w.seqs.add(k)
+                w.holds.pop(k, None)
+            return chain, k, mine
+
+        if place := take():
+            return place
+        turn = asyncio.get_running_loop().create_future()
+        if organic and not want:
+            heapq.heappush(self.users, (not begun, next(_ids), turn, take))
+        else:
+            self.others.append((turn, take))
         self.waiting += organic
+        given = lambda: turn.done() and not turn.cancelled()
         try:
-            while True:
-                lines = self.chains()
-                if want:
-                    line = next((c for c in lines if [w.uid for w in c] == want), None)
-                    lines = [line] if line else lines
-                    want = want if line else None  # that line is gone (new plan): any line will do
-                if found := len(lines) > SAMPLE and free(random.sample(lines, SAMPLE)) or free(lines):
-                    if organic:
-                        best = heapq.nsmallest(SHORT, found, key=self.pace)
-                        best += [kept.line] if kept and kept.alive() and kept.line in lines else []
-                        chain, k, mine = min(map(slot, best), key=eta)
-                    else:
-                        chain, k, mine = slot(random.choice(found))
-                    for w in chain:
-                        w.seqs.add(k)
-                        w.holds.pop(k, None)
-                    return chain, k, mine
-                left = deadline - loop.time()
-                if left <= 0:
-                    raise HTTPException(503, "no complete chain of miners is available")
-                turn = loop.create_future()
-                if organic and not want:
-                    heapq.heappush(self.users, (not begun, rank, turn))
-                else:
-                    self.others.append(turn)
-                try:
-                    await asyncio.wait_for(turn, left)
-                except TimeoutError:
-                    pass
-                except asyncio.CancelledError:
-                    if not turn.cancelled():  # its turn had come: the next one takes it
-                        self.notify(1)
-                    raise
+            return await asyncio.wait_for(turn, timeout)
+        except TimeoutError:
+            if given():  # at the last moment
+                return turn.result()
+            raise HTTPException(503, "no complete chain of miners is available") from None
+        except asyncio.CancelledError:
+            if given():
+                self.release(*turn.result()[:2])
+            raise
         finally:
             self.waiting -= organic
 
@@ -650,7 +658,8 @@ class Router:
                 organic, want=want, prompt=len(ids) + len(out), answer=req.max_tokens - len(out), kept=kept, begun=bool(out))
             log, kept_now, hops = {} if audit is not None else None, None, {w: [] for w in c}
             emit("chain", chain=[w.describe() for w in c], slot=k)
-            stop = None if organic else lambda c=c: not self.tests_on(c)
+            # a validation request ends at once, paid for what it made, when a user waits for its place
+            stop = None if organic else lambda c=c: not self.tests_on(c) or self.users and all(map(self.trusted, c))
             if not chain:  # idle devices may have freed their weights: all of them load at once, not in turn
                 for w in c:
                     if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:

@@ -7,6 +7,7 @@
 //        then their inputs, in the same order
 //                  -> "OK n1 n2 ...\n" + for each job n float32, or if n < 0 an error message of -n bytes
 //   "T seq p\n"    -> drop positions >= p, p < 0: forget the sequence; 1 if the memory could do it
+//   "L l0 l1\n"    -> compute only these layers from now on, among the ones loaded; 1 if they all are
 // Errors of a whole request answer "ERR message\n".
 #include "blin_engine.h"
 
@@ -35,7 +36,7 @@ int main(int argc, char ** argv) {
     blin_engine * e = blin_open(argv[1], atoi(argv[2]), atoi(argv[3]), n_ctx, argc > 5 ? atoi(argv[5]) : 99,
                                 argc > 6 ? atoi(argv[6]) : 0, argc > 7 ? atoi(argv[7]) : 1, 1, argc > 8 ? atoi(argv[8]) : -1);
     if (!e) return 1;
-    const blin_info f = blin_get_info(e);
+    blin_info f = blin_get_info(e);
 
     char line[256];
     while (fgets(line, sizeof line, stdin)) {
@@ -53,6 +54,14 @@ int main(int argc, char ** argv) {
             int s = -1, p = -1;
             sscanf(line + 1, "%d %d", &s, &p);
             const float ok = (float) blin_trim(e, s, p);
+            reply(&ok, 1);
+            continue;
+        }
+        if (op == 'L') {
+            int l0 = -1, l1 = -1;
+            sscanf(line + 1, "%d %d", &l0, &l1);
+            const float ok = (float) blin_layers(e, l0, l1);
+            f = blin_get_info(e);
             reply(&ok, 1);
             continue;
         }

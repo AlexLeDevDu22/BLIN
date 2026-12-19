@@ -100,7 +100,7 @@ async def main():
     assert words(got) == words(want), "the cache changed an answer"
     assert got[0]["cached_tokens"] == 0 and all(a["cached_tokens"] > 0.8 * b["prompt_tokens"] for a, b in zip(got[1:], got))
     auditor, invent = Auditor(""), lambda y: y._replace(data=bytes(len(y.data))) if isinstance(y, Packed) else y + (np.arange(len(y)) > 1)
-    auditor.shard = lambda l0, l1: Reference(Model(), l0, l1, 24, Timing("gpu"))
+    auditor.layers = lambda l0, l1: Reference(Model(), l0, l1, 24, Timing("gpu"))
     for _, l0, l1, calls, _ in log:  # an audit starts from the text the device held, and sees what it answers next
         assert calls[0][3] is None and calls[-1][3] is not None
         assert (found := auditor.replay(l0, l1, calls))[0], found
