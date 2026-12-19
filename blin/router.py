@@ -470,8 +470,8 @@ class Router:
     def device(self, w: Worker) -> Device:
         """A device as the planner sees it: what the passes of this network cost it."""
         spec, together = "mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1
-        layer, lone, head = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
-        return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0, w.unit_ms * layer / w.timing.unit_ms, w.base_ms, lone, head)
+        layer, *rest = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
+        return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0, w.unit_ms * layer / w.timing.unit_ms, w.base_ms, *rest)
 
     def line_slots(self, chain: list[Worker]) -> int:
         """Requests this line carries at once: the sequence slots of its shards."""
@@ -698,7 +698,7 @@ class Router:
         seed = (random.getrandbits(63) if req.seed is None else req.seed) & MASK
         out: list[int] = []
         timing = {"t0": time.perf_counter(), "t_first": None, "decode_s": 0.0, "decoded": 0, "passes": 0, "cached": 0, "held": 0}
-        failovers = 0
+        failovers = stuck = 0  # devices lost in all, and in a row without a new word
         while True:
             c, k, kept = (chain, 0, None) if chain else await self.acquire(
                 organic, want=want, prompt=len(ids) + len(out), answer=req.max_tokens - len(out), kept=kept, begun=bool(out))
@@ -709,7 +709,7 @@ class Router:
                 for w in c:
                     if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:
                         asyncio.create_task(self._wake(w))
-            before = timing["decoded"]
+            before, had = timing["decoded"], len(out)
             run = asyncio.ensure_future(self._run(c, k, ids, out, req, seed, emit, log, timing, hops, organic, stop, kept))
             for w in c:
                 w.runs[k] = run
@@ -734,11 +734,12 @@ class Router:
                 emit("moved", tokens=len(out))
             except HopError as e:
                 failovers += 1
+                stuck = stuck + 1 if len(out) == had else 0
                 if self.on_failure:
                     self.on_failure(e.worker, e)
                 emit("failover", worker=e.worker.name, uid=e.worker.uid, error=str(e), tokens=len(out))
                 want = None  # the line asked for is broken: continue on any line
-                if chain or failovers > 3:
+                if chain or stuck > 3:
                     raise HTTPException(502, f"generation failed: {e}") from e
             finally:
                 for w in c:

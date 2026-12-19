@@ -49,7 +49,7 @@ EARTH_KM, KM_MS = 6371, 0.014  # round trip per km: light in a fibre 40 % longer
 TOWNS = 0.4  # share of the devices that live in towns along the roads between two cities
 # Regions on the virtual clock: tokens per pass, and per pass that the planner promises when all the places are taken
 # (reading the questions takes the rest)
-PER_PASS, PER_PROMISE = 2.1, 1.34
+PER_PASS, PER_PROMISE = 2.1, 1.36
 
 
 def device(rng: random.Random, i: int) -> dict:
@@ -179,7 +179,7 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
     while loop.time() < start + seconds:
         await asyncio.sleep(churn or 5)
         work.append(net.at_work() / len(v.router.workers))
-        waits += [loop.time() - s.drawn_at for s in v.scores.values() if s.sample and s.pending]
+        waits += [loop.time() - max(s.drawn_at, t0 + formed) for s in v.scores.values() if s.sample and s.pending]
         if churn:
             net.leave(rng.choice(list(net.sessions)))
             net.join(device(rng, next(count)))
@@ -289,8 +289,8 @@ def members(at: np.ndarray, group: np.ndarray, relay: np.ndarray) -> list[dict]:
 
 def as_planned(d: dict) -> Device:
     """What the validator measures of a device."""
-    unit, lone, head = Timing(d["like"], d["slow"]).typical(3, 3, 3)
-    return Device(d["name"], d["mem_mib"], unit, d["rtt_ms"] + FRAME_MS, lone, head)
+    unit, *rest = Timing(d["like"], d["slow"]).typical(3, 3, 3)
+    return Device(d["name"], d["mem_mib"], unit, d["rtt_ms"] + FRAME_MS, *rest)
 
 
 def planned(devices: list[dict]) -> dict:

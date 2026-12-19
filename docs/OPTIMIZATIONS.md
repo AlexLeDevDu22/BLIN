@@ -89,7 +89,7 @@ A 2,000-token prompt on Qwen3.5-35B-A3B is 12 TFLOP: **46 s on a line of Pis, 0.
 | ID | Technique | Gain | State |
 |---|---|---|---|
 | C1 | **Chunked prefill** (Sarathi): the prompt flows in chunks; stage 2 starts on chunk 1 while stage 1 does chunk 2; decodes of other requests are not stalled | first word of a long prompt 24 % sooner on the same line, 45 % on a line of four devices | ✅ |
-| C2 | **Phase-aware placement**: a layer costs a device what the passes of this network cost it (a few drafts checked, several requests together), not one token; a request takes its line for its own prompt length | the plan ranks the 65 ways to group the demo devices as the network does (correlation 0.99, *simulated*) | ✅ |
+| C2 | **Phase-aware placement**: a layer costs a device what the passes of this network cost it (a few drafts checked, several requests together), not one token; what its users wait for includes the reading of their question; a request takes its line for its own prompt length | the plan ranks the 65 ways to group the demo devices as the network does (correlation 0.99, *simulated*). A Raspberry Pi writes half as fast as a laptop but reads six times more slowly: before the reading counted, one measured 6 % too fast took the laptop's place in the fast line, and the first word of a long question came after 4.6 s instead of 1.3 (*proven*). On 24 networks drawn at random, the first word of a long question comes 6 % sooner for the same tokens per second (*simulated*) | ✅ |
 | C3 | **Disaggregated prefill with sliced state shipping**: a compute-rich device (M5 + MLX) computes the prompt for the whole model, then sends each decode device **only the state of its own layers**, all in parallel | 46 s → ~0.7 s + transfer for 35B-A3B on Pis (*modeled*) | 🧭 |
 | C4 | **Conversation cache**: a line keeps the state of a finished answer in its free slot; the next question of the conversation goes there and only its new words are read. If a device has forgotten, the line reads all of it again | first word of a follow-up question: 569 → 180 ms (*simulated*) | ✅; a prefix shared by several users (RadixAttention): 🧭 |
 | C5 | **Best engine for each phase on each chip**: MLX on Apple chips (neural accelerators for prefill), llama.cpp on ARM CPUs | MLX +38 % generation on the Mac, llama.cpp 25× MLX on the Pi (*measured*) | ✅ engines per device, 🔜 MLX in the apps |
@@ -165,7 +165,8 @@ together next to one, the output head, a draft (`blin/timing.py`, calibrated on 
 1. *Cost of a device*: a typical pass of this network (a few drafts checked, several requests together), C2.
 2. *Split*: for a group of devices, every choice of the two that hold the token table and the output head, and of the
    number of requests the line carries; the layers fill the shortest stage that holds them all (A2, A3).
-3. *Value of a plan*: `capacity × √(speed users see) × share of the devices with work`. A line of S requests makes
+3. *Value of a plan*: `capacity × √(speed users see) × share of the devices with work`; each pass of an answer carries
+   its share of the reading of the question. A line of S requests makes
    `S / (W + Z + (S − 1)·c·W/(W + Z))` passes per second, W its work, Z its network, c its slowest stage.
 4. *Search*: from speed tiers and shuffled starts, one device moved or swapped at a time; beyond 16 devices, 32 at a
    time among those of about the same speed, and only what broke is made again (A10).

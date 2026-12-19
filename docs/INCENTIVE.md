@@ -142,7 +142,7 @@ farmed by a big operator splitting itself:
 
 With linear pay and the same planner (`tests/test_planner.py`, demo network): the gaming-pc split
 into two half-speed hotkeys sharing its memory earns 15.0 % instead of 40.1 %; 33.7 % if each of them
-claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 32.0 % split
+claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 35.1 % split
 into three; announcing itself 2× slower earns 16.7 %; a Pi announcing itself 2× slower earns 6.4 %
 instead of 12.2 %. Small devices win because version 1 removed what starved them, not because of a bonus.
 

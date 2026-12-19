@@ -14,6 +14,7 @@ import numpy as np
 
 CALIBRATIONS = Path(__file__).parent / "calibration"
 SLOW_MS = 0.7  # a device of speed factor 1 takes this long for one token through one layer; a Raspberry Pi 5 is 4
+READ = 3  # tokens of the question for each pass of the answer: in scripts/bench.py, 156 tokens for 60 passes
 
 
 def _grid(points: dict[int, float], v: float) -> float:
@@ -40,14 +41,14 @@ class Timing:
         self.base, self.head, self.draft = points(c["base_ms"]), points(c["head_ms"]), points(c["draft_ms"])
         self.lone = self.typical(3, 3, 3)[1]  # how many times longer a request takes alone than among three
 
-    def typical(self, tokens: int, drafts: int, together: int) -> tuple[float, float, float]:
+    def typical(self, tokens: int, drafts: int, together: int) -> tuple[float, float, float, float]:
         """What the planner needs to know of a device whose passes carry `tokens` tokens, the last shard proposing
         `drafts` more, with `together` requests computed at once when its line is full: the time of a layer for one of
-        these requests, how many times longer it is for a request alone, and the cost of the head in layers."""
+        these requests and, in times of it, a request alone, the head, and the question to read for each pass."""
         b, per = together, lambda b, layers, last: self.pass_ms(
             layers, [tokens] * b, b * tokens * last, [drafts] * b * last) / b
         layer, lone = per(b, 100, 0) / 100, per(1, 100, 0) / 100
-        return layer, lone / layer, (per(b, 1, 1) - per(b, 1, 0)) / layer
+        return layer, lone / layer, (per(b, 1, 1) - per(b, 1, 0)) / layer, READ * self.layer_ms(128) / 128 / layer
 
     def layer_ms(self, n: int, b: int = 1) -> float:
         """One layer, for b sequences of n tokens each."""

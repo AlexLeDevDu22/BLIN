@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+from fastapi import HTTPException
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import TOP_K
@@ -69,6 +70,24 @@ assert legs == [("a", 0, N, 4), ("b", 0, N, 6)], legs  # both are owed what they
 out, seen, legs = run(unplugged)
 assert out["token_ids"] == WORDS[:12] and "failover" in seen and out["failovers"] == 1, (out, seen)
 assert [x[0] for x in legs] == ["b"], legs  # a never finished its part
+
+
+def unlucky(at):
+    """An answer whose devices are unplugged one after the other, each at its at-th pass."""
+    r = Router("qwen3.5-0.8b", slots=2, without=OPTIMIZATIONS)
+    r.model, r.tok, r.eos, r.workers = "m", Tok(), set(), [Fake(str(i), i) for i in range(8)]
+    for w in r.workers:
+        w.event[at] = lambda w=w: unplugged(w)
+    return r, asyncio.run(asyncio.wait_for(r.generate(GenerateRequest(prompt="hi", max_tokens=12, chat=False)), 5))
+
+
+_, out = unlucky(3)  # two words each: it loses five devices, and goes on
+assert out["token_ids"] == WORDS[:12] and out["failovers"] == 5, out
+try:
+    unlucky(1)  # no device says a word: it stops after four
+    raise AssertionError("an answer that goes nowhere must end")
+except HTTPException as e:
+    assert e.status_code == 502, e
 
 
 async def queue():

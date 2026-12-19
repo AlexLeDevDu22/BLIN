@@ -15,6 +15,7 @@ from blin.engines import model_profile
 from blin.planner import (CTX_PER_SEQ, HEAD_UNITS, OVERHEAD_MIB, SLOTS, WINDOW, Device, balance, build, chain_ms, line_slots, plan,
                           shard_mib, stage_ms, units, value)
 from blin.planner import capacity as capacity_
+from blin.router import Router, Worker
 from blin.timing import Timing
 
 PROF = model_profile("qwen3.5-0.8b", "Q8_0", n_ctx=CTX_PER_SEQ * SLOTS, n_seq=SLOTS)
@@ -115,8 +116,8 @@ COMPOSE = [("gaming-pc", 1024, "gpu", 1.5, 6), ("laptop", 1024, "gpu", 2, 12), (
 
 
 def device(name, mem, like, slow, rtt, shape=(3, 3, 3)):
-    unit, lone, head = Timing(like, slow).typical(*shape)
-    return Device(name, mem * 0.95, unit, rtt + 6, lone, head)
+    unit, *rest = Timing(like, slow).typical(*shape)
+    return Device(name, mem * 0.95, unit, rtt + 6, *rest)
 
 
 DEMO = [device(*d) for d in COMPOSE]
@@ -148,6 +149,21 @@ assert min(chain_ms(c, N) for c in after[0]) < 100, "fast devices together: a us
 mine, best = value(after, PROF), oracle(DEMO)
 print(f"   value of this plan {mine:.1f}, of the best of all 203 groupings {best:.1f}")
 assert mine >= 0.99 * best
+
+# 7b. a Pi that writes nearly as fast as a laptop reads a question six times more slowly, and users wait for both. What the
+# validator measured in Docker one day (ms per layer for one token, ms per hop), when it made raspberry-pi + gaming-pc the
+# express line: the first word of a long question took 4.6 s instead of 1.3
+SEEN = {"raspberry-pi": (2.62, 3.3), "gaming-pc": (1.32, 8.3), "pi-zero": (10.40, 11.6), "laptop": (1.49, 15.9),
+        "tablet": (4.53, 26.0), "phone": (2.24, 40.9)}
+router, seen = Router("qwen3.5-0.8b", without=["batching"]), []
+for n, mem, like, *_ in COMPOSE:
+    w = Worker(None, {"name": n, "gpu": like == "gpu", "mem_mib": mem * 0.95})
+    w.unit_ms, w.base_ms = SEEN[n]
+    seen.append(router.device(w))
+chains, _ = check(seen)
+express = {d.id for d, _, _ in min(chains, key=lambda c: chain_ms(c, N))}
+print("   with the times measured in Docker, the express line is", " + ".join(sorted(express)))
+assert express == {"gaming-pc", "laptop"}
 
 
 # 8. a device gains nothing by splitting itself or by lying about itself

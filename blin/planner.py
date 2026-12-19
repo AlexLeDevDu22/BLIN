@@ -9,6 +9,7 @@ longer it is, the more requests it takes to keep every device busy.
     work     w_i = (layers_i + head_i) * unit_ms_i    head_i: the output head and the drafts, in layers
     stage    c = max w_i + O_MS                       the slowest device sets the pace of a full line
     alone    L = sum(w_i * lone_i + rtt_i)            a pass of a request that has the line for itself
+    question R = sum(layers_i * unit_ms_i * read_i)   its share of the reading of the question
     full     T = W + Z + (S - 1) * c * W / (W + Z)    a pass when S requests go around (W = sum w_i, Z = sum rtt_i)
     capacity X = S / T                                passes per second
 
@@ -22,12 +23,13 @@ is not left with the one layer a fast machine could spare.
 
 Grouping: since each device works at its own pace anyway, who shares a line with whom hardly changes
 what the network makes in all, but changes a lot what one user gets: fast devices together make an
-express line. A plan is worth its capacity times the square root of the speed its users see. They
-take the fastest lines first, and the load can be anything from nothing to full: the capacity
-between the shares x and x + dx, lines sorted by latency, is used when the load is above x, and
-counts 2 (1 - x) dx. All of it is multiplied by the share of the devices that have work: one waits
-only if it would cost the network more than its share, because a device without work earns nothing
-and leaves, and the network loses a spare.
+express line. A plan is worth its capacity times the square root of the speed its users see, 1 / (L + R):
+they wait for their question to be read as well, and a Raspberry Pi that writes nearly as fast as a laptop
+reads six times more slowly. They take the fastest lines first, and the load can be anything from
+nothing to full: the capacity between the shares x and x + dx, lines sorted by L + R, is used when the
+load is above x, and counts 2 (1 - x) dx. All of it is multiplied by the share of the devices that have
+work: one waits only if it would cost the network more than its share, because a device without work
+earns nothing and leaves, and the network loses a spare.
 
 The search starts from speed tiers (devices sorted by speed, grouped until a group can hold the
 model), from the plan of version 0 (one request per line, fast devices take as many layers as they
@@ -65,6 +67,7 @@ class Device:
     rtt_ms: float = 0.0  # fixed cost of each hop: network round trip, engine overhead
     lone: float = 1.0  # how many times longer it is for a request alone, computed with no other
     head: float = HEAD_UNITS  # what the output head and the drafts cost it, in layers
+    read: float = 0.0  # what reading the question adds to each pass of a request, in times of unit_ms
 
     def ms(self, l0: int, l1: int, n_layer: int) -> float:
         """Its work for a pass of a request through layers [l0, l1)."""
@@ -135,9 +138,10 @@ def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: in
 
 
 def line_value(chain, prof: dict, slots: int = SLOTS) -> tuple[float, float]:
-    """(latency, capacity) of a line."""
+    """(what a pass of a request alone takes, its share of the reading of the question included, capacity) of a line."""
     n = prof["n_layer"]
-    return chain_ms(chain, n), capacity(chain, n, line_slots(chain, prof, slots))
+    question = sum((b - a) * d.unit_ms * d.read for d, a, b in chain)
+    return chain_ms(chain, n) + question, capacity(chain, n, line_slots(chain, prof, slots))
 
 
 def worth(lines: list[tuple[float, float]], at_work: float, slots: int = SLOTS) -> float:
