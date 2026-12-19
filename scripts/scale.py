@@ -49,7 +49,7 @@ EARTH_KM, KM_MS = 6371, 0.014  # round trip per km: light in a fibre 40 % longer
 TOWNS = 0.4  # share of the devices that live in towns along the roads between two cities
 # Regions on the virtual clock: tokens per pass, and per pass that the planner promises when all the places are taken
 # (reading the questions takes the rest)
-PER_PASS, PER_PROMISE = 2.2, 1.32
+PER_PASS, PER_PROMISE = 2.1, 1.34
 
 
 def device(rng: random.Random, i: int) -> dict:

@@ -131,9 +131,10 @@ the same low-latency network.
   with whom is chosen for the capacity of the network and for the speed its users see: fast devices together
   make an express line. On the demo network the plan equals the best of all 203 groupings.
 - **Traffic.** Validation requests keep every line at its depth `min(slots − 1, ⌈L / c⌉)`; a user request
-  takes the line that should end its answer first. When all the places are taken, users wait in order: a place
-  given back goes straight to the first of them, and validation gives its own way to them. Why this makes
-  each device earn its own speed is in [INCENTIVE.md](INCENTIVE.md) §2–3.
+  takes the line that should end its answer first. Users go first: validation passes only fill the time they leave
+  on each device, and validation gives its places to them. When users hold all the places, the next ones wait in order:
+  a place given back goes straight to the first of them. Why this makes each device earn its own speed is in
+  [INCENTIVE.md](INCENTIVE.md) §2–3.
 - **A conversation goes on where it was.** A finished answer stays in the memory of its line, for 10 minutes
   or until the place is needed, and the next question of the same conversation goes to that line: its devices
   only read what is new. If one of them has forgotten, the line reads everything again (`tests/test_cache.py`).
@@ -166,7 +167,8 @@ as computing one: the network cost per token is divided by the number of accepte
 - **Prompt lookup** extends the drafts with a copy of what followed the same words earlier in the text: an
   edited or quoted passage comes out many tokens at a time.
 - **The length adapts to each line**: the router compares, before every pass, the tokens it can expect from
-  one more draft and the time it costs on that line.
+  one more draft and the time it costs on that line. Requests computed together draft together, so the last device
+  starts one more round only if it is worth its time for all of them.
 
 What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
 
@@ -199,6 +201,74 @@ What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
 Against the full-precision model, 8-bit weights agree on **99.0 %** of next tokens (KL 0.0005);
 4-bit weights only 84.9 % (llama.cpp Q4_0) and 75.3 % (MLX 4-bit). A single small device has to
 squeeze a model into 4 bits; a network of small devices, each holding a fraction, can afford 8 bits.
+
+## 10. A network of any size: regions — *one region proven, the Earth simulated*
+
+![A million devices on the Earth, in 2,097 regions](perf/world.jpg)
+
+Nothing in BLIN should grow with the size of the network. So a large network is cut into **regions**: each has one
+relay, near its devices, and runs the planner, the lines, the audits and the queue of its users for itself.
+
+**How big.** One relay process carries about 575 devices on one core (section 4) and audits 500 devices every two minutes
+on two: a region has 500 devices at most. It is cut again while its devices are more than 500 km from their
+relay on average and 50 remain on each side, because the round trip to the relay is what a line waits for. A thousand
+devices spread over the Earth:
+
+| Devices per relay | Round trip to the relay | Tokens per second, next to one relay | A pass for a user, network full | A pass for a user alone |
+|---:|---:|---:|---:|---:|
+| 1,000 (one relay for all) | 101 ms | 100 % | 482 ms | 90 ms |
+| 250 | 55 ms | 131 % | 373 ms | 63 ms |
+| **62** | **39 ms** | **141 %** | **340 ms** | **59 ms** |
+| 16 | 33 ms | 142 % | 335 ms | 79 ms |
+
+Smaller regions gain nothing more: they have too few devices of the same speed to make good lines, and a user alone loses.
+
+**What is real code and what is simulated.** `scripts/scale.py region` runs the validator's own code (measuring the
+devices, planning, moving layers, relaying, queue, audits) on a virtual clock, with up to 488 devices whose passes last the
+times measured on a Raspberry Pi 5 and an M5. `scripts/scale.py world` places the devices where people live and has
+each region planned by the real planner; what a region then produces is taken from the first command. The kinds of
+devices and where they are is our assumption.
+
+One region, run by the validator's own code (the users are on all the places, or on 80 % of them; they wait for their
+answer, then ask again; 1 to 2 minutes are counted):
+
+| Devices | Places taken | Lines | Users at once | Tokens per second | Per user | First word | Devices at work | Last audit of a device (median) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20 | 100 % | 8 | 102 | 449 | 7.2 | 1.28 s | 100 % | 12 s ago |
+| 100 | 80 % | 36 | 437 | 2,418 | 6.3 | 0.71 s | 100 % | 14 s |
+| 100 | 100 % | 37 | 545 | 2,552 | 6.0 | 0.89 s | 100 % | 15 s |
+| 100, one leaves and one joins every 20 s | 80 % | 36 | 438 | 2,260 | 6.4 | 0.79 s | 100 % | 15 s |
+| 100, every 5 s | 80 % | 37 | 438 | 1,871 | 6.4 | 0.98 s | 96 % | 16 s |
+| 300 | 80 % | 114 | 1,408 | 8,861 | 7.1 | 0.63 s | 100 % | 38 s |
+| **488, the region of Seattle** | 100 % | 194 | 2,888 | **14,815** | 6.8 | 0.71 s | 100 % | 58 s |
+| the same, with a single user | – | 195 | 1 | 63 | **67.7** | 0.12 s | 100 % | 55 s |
+
+- **No answer was lost** in any of these runs: 19,889 answers. With a device that leaves every 5 seconds, 195 answers of
+  1,752 went on elsewhere from the words already written.
+- **A larger network is not slower for its users**: each gets 6 to 7 tokens per second when every place is taken, whether
+  there are 20 devices or 488. An empty one is ten times faster, because a user alone gets its best line.
+- **A network takes time to form**: 100 devices are all measured, planned and proven by three audits after two and a half
+  minutes, 300 after seven and a half. Devices that join later do not stop the others.
+
+The whole Earth, planned region by region (32 regions drawn at random stand for the others in the three largest networks).
+The tokens per second come from the number of passes the planner promises, times what the regions above made of that promise:
+
+| Devices | Relays | Round trip to the relay | Users at once | Tokens per second | Per user, every place taken | A user alone |
+|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 2 | 77 ms | 572 | 2,360 | 5.2 | 21.1 |
+| 1,000 | 16 | 39 ms | 5,918 | 28,987 | 6.2 | 35.7 |
+| 10,000 | 73 | 31 ms | 58,715 | 292,710 | 6.4 | 43.1 |
+| 100,000 | 301 | 28 ms | 590,501 | 2,889,631 | 6.3 | 52.5 |
+| **1,000,000** | **2,097** | 26 ms | **5,918,498** | **29,078,383** | 6.2 | 54.8 |
+
+From a thousand devices to a million, a user gets the same speed when the network is full, and more when it is not: the
+relays come closer.
+
+**What is missing to run it for real.** A subnet has 256 places (UIDs), so a large network needs pools: one hotkey for
+several devices. And regions need either one validator with a relay per region, which adds up the scores, or validators
+that check each other's records ([INCENTIVE.md](INCENTIVE.md) §7). Today a device joins the validator with the most
+stake, not the nearest: with separate validators, consensus would clip the pay of a device that only one
+small validator has measured.
 
 ---
 

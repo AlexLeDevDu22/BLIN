@@ -283,38 +283,39 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 **Règle du jeu** : une optimisation à la fois. On mesure avant, on l'ajoute, on mesure après, sur le même banc. Elle reste si elle accélère **et** si la réponse est la même ; sinon on la retravaille ou on l'enlève, et on l'écrit. **Arrêt le 2 janv.** quoi qu'il arrive : ce qui n'est pas fini passe à l'étape 8, l'étape 4 ne doit pas en souffrir.
 
 **3.0 Le point de départ**
-- [ ] Banc de mesure reproductible sur le simulateur (mêmes prompts, mêmes appareils) : tokens/s pour une question, tokens/s au total avec plusieurs questions, temps avant le premier mot, octets par token — *Extra*
+- [x] Banc de mesure reproductible sur le simulateur (mêmes questions, mêmes appareils) : tokens/s pour une question, tokens/s au total quand toutes les places sont prises, temps avant le premier mot — *Extra* → `scripts/bench_network.py` sur Docker (chaque appareil simulé met le temps **mesuré** sur un vrai Pi 5 ou une vraie puce M5), et `scripts/bench.py` sur une horloge virtuelle, insensible à la chaleur du Mac
 - [ ] Performances de départ notées dans `docs/PERFORMANCE.md` — *Medium*
 
 **3.1 Plusieurs tokens par aller-retour (décodage spéculatif)**
-- [ ] B2 — Tête MTP de Qwen3.5 sur le dernier appareil : il propose les mots suivants, la ligne les vérifie en un passage — *Max*
-- [ ] B5 — Brouillon sans modèle : relecture du prompt et des réponses passées (suffixes) — *Extra*
-- [ ] B6 — Longueur de brouillon choisie en direct pour chaque ligne et chaque question — *Max*
-- [ ] B1 — Brouillon par un petit modèle de la famille (Qwen3.5-0.8B) pour les gros modèles — *Max*
-- [ ] B3 — Arbres de brouillons : plusieurs suites possibles vérifiées en un passage — *Max*
-- [ ] B4 — Spéculation en continu : le passage suivant part avant le retour du précédent — *Max*
+- [x] B2 — Tête MTP de Qwen3.5 sur le dernier appareil : il propose les mots suivants, la ligne les vérifie en un passage — *Max* → vitesse d'un utilisateur ×1,8 ; il a fallu apprendre à notre moteur à revenir en arrière dans les couches récurrentes
+- [x] B5 — Brouillon sans modèle : relecture du prompt et des réponses passées — *Extra* → ×2 sur un texte à corriger, rien sur une histoire
+- [x] B6 — Longueur de brouillon choisie en direct pour chaque ligne et chaque question — *Max* → les questions calculées ensemble décident ensemble ; aucune longueur fixe n'est bonne à la fois pour un utilisateur seul et pour un réseau plein
+- [ ] B1 — Brouillon par un petit modèle de la famille (Qwen3.5-0.8B) pour les gros modèles — *Max* → **n'a de sens qu'avec un plus gros modèle** (le 0.8B est le plus petit de sa famille) : avec F1
+- [x] B3 — Arbres de brouillons — *Max* → **évalué, rejeté** : +7 % de tokens par passage pour 30 à 70 % de calcul en plus, car les couches récurrentes recalculent chaque branche
+- [x] B4 — Spéculation en continu — *Max* → **évaluée, rejetée pour l'instant** : 15 % au mieux, pour un utilisateur seul, payés en calcul
 
 **3.2 Moins d'octets, prompts en morceaux**
-- [ ] D1 — États cachés en int8 par groupes de 64 sur le fil (déjà mesuré : même token suivant 99,0–99,3 %) — *Extra*
-- [ ] C1 — Prompt découpé en morceaux qui avancent en même temps dans la ligne (Sarathi) — *Extra*
-- [ ] D4 — Activations sous 8 bits : seulement si la réponse tient le test de D1 — *Max*
+- [x] D1 — États cachés en int8 par groupes de 32 sur le fil — *Extra* → deux fois moins d'octets ; même mot suivant que le modèle en pleine précision 99,3 % du temps (99,0 % avant)
+- [x] C1 — Prompt découpé en morceaux qui avancent en même temps dans la ligne (Sarathi) — *Extra* → premier mot d'une longue question 24 % plus tôt, et 11 % de travail en plus quand le réseau est plein
+- [x] D4 — Activations sous 8 bits — *Max* → **mesuré, rejeté** : 97,4 % à 6 bits, 94,1 % à 5, 88,5 % à 4
 
 **3.3 Plusieurs questions à la fois**
-- [ ] E1 — Vrais lots : un appareil calcule en un seul passage les morceaux de plusieurs questions, plafonnés à ce qui est gratuit pour lui — *Max*
-- [ ] C4 — Cache des préfixes : un début de prompt déjà calculé n'est pas recalculé, et la question va vers la ligne qui le détient — *Max*
+- [x] E1 — Vrais lots : un appareil calcule en un seul passage les morceaux de plusieurs questions, en choisissant les groupes qui lui coûtent le moins — *Max* → 1,6 fois plus de tokens quand le réseau est plein
+- [x] C4 — Cache des conversations : la question suivante va vers la ligne qui a déjà lu le début — *Max* → premier mot en 180 ms au lieu de 569 ; un début partagé entre plusieurs utilisateurs : plus tard
 
 **3.4 L'orchestrateur**
-- [ ] A6 — Coordonnées réseau (Vivaldi) : estimer la distance entre deux appareils sans mesurer chaque paire — *Extra*
-- [ ] A5 — Ordre des appareils d'une ligne selon le plus court chemin réseau — *Extra*
-- [ ] C2 — Coût de chaque appareil selon la phase : calcul pour le prompt, bande passante mémoire pour la génération — *Max*
-- [ ] A9 — Chaque question prend la ligne qui la finit le plus tôt, files d'attente comprises — *Extra*
-- [ ] A10 — Placement global sur un réseau énorme (flot maximal), vérifié en simulation à grande échelle — *Max*
-- [ ] F4 — Menu de modèles par région — *Max*
+- [x] C2 — Coût de chaque appareil selon la phase — *Max* → mesuré sur un Pi 5 et un M5 pour chaque forme de passage (`blin/timing.py`)
+- [x] A9 — Chaque question prend la ligne qui la finit le plus tôt, files d'attente comprises, et les utilisateurs sont servis dans l'ordre — *Extra*
+- [x] A10 — Placement global sur un réseau énorme, vérifié en simulation à grande échelle — *Max* → lignes cherchées par fenêtres de 32 appareils : 99 % d'une recherche complète, 0,4 s par changement ; 488 appareils simulés avec le vrai code du validateur
+- [x] A5 — Ordre des appareils d'une ligne selon le plus court chemin — *Extra* → **rejeté tant que tout passe par le relais** : l'ordre ne change rien dans une étoile (à reprendre avec A7)
+- [x] A6 — Des relais proches des appareils — *Extra* → **simulé** : un million d'appareils = 2 097 régions de 500 au plus. Vivaldi est inutile, un appareil teste les relais. Le code à plusieurs relais est à l'étape 8 (il faut d'abord additionner les notes de plusieurs relais)
+- [x] G8 — Les utilisateurs d'abord : les questions de contrôle du validateur ne passent que dans les trous — *Max* → un utilisateur seul passe de 14,8 à 24,8 tok/s
+- [ ] F4 — Menu de modèles par région — *Max* → il faut au moins deux modèles : après F1
 
 **3.5 Le bon modèle pour le réseau**
-- [ ] F1 — Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (MoE) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE — *Max*
-- [ ] D2 — Quantification par appareil et par couche (8 bits aux extrémités et sur la tête, 4 bits au milieu) — *Extra*
-- [ ] C5 — Le meilleur moteur par puce et par phase (MLX sur Mac pour les prompts) — *Extra*
+- [ ] F1 — Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (MoE) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE — *Max* → **attend l'accord d'Alex pour télécharger** (Qwen3.5-4B 3 Go, puis 35B-A3B 17,5 Go)
+- [x] D2 — Quantification par appareil et par couche — *Extra* → **mesurée, rejetée pour le 0.8B** : 12 couches sur 24 en 4 bits = 90 % de mots identiques au lieu de 99 % ; à refaire sur un plus gros modèle, qui la supporte mieux
+- [ ] C5 — Le meilleur moteur par puce et par phase — *Extra* → fait pour le client Python (MLX sur Mac, llama.cpp sur CPU) ; MLX dans l'appli Mac et iPhone : pas fait
 
 **3.6 Le résultat**
 - [ ] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra*

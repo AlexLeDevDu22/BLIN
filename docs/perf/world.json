@@ -7,9 +7,9 @@
   "round trip ms": 77,
   "devices at work": 1.0,
   "users at once": 572,
-  "tok_s": 2325,
-  "tok_s per user, all places taken": 5.4,
-  "tok_s of a user alone": 22.1
+  "tok_s": 2360,
+  "tok_s per user, all places taken": 5.2,
+  "tok_s of a user alone": 21.1
  },
  {
   "devices": 1000,
@@ -19,9 +19,9 @@
   "round trip ms": 39,
   "devices at work": 1.0,
   "users at once": 5918,
-  "tok_s": 28555,
-  "tok_s per user, all places taken": 6.5,
-  "tok_s of a user alone": 37.4
+  "tok_s": 28987,
+  "tok_s per user, all places taken": 6.2,
+  "tok_s of a user alone": 35.7
  },
  {
   "devices": 10000,
@@ -31,9 +31,9 @@
   "round trip ms": 31,
   "devices at work": 1.0,
   "users at once": 58715,
-  "tok_s": 288341,
-  "tok_s per user, all places taken": 6.7,
-  "tok_s of a user alone": 45.2
+  "tok_s": 292710,
+  "tok_s per user, all places taken": 6.4,
+  "tok_s of a user alone": 43.1
  },
  {
   "devices": 100000,
@@ -43,9 +43,9 @@
   "round trip ms": 28,
   "devices at work": 1.0,
   "users at once": 590501,
-  "tok_s": 2846502,
-  "tok_s per user, all places taken": 6.6,
-  "tok_s of a user alone": 55.0
+  "tok_s": 2889631,
+  "tok_s per user, all places taken": 6.3,
+  "tok_s of a user alone": 52.5
  },
  {
   "devices": 1000000,
@@ -55,8 +55,8 @@
   "round trip ms": 26,
   "devices at work": 1.0,
   "users at once": 5918498,
-  "tok_s": 28644378,
-  "tok_s per user, all places taken": 6.5,
-  "tok_s of a user alone": 57.4
+  "tok_s": 29078383,
+  "tok_s per user, all places taken": 6.2,
+  "tok_s of a user alone": 54.8
  }
 ]
