@@ -10,6 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import MAX_DRAFT  # noqa: E402
 from blin.router import Copy, Router, Worker  # noqa: E402
+from blin.worker import rounds  # noqa: E402
 
 
 def shard(l0, l1, n=24):
@@ -48,6 +49,15 @@ def main():
     for w in far:
         w.seqs = {0, 1, 2, 3, 4}
     assert (r.pass_cost(far)[0] >= ms).all(), "a request also waits for the others of its line"
+
+    # the jobs of a pass draft together. What each one got: the chance of every draft it was given
+    got = lambda *p: np.float32([0, len(p), *[v for q in p for v in (7, q)]])
+    job = lambda **k: {"check": 0, "draft": 8, "min_p": 0.2, **k}
+    assert rounds([job()], [got(0.9, 0.8)]) == [3], "one more than it gave was computed, and not likely enough"
+    assert rounds([job(draft=2)], [got(0.9, 0.8)]) == [2] and rounds([job(draft=0), job(check=-1)], [got(), got()]) == []
+    assert rounds([job(step=0.6)], [got(0.9, 0.8)]) == [2], "0.72 - 0.2 is not worth a third round"
+    assert rounds([job(step=0.6)] * 2, [got(0.9, 0.8)] * 2) == [3, 3], "it is worth it for two"
+    assert rounds([job(), job()], [got(), got(0.9, 0.8, 0.9)]) == [1, 4], "each one stops by itself before the group does"
 
     w = near[0]
     for _ in range(60):

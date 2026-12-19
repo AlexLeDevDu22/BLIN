@@ -392,6 +392,12 @@ static void propose(blin_engine * e, blin_job * jobs, std::vector<blin_draft> & 
                 t->pos += 1;
                 more.push_back(t);
             }
+            double worth = 0.0, cost = 0.0;
+            for (const blin_draft * t : more) {
+                worth += t->p - jobs[t->job].min_p;
+                cost  += jobs[t->job].step / more.size();
+            }
+            if (worth < cost) break;
             for (size_t i = 0; i < more.size(); ++i) {
                 more[i]->idx = mtp_add(e, jobs[more[i]->job].seq, more[i]->pos, ids[i], next.data() + i * d, true);
             }

@@ -133,6 +133,10 @@ class Engine:
 
     def run(self, jobs):
         y = [self.one(j) if j["pos"] <= len(self.texts.get(j["seq"], [])) else RuntimeError(GAP) for j in jobs]
+        if asked := [i for i, j in enumerate(jobs) if self.last and j.get("draft") and j.get("check", 0) >= 0 and not isinstance(y[i], Exception)]:
+            for i, n in zip(asked, blin.worker.rounds([jobs[i] for i in asked], [y[i] for i in asked])):  # the group may stop before
+                more = max(int(y[i][1]) - n, 0)
+                y[i] = np.concatenate([y[i][:1], [y[i][1] - more], y[i][2:len(y[i]) - 2 * more]])
         right = [(j, r) for j, r in zip(jobs, y) if not isinstance(r, Exception)]
         ms = blin.worker.pass_ms(self.timing, self, *zip(*right)) if right else 0.0
         self.due, self.busy, self.passes = self.due + ms, self.busy + ms, self.passes + 1

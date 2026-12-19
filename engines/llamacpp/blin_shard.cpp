@@ -1,7 +1,7 @@
 // blin-shard: the BLIN engine (blin_engine.h) as a program, driven over stdin/stdout by blin/engines.py. One request at a time:
 //   "I\n"          -> "OK 9\n" + n_embd n_vocab n_layer l0 l1 first last max_draft drafts   (as float32)
 //   "B jobs\n"     a pass of several sequences: for each job a line
-//        "seq pos n in out check draft min_p temperature seed\n"
+//        "seq pos n in out check draft min_p step temperature seed\n"
 //        in: t = n int32 token ids (first shard), h = n*n_embd float32 hidden states, b = both, hidden states first
 //        out, check, draft...: blin_engine.h
 //        then their inputs, in the same order
@@ -92,8 +92,8 @@ int main(int argc, char ** argv) {
                 break;
             }
             good = fgets(line, sizeof line, stdin) &&
-                   sscanf(line, "%d %d %d %c %c %d %d %f %f %llu", &b.seq, &b.pos, &b.n, &in[j], &b.out, &b.check, &b.draft,
-                          &b.min_p, &b.temperature, &seed) == 10 &&
+                   sscanf(line, "%d %d %d %c %c %d %d %f %f %f %llu", &b.seq, &b.pos, &b.n, &in[j], &b.out, &b.check, &b.draft,
+                          &b.min_p, &b.step, &b.temperature, &seed) == 11 &&
                    b.n > 0 && b.n <= n_ctx && strchr("thb", in[j]);
             b.seed = seed;
         }

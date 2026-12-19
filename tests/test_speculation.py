@@ -123,6 +123,12 @@ async def main():
         print(f"        requests computed together: {dict(sorted(shared.items()))}")
     check(max(shared) > 1, "the devices compute several requests together")
 
+    cost, log = router.pass_cost, []
+    router.pass_cost = lambda chain: (cost(chain)[0], 1e9)
+    await ask(prompts[1], 0.0, log)
+    router.pass_cost = cost
+    check(max(len(Spec.read(y).drafts) for *_, y, n in log[-1][3] if n >= 0) == 1, "a round of drafts that costs too much is the last one")
+
     auditor, log = Auditor(gguf), []
     res = await ask(prompts[0], 0.0, log)
     check(len(log) == len(CUTS) and all(made == res["tokens"] - 1 or made == res["tokens"] for *_, made in log),

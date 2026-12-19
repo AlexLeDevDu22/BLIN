@@ -33,7 +33,7 @@ from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
 from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
 from blin.wire import Packed, pack, row_bytes, unpack
-from blin.worker import forward_frame
+from blin.worker import forward_frame, rounds
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
 ANSWER, PER_PASS = 256, 2.5  # tokens of an answer, and of a pass, when a line is chosen: none of them is known yet
@@ -469,8 +469,9 @@ class Router:
         return "int8" if "int8" in self.on and w.shard.get("int8") else self.wire
 
     def pass_cost(self, chain: list[Worker]) -> tuple[np.ndarray, float]:
-        """(ms of a pass of 1, 2... tokens, ms of one more token proposed) for a request on this line. Alone, it waits
-        for the whole line; with others, for its turn on the slowest device, the last one drafting as well."""
+        """(ms of a pass of 1, 2... tokens, ms of one more round of drafts) for a request on this line. Alone, it waits
+        for the whole line; with others, for its turn on the slowest device, the last one drafting as well. All of them
+        wait for a round."""
         busy, key, now = max(len(w.seqs) for w in chain) or 1, tuple(id(w) for w in chain), time.perf_counter()
         at, old_busy, cost = self.costs.get(key, (-1e9, 0, None))
         if now - at > 2 or busy != old_busy:
@@ -480,7 +481,7 @@ class Router:
                              for w, size in zip(chain, kb)])
             draft_ms, line = chain[-1].compute_ms(1, 0, 1) - chain[-1].compute_ms(1), (compute + rest).sum(0)
             compute[-1] += draft_ms * np.arange(MAX_DRAFT + 1).clip(max=2 * self.draft)
-            cost = (np.maximum(line, busy * compute.max(0)), draft_ms)
+            cost = np.maximum(line, busy * compute.max(0)), busy * draft_ms
             self.costs[key] = (now, busy, cost)
         return cost
 
@@ -745,7 +746,7 @@ class Router:
                 log.update({w: [(*call[:3], None, -1) for call in kept.log[w]] for w in chain})
         timing["cached"] = pos
 
-        async def forward(x, pos, check=0, draft=0, min_p=0.0) -> tuple[Spec | None, list[dict]]:
+        async def forward(x, pos, check=0, draft=0, min_p=0.0, step=0.0) -> tuple[Spec | None, list[dict]]:
             """Takes tokens through the line. Returns what its last device says, and the time of each hop."""
             n, detail, tokens = len(x), [], x
             for w in chain:
@@ -755,7 +756,8 @@ class Router:
                 if w.last:
                     header["out"] = "s" if room else "k"
                     if room:
-                        header |= {"check": check, "draft": draft, "min_p": min_p, "temperature": req.temperature, "seed": seed}
+                        header |= (asked := {"check": check, "draft": draft, "min_p": min_p, "step": step}) | {
+                            "temperature": req.temperature, "seed": seed}
                         payload += b"" if w.first else tokens.tobytes()
                 queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
                 t0 = time.perf_counter()
@@ -775,7 +777,7 @@ class Router:
                 if log is not None:
                     log.setdefault(w, []).append((pos, x, header["out"], y, check))
                 if not queued and alone and (check >= 0 or n > MAX_DRAFT + 1):  # a small piece of prompt has no scores
-                    w.record(dt, h["ms"], n, max(check, 0), min(draft, len(spec.drafts) + 1) if w.last and spec else 0,
+                    w.record(dt, h["ms"], n, max(check, 0), sum(rounds([asked], [y])) if w.last and room else 0,
                              0 if w.last else len(body) / 1024)
                 if not prompt:
                     hops[w].append((dt, h["ms"]))
@@ -787,19 +789,21 @@ class Router:
             if stop and stop():
                 return False
             n, t_step = len(x), time.perf_counter()
-            draft, min_p = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p
+            draft, min_p, step = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p, 0.0
             if "adaptive" in self.on:
+                # one more draft is worth its time, to make it and to check it, if its chance to count beats what that
+                # time makes elsewhere
                 cost, draft_ms = self.pass_cost(chain)
-                # one more draft is worth its time if the chance that it counts beats what that time makes elsewhere
-                draft, min_p = 2 * draft, float(np.clip(((cost[7] - cost[0]) / 7 + draft_ms) * per_pass / cost[2], 0.03, 0.9))
+                worth = per_pass / cost[2]
+                draft, min_p, step = 2 * draft, float(np.clip((cost[7] - cost[0]) / 7 * worth, 0.03, 0.9)), float(draft_ms * worth)
             draft = max(0, min(draft, room, req.max_tokens - len(out) - 2))
             if not prompt:
-                spec, detail = await forward(x, pos, len(drafts), draft, min_p)
+                spec, detail = await forward(x, pos, len(drafts), draft, min_p, step)
             else:  # the prompt. Its pieces follow each other: a connection keeps their order
                 parts = np.array_split(x, self.reading(chain, n)[1])
                 at = [pos, *(pos + np.cumsum([len(p) for p in parts])).tolist()]
                 calls = [asyncio.ensure_future(forward(p, i, -1, draft)) for i, p in zip(at, parts[:-1])]
-                calls.append(asyncio.ensure_future(forward(parts[-1], at[-2], 0, draft, min_p)))
+                calls.append(asyncio.ensure_future(forward(parts[-1], at[-2], 0, draft, min_p, step)))
                 try:
                     done = await asyncio.gather(*calls)
                 except HopError as e:

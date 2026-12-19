@@ -124,19 +124,28 @@ class Cheat:
         return top if out == "k" else np.concatenate([np.zeros(2, np.float32), top])
 
 
+def rounds(jobs: list[dict], results: list) -> list[int]:
+    """How many drafts the last shard computed for each job that asked for some, from what it proposed (blin_engine.h): one
+    more than it gave, the one that was not likely enough, unless the whole group stopped before."""
+    asked = [(j, np.cumprod([1.0, *y[len(y) - 2 * int(y[1]):][1::2]])) for j, y in zip(jobs, results)
+             if j.get("draft") and j.get("check", 0) >= 0 and not isinstance(y, Exception)]
+    k = 0
+    while on := [(j, c[k] - j.get("min_p", 0.0)) for j, c in asked if k < min(len(c), j["draft"])]:
+        if k and sum(worth for _, worth in on) < sum(j.get("step", 0.0) for j, _ in on) / len(on):
+            break
+        k += 1
+    return [min(k, len(c), j["draft"]) for j, c in asked]
+
+
 def pass_ms(timing: Timing, engine, jobs: list[dict], results: list) -> float:
     """How long a simulated device takes for a pass that gave these results."""
     sizes, outputs, drafts, reading = [len(j["x"]) for j in jobs], 0, [], 0.0
     if len(jobs) > 1:
         sizes = [max(sizes)] * len(jobs)  # short passes computed together all take the time of the longest
     if engine.last:
-        outputs = sum(1 + j.get("check", 0) for j in jobs)
-        for j, y in zip(jobs, results):
-            if want := j.get("draft", 0):
-                if j["check"] >= 0:
-                    drafts.append(min(want, int(y[1]) + 1))  # it stops one draft after the last good one
-                if len(j["x"]) > MAX_DRAFT + 1:  # the draft head reads the prompt too, a layer of its own
-                    reading += timing.layer_ms(len(j["x"]))
+        outputs, drafts = sum(1 + j.get("check", 0) for j in jobs), rounds(jobs, results)
+        # the draft head reads the prompt too, a layer of its own
+        reading = sum(timing.layer_ms(len(j["x"])) for j in jobs if j.get("draft") and len(j["x"]) > MAX_DRAFT + 1)
     return timing.pass_ms(engine.l1 - engine.l0, sizes, outputs, drafts) + reading
 
 
@@ -157,7 +166,7 @@ class Slow:
         return y
 
 
-SPEC = ("check", "draft", "min_p", "temperature", "seed")  # speculation, blin_engine.h
+SPEC = ("check", "draft", "min_p", "step", "temperature", "seed")  # speculation, blin_engine.h
 
 
 def read_job(engine, h: dict, payload: bytes) -> dict:

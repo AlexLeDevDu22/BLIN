@@ -157,7 +157,7 @@ class LlamaCppShard:
 
     def run(self, jobs: list[dict]) -> list:
         """One pass of several sequences. A job: seq, pos, x, out, and for out "s" (blin_engine.h) the token ids
-        of x if x is hidden states, check, draft, min_p, temperature, seed. Returns its output for each, or its error."""
+        of x if x is hidden states, check, draft, min_p, step, temperature, seed. Returns its output for each, or its error."""
         lines, inputs = [f"B {len(jobs)}\n"], []
         for j in jobs:
             x, ids, kind = j["x"], j.get("ids"), "t"
@@ -167,7 +167,7 @@ class LlamaCppShard:
             if x is not None:
                 inputs.append(np.ascontiguousarray(x, dtype=np.int32).tobytes())
             lines.append(f"{j['seq']} {j['pos']} {len(j['x'])} {kind} {j['out']} {j.get('check', 0)} {j.get('draft', 0)} "
-                         f"{j.get('min_p', 0.0)} {j.get('temperature', 0.0)} {j.get('seed', 0)}\n")
+                         f"{j.get('min_p', 0.0)} {j.get('step', 0.0)} {j.get('temperature', 0.0)} {j.get('seed', 0)}\n")
         sizes, results = self._ask("".join(lines).encode() + b"".join(inputs)), []
         for j, n in zip(jobs, sizes, strict=True):
             if n < 0:
