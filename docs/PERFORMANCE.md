@@ -64,7 +64,8 @@ How each works, with its equations: [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 ## Checked a second time, on a virtual clock
 
 `scripts/bench.py` runs the same router and the same devices on a virtual clock, where a laptop that gets hot changes
-nothing. 300 s for each full network, mean of two starts:
+nothing. 300 s for each full network, mean of two starts. From the planner on, the two agree within 3 % for one user. With
+every place taken, Docker is up to 10 % lower: the Mac plays six devices at once and cannot always keep up with them.
 
 | Step | One user, tok/s | Every place taken, tok/s | First word | 500 words | Next question | Tokens per trip | Tokens per second of computing |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -125,7 +126,8 @@ not slow a user down: on each device, a validation pass goes in only if it shoul
 | Validation that gives way | **24.8** |
 | No validation at all | 29.2 |
 
-(*Simulated.* In Docker, one user gets 18.2 tok/s while the validator works, 27.0 while it does not.)
+Virtual clock: Docker cannot show it, because when all its devices work at once, 8 passes out of 10 of the two fast ones
+take the Mac longer than they should.
 
 ## The answers stay the same
 
@@ -146,6 +148,7 @@ of the time against the full-precision model, as many as before (99.0 %).
 | A copy that takes the place of the guesses of MTP | when they differ, MTP is right 65 % of the time, the copy 10 % | The copy only extends them |
 | A fixed number of guesses | 26.0 and 163 tok/s, or 26.8 and 140: never 27.7 and 163 | Adaptive length |
 | Questions computed together that each guess as far as if alone | 160.0 tok/s; stopping when one more guess is not worth its time for the group: 163.4 | The group decides |
+| Validation that never makes a user wait | a user alone 11 % faster, but its line makes 25 % fewer tokens: its devices would earn less with a user than without | No: serving users must never cost a device its pay |
 | Everything that waits computed together | 17 % fewer tokens than groups chosen from measured times | Chosen groups |
 | Ordering the devices of a line by distance | nothing: every trip goes through the relay | Later, with direct links |
 | Moving layers between devices at work | 1 to 2 % | No |
