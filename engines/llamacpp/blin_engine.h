@@ -35,8 +35,9 @@ typedef struct {
     // the kept + 1 tokens, then (id, probability) of each proposal. check = -1: a piece of a prompt, nothing to choose.
     int check, draft;
     float min_p;        // stop proposing once the chance that all proposals are right falls below this
-    float step;         // what one more round of drafts costs, in tokens. The jobs of a pass draft together, one token each
-                        // per round: they all stop once their chances, less min_p, add up to less than this
+    float step;         // what one more round of drafts costs, in tokens (0: do not count it). The jobs of a pass draft
+                        // together, one token each per round, and all of them wait for the longest in the next pass: they
+                        // stop once the chances of those that go on add up to less than this plus the min_p of every job
     float temperature;  // 0: always the most likely token
     uint64_t seed;
 

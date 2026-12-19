@@ -65,7 +65,7 @@ it needs Ethernet; a layer of Qwen3.5-0.8B (1 to 3 ms) never pays.
 | B3 | **Draft trees** (SpecInfer, SpecExec): check a tree of candidates, not one sequence | +7 % tokens per pass for 30 to 70 % more compute, because a recurrent layer must compute each branch apart (*measured* on our drafts) | ❌ for this family |
 | B4 | **Continuous pipelined speculation** (FlowSpec, PipeInfer): while pass j is in the line, the draft already prepares j+1; invalidated work is cancelled | +15 % at most for a user alone on a line, paid in compute that a full network has not (*modeled*) | ❌ for now |
 | B5 | **Model-free drafting** (prompt lookup): copies what followed the same words earlier in the text; the copy extends the drafts of B2, never replaces them (when they differ, MTP is right 65 % of the time, the copy 10 %) | ×2 on a text to edit, +40 % on an extraction, nothing on a story | ✅ |
-| B6 | **Adaptive draft length**: before each pass, the number of drafts that makes the most tokens per second on this line, from its measured times and the confidence of each draft. Requests computed together draft together: they go on only while one more round is worth its time for the whole group | 27.6 tok/s for a user alone and 164 for a full network; the best of 35 fixed settings for a full network gives 26.0 and 163, the best for a user alone 26.8 and 140: no fixed length is good at both (*simulated*) | ✅ |
+| B6 | **Adaptive draft length**: before each pass, the number of drafts that makes the most tokens per second on this line, from its measured times and the confidence of each draft. Requests computed together draft together: they go on only while one more round is worth its time for the whole group | 27.6 tok/s for a user alone and 163 for a full network; the best of 35 fixed settings for a full network gives 26.0 and 163, the best for a user alone 26.8 and 140: no fixed length is good at both (*simulated*) | ✅ |
 | — | **Accepting drafts that are only plausible** (typical acceptance, judge decoding) | changes the answers, so audits could not tell a cheat from luck | ❌ |
 
 Speculation never changes the answer of the big model (the check keeps only what it would have
@@ -105,7 +105,7 @@ A 2,000-token prompt on Qwen3.5-35B-A3B is 12 TFLOP: **46 s on a line of Pis, 0.
 | ID | Technique | Gain | State |
 |---|---|---|---|
 | D1 | **Hidden states in int8, one scale per 32 values** | 1,088 bytes instead of 2,048 per token and hop; same next token as float32 99.3 % of the time (float16: 99.0 %), KL 5.8e-4 (5.1e-4) (*measured*, three cuts at once) | ✅ |
-| D2 | **Weights quantized per device and per layer**: 8 bits where precision matters (first and last layers, the output head), 4 bits elsewhere; importance-matrix quants (IQ, imatrix) for GGUF, QTIP/EXL3 for NVIDIA GPUs | Q8_0 near-lossless, Q4_0 KL 0.11 on the 0.8B (*measured*); mixed precision gets most of Q8's quality at near-Q4 size (*published*) | 🔜 |
+| D2 | **Weights quantized per device and per layer**: 8 bits where precision matters (first and last layers, the output head), 4 bits elsewhere; importance-matrix quants (IQ, imatrix) for GGUF, QTIP/EXL3 for NVIDIA GPUs | on the 0.8B, a single layer out of 24 in 4 bits moves the answers 5 times as much as the whole network in 8 bits; 12 layers: same next token 90 % instead of 99 % (*measured*, `scripts/mixed_bits.py`) | ❌ for a model this small; 🧭 for larger ones, which bear 4 bits better (*published*) |
 | D3 | **KV cache in 2 bits** (KIVI: keys per channel, values per token, recent tokens kept full) for long contexts | 2.6× less memory, up to 4× batch (*published*) | 🧭 |
 | D4 | **Activations below 8 bits** | 6 bits: same next token 97.4 %; 5 bits: 94.1 %; 4 bits: 88.5 % (*measured*): the answers drift, and an audit could no longer tell a cheat | ❌ (error feedback, TAH-Quant: 🧭) |
 | — | Top-k sparsification of hidden states | errors accumulate with depth (*published*) | ❌ |
@@ -114,7 +114,7 @@ A 2,000-token prompt on Qwen3.5-35B-A3B is 12 TFLOP: **46 s on a line of Pis, 0.
 
 | ID | Technique | Gain | State |
 |---|---|---|---|
-| E1 | **Continuous batching**: passes that wait for the same device are computed together; each device groups those that cost less together than apart, from its measured times | a full network makes 1.6 times more tokens | ✅ |
+| E1 | **Continuous batching**: passes that wait for the same device are computed together; each device groups those that cost less together than apart, from its measured times | a full network makes 1.6 times more tokens; computing everything that waits together, whatever its length, would lose 17 % of them (*simulated*) | ✅ |
 | E2 | **Several sequences in flight** in each line, so that every stage works while others wait | hides k·w for throughput | ✅ |
 
 ### F. Choosing the model for the network

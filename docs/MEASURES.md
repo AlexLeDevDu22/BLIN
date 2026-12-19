@@ -81,6 +81,16 @@ French, code), next-token prediction at every position.
 
 - **Mixing engines costs nothing**: every mix sits between the two pure engines.
 - **8-bit weights are near-lossless, 4-bit weights are not** (on this small model).
+- **4 bits on a part of the layers does not help it** (`scripts/mixed_bits.py`, Metal). One layer out of 24 in Q4_0
+  moves the answers at least five times as much as the whole network in Q8_0:
+
+| Layers in Q4_0, the others in Q8_0 | Same next token | KL divergence |
+|---|---:|---:|
+| none | 99.0 % | 0.0005 |
+| one: the least sensitive, the most sensitive (the first) | 97.7 %, 91.1 % | 0.0025, 0.0156 |
+| the 6 least sensitive | 90.5 % | 0.013 |
+| the 12 least sensitive | 90.1 % | 0.029 |
+| `[4,20)` | 87.5 % | 0.059 |
 
 **Wire format.** Hidden states travel as 8-bit integers, with one float16 scale for every 32 values: 1,088 bytes
 per token per hop. What fewer bits cost, against the float32 reference, with Q8_0 weights and three cuts in a row

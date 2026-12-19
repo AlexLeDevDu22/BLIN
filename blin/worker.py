@@ -130,8 +130,9 @@ def rounds(jobs: list[dict], results: list) -> list[int]:
     asked = [(j, np.cumprod([1.0, *y[len(y) - 2 * int(y[1]):][1::2]])) for j, y in zip(jobs, results)
              if j.get("draft") and j.get("check", 0) >= 0 and not isinstance(y, Exception)]
     k = 0
-    while on := [(j, c[k] - j.get("min_p", 0.0)) for j, c in asked if k < min(len(c), j["draft"])]:
-        if k and sum(worth for _, worth in on) < sum(j.get("step", 0.0) for j, _ in on) / len(on):
+    while on := [(j, c[k]) for j, c in asked if k < min(len(c), j["draft"])]:
+        step = sum(j.get("step", 0.0) for j, _ in on) / len(on)
+        if k and step and sum(chance for _, chance in on) < step + sum(j.get("min_p", 0.0) for j, _ in asked):
             break
         k += 1
     return [min(k, len(c), j["draft"]) for j, c in asked]

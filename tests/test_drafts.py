@@ -57,6 +57,7 @@ def main():
     assert rounds([job(draft=2)], [got(0.9, 0.8)]) == [2] and rounds([job(draft=0), job(check=-1)], [got(), got()]) == []
     assert rounds([job(step=0.6)], [got(0.9, 0.8)]) == [2], "0.72 - 0.2 is not worth a third round"
     assert rounds([job(step=0.6)] * 2, [got(0.9, 0.8)] * 2) == [3, 3], "it is worth it for two"
+    assert rounds([job(step=0.1)] * 5, [got()] * 4 + [got(0.9, 0.8)]) == [1] * 5, "one that goes on makes four others wait"
     assert rounds([job(), job()], [got(), got(0.9, 0.8, 0.9)]) == [1, 4], "each one stops by itself before the group does"
 
     w = near[0]
