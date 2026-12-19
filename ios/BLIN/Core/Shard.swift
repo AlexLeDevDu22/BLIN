@@ -5,6 +5,8 @@ import Foundation
 /// a call takes milliseconds to seconds, too long for Swift's shared threads.
 final class Shard: @unchecked Sendable {
     private static let queue = DispatchQueue(label: "blin.engine", qos: .userInitiated)
+    /// The last part of the model drafts among the first tokens of the vocabulary, the most frequent ones (blin/engines.py).
+    private static let draftVocabulary: Int32 = 32768
     private let engine: OpaquePointer
     let info: blin_info
     let slots: Int
@@ -30,30 +32,56 @@ final class Shard: @unchecked Sendable {
         let gpu: Int32 = 99
         #endif
         return try await run {
-            guard let e = blin_open(file.path, Int32(l0), Int32(l1), Int32(context), gpu, 2, Int32(slots), 0)
+            guard let e = blin_open(file.path, Int32(l0), Int32(l1), Int32(context), gpu, 2, Int32(slots), 0, draftVocabulary)
             else { throw Failure("The engine could not load these layers.") }
             return Shard(engine: e, slots: slots)
         }
     }
 
-    /// Runs one frame: token ids for the first layers, hidden states for the others, as the validator sends them.
-    func forward(_ x: Data, sequence: Int, position: Int, count n: Int, out: Character, half: Bool) async throws -> Data {
+    /// What a frame "forward" asks for: token ids for the first layers, hidden states for the others, as the validator
+    /// sends them. The last part of the model also checks drafts and proposes new ones (blin_engine.h).
+    struct Job: Sendable {
+        let sequence, position, count: Int
+        let out: Character
+        var numbers = Numbers.float32
+        var check = 0, draft = 0
+        var minP: Float = 0, step: Float = 0, temperature: Float = 0
+        var seed: UInt64 = 0
+        let payload: Data
+    }
+
+    /// Computes several sequences together: the weights are read from memory once for all of them.
+    func run(_ jobs: [Job]) async throws -> [Result<Data, Failure>] {
         try await Self.run { [self] in
-            guard n > 0, x.count == n * (info.first != 0 ? 4 : Int(info.n_embd) * (half ? 2 : 4)), let o = out.asciiValue
-            else { throw Failure("bad frame") }
-            var result: UnsafePointer<Float>?
-            var size = 0
-            let error: UnsafePointer<CChar>? = x.withUnsafeBytes { raw in
-                if info.first != 0 {
-                    let tokens = raw.loadArray(Int32.self)
-                    return blin_forward(engine, Int32(sequence), Int32(position), Int32(n), tokens, nil, CChar(o), &result, &size)
-                }
-                let states = half ? raw.loadArray(Float16.self).map { Float($0) } : raw.loadArray(Float.self)
-                return blin_forward(engine, Int32(sequence), Int32(position), Int32(n), nil, states, CChar(o), &result, &size)
+            let first = info.first != 0, width = Int(info.n_embd)
+            var tokens: [Int32] = [], states: [Float] = [], results = [Result<Data, Failure>](repeating: .failure(Failure("bad frame")), count: jobs.count)
+            var work: [(index: Int, job: blin_job, tokens: Int?, states: Int?)] = []
+            for (i, j) in jobs.enumerated() {
+                let speculates = j.out == "s", ids = first || speculates ? 4 * j.count : 0, hidden = first ? 0 : j.count * j.numbers.bytes(width)
+                guard j.count > 0, j.payload.count == ids + hidden, let out = j.out.asciiValue else { continue }
+                var b = blin_job()
+                (b.seq, b.pos, b.n, b.out) = (Int32(j.sequence), Int32(j.position), Int32(j.count), CChar(out))
+                (b.check, b.draft, b.min_p, b.step, b.temperature, b.seed) = (Int32(j.check), Int32(j.draft), j.minP, j.step, j.temperature, j.seed)
+                work.append((i, b, ids > 0 ? tokens.count : nil, hidden > 0 ? states.count : nil))
+                if hidden > 0 { states += j.numbers.read(j.payload.prefix(hidden), count: j.count * width) }
+                if ids > 0 { tokens += j.payload.suffix(ids).withUnsafeBytes { $0.loadArray(Int32.self) } }
             }
-            if let error { throw Failure(String(cString: error)) }
-            let y = UnsafeBufferPointer(start: result, count: size)
-            return half && out == "h" ? y.map { Float16($0) }.withUnsafeBytes { Data($0) } : Data(buffer: y)
+            tokens.withUnsafeBufferPointer { t in
+                states.withUnsafeBufferPointer { s in
+                    var batch = work.map { w in
+                        var b = w.job
+                        b.tok = w.tokens.map { t.baseAddress! + $0 }
+                        b.emb = w.states.map { s.baseAddress! + $0 }
+                        return b
+                    }
+                    blin_run(engine, &batch, Int32(batch.count))
+                    for (w, b) in zip(work, batch) {
+                        let y = UnsafeBufferPointer(start: b.y, count: b.n_y), hidden = jobs[w.index].out == "h"
+                        results[w.index] = b.error.map { .failure(Failure(String(cString: $0))) } ?? .success((hidden ? jobs[w.index].numbers : .float32).write(y))
+                    }
+                }
+            }
+            return results
         }
     }
 
@@ -63,14 +91,76 @@ final class Shard: @unchecked Sendable {
 
     /// This shard's speed alone, in ms per token.
     func benchmark() async throws -> Double {
-        let first = info.first != 0, out: Character = info.last != 0 ? "k" : "h"
-        func zeros(_ n: Int) -> Data { Data(count: n * (first ? 4 : Int(info.n_embd) * 4)) }
-        _ = try await forward(zeros(8), sequence: 0, position: 0, count: 8, out: out, half: false)
+        let first = info.first != 0, width = first ? 4 : Int(info.n_embd) * 4, out: Character = info.last != 0 ? "k" : "h"
+        func step(_ position: Int, _ n: Int) async throws {
+            _ = try await run([Job(sequence: 0, position: position, count: n, out: out, payload: Data(count: n * width))])[0].get()
+        }
+        try await step(0, 8)
         let start = ContinuousClock.now
-        for i in 0..<16 { _ = try await forward(zeros(1), sequence: 0, position: 8 + i, count: 1, out: out, half: false) }
+        for i in 0..<16 { try await step(8 + i, 1) }
         let spent = ContinuousClock.now - start
         try await reset(0)
         return spent / .milliseconds(16)
+    }
+}
+
+/// How hidden states travel (blin/wire.py). int8: each group of 32 values has its scale, and all the scales come first.
+enum Numbers: String, Sendable {
+    case float32, float16, int8
+    static let group = 32
+
+    /// Bytes of the hidden state of one token.
+    func bytes(_ width: Int) -> Int {
+        switch self {
+        case .float32: 4 * width
+        case .float16: 2 * width
+        case .int8: width + width / Self.group * 2
+        }
+    }
+
+    func read(_ data: Data, count: Int) -> [Float] {
+        data.withUnsafeBytes { raw in
+            switch self {
+            case .float32: return raw.loadArray(Float.self)
+            case .float16: return raw.loadArray(Float16.self).map { Float($0) }
+            case .int8:
+                let groups = count / Self.group
+                let scales = UnsafeRawBufferPointer(rebasing: raw[..<(2 * groups)]).loadArray(Float16.self)
+                let values = UnsafeRawBufferPointer(rebasing: raw[(2 * groups)...]).bindMemory(to: Int8.self)
+                return [Float](unsafeUninitializedCapacity: count) { out, n in
+                    for g in 0..<groups {
+                        let scale = Float(scales[g])
+                        for i in g * Self.group..<(g + 1) * Self.group { out[i] = Float(values[i]) * scale }
+                    }
+                    n = count
+                }
+            }
+        }
+    }
+
+    func write(_ y: UnsafeBufferPointer<Float>) -> Data {
+        switch self {
+        case .float32: return Data(buffer: y)
+        case .float16: return y.map { Float16($0) }.withUnsafeBytes { Data($0) }
+        case .int8:
+            let groups = y.count / Self.group
+            var out = Data(count: 2 * groups + y.count)
+            out.withUnsafeMutableBytes { raw in
+                let values = UnsafeMutableRawBufferPointer(rebasing: raw[(2 * groups)...]).bindMemory(to: Int8.self)
+                for g in 0..<groups {
+                    let these = UnsafeBufferPointer(rebasing: y[g * Self.group..<(g + 1) * Self.group])
+                    // a value that is not finite leaves its mark on the scale: the validator refuses it
+                    let most = these.reduce(Float(0)) { $1.isNaN || $0.isNaN ? .nan : max($0, abs($1)) }, scale = Float16(most / 127)
+                    raw.storeBytes(of: scale, toByteOffset: 2 * g, as: Float16.self)
+                    let by = max(Float(scale), 1e-7)
+                    for (i, v) in these.enumerated() {
+                        let q = (v / by).rounded(.toNearestOrEven)
+                        values[g * Self.group + i] = q.isFinite ? Int8(max(-127, min(127, q))) : 0
+                    }
+                }
+            }
+            return out
+        }
     }
 }
 

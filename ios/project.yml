@@ -19,6 +19,7 @@ targets:
     sources:
       - BLIN
       - {path: ../blin/static/models.json, buildPhase: resources}  # the same list as the dashboard
+      - {path: ../blin/calibration/gpu.json, buildPhase: resources}  # how long passes take, to group them
     dependencies:
       - framework: BlinEngine.xcframework
         embed: false
@@ -57,6 +58,7 @@ targets:
     sources:
       - BLIN
       - {path: ../blin/static/models.json, buildPhase: resources}
+      - {path: ../blin/calibration/gpu.json, buildPhase: resources}
     dependencies:
       - framework: BlinEngine.xcframework
         embed: false

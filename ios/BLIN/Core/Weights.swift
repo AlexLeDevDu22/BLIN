@@ -42,12 +42,12 @@ struct GGUF: Sendable {
     }
 
     /// The parts of the file that layers [l0, l1) need: the table, the layers, and at either end of the model
-    /// the vocabulary (the same table reads words in and writes them out).
+    /// the vocabulary (the same table reads words in and writes them out). The block after the last layer drafts the next words.
     func ranges(_ l0: Int, _ l1: Int, layers: Int) -> [Range<UInt64>] {
         var out: [Range<UInt64>] = [0..<data]
         for (i, t) in tensors.enumerated() {
             let part = t.name.split(separator: ".")
-            let wanted = part[0] == "blk" ? (l0..<l1).contains(Int(part[1]) ?? -1) : l0 == 0 || l1 == layers
+            let wanted = part[0] == "blk" ? (l0..<(l1 == layers ? .max : l1)).contains(Int(part[1]) ?? -1) : l0 == 0 || l1 == layers
             guard wanted else { continue }
             let end = i + 1 < tensors.count ? tensors[i + 1].offset : size
             if out.last!.upperBound == t.offset { out[out.count - 1] = out.last!.lowerBound..<end } else { out.append(t.offset..<end) }

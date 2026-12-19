@@ -27,9 +27,12 @@ import os
     var on: Bool { phase != .off }
     let me: Identity
     private var loop: Task<Void, Never>?
+    private var tries = 0                // connections lost in a row
     private var shard: Shard?
     private var assigned: (l0: Int, l1: Int, context: Int, slots: Int)?
     private var weights: Weights?
+    private var batcher: Batcher?
+    private var waiting: [Frame] = []    // what the validator asked for and is not done yet
 
     init(me: Identity) { self.me = me }
 
@@ -53,7 +56,7 @@ import os
     }
 
     private func leave() {
-        (shard, assigned, layers, speed, download) = (nil, nil, nil, nil, nil)
+        (shard, batcher, assigned, layers, speed, download) = (nil, nil, nil, nil, nil, nil)
         busy = []
     }
 
@@ -67,7 +70,7 @@ import os
     }
 
     private func run(custom: String, memory: Int) async {
-        var tries = 0
+        tries = 0
         while !Task.isCancelled {
             do {
                 if let why = Self.reason {
@@ -83,7 +86,7 @@ import os
                     try await Task.sleep(for: .seconds(3))
                 }
                 phase = .connecting
-                try await serve(endpoint, memory: memory) { tries = 0 }
+                try await serve(endpoint, memory: memory)
             } catch {
                 if Task.isCancelled { break }
                 tries += 1
@@ -94,7 +97,7 @@ import os
         }
     }
 
-    private func serve(_ endpoint: Endpoint, memory: Int, welcomed: () -> Void) async throws {
+    private func serve(_ endpoint: Endpoint, memory: Int) async throws {
         let socket = try endpoint.socket(me)
         socket.resume()
         defer { socket.cancel(with: .goingAway, reason: nil); leave() }
@@ -102,11 +105,22 @@ import os
                                            "cpus": ProcessInfo.processInfo.activeProcessorCount,
                                            "ram_mib": Int(ProcessInfo.processInfo.physicalMemory >> 20), "mem_mib": memory,
                                            "gpu": "metal", "partial": true]).packed()))
-        // Frames are read as they come, so that the connection stays alive during a long download, and handled in order.
-        let (frames, inbox) = AsyncThrowingStream<Data, Error>.makeStream()
+        // Frames are read as they come: the connection stays alive during a long download, and what waits is computed together.
+        waiting = []
+        let (news, inbox) = AsyncThrowingStream<Void, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let reader = Task {
             do {
-                while true { if case .data(let d) = try await socket.receive() { inbox.yield(d) } }
+                while true {
+                    guard case .data(let d) = try await socket.receive() else { continue }
+                    let frame = try Frame(d)
+                    if frame["op"] == "welcome" {
+                        (uid, phase, tries) = (frame["uid"], .measuring, 0)
+                        continue
+                    }
+                    if frame["op"] == "assign" { waiting = [] }  // nobody waits any more for what was asked of the old layers
+                    waiting.append(frame)
+                    inbox.yield()
+                }
             } catch { inbox.finish(throwing: error) }
         }
         let guardian = Task {
@@ -115,22 +129,15 @@ import os
         }
         defer { reader.cancel(); guardian.cancel() }
         do {
-            for try await data in frames {
-                let frame = try Frame(data)
-                if frame["op"] == "welcome" {
-                    (uid, phase) = (frame["uid"], .measuring)
-                    welcomed()
-                    continue
+            for try await _ in news {
+                while !waiting.isEmpty {
+                    let frames = batcher?.take(&waiting) ?? [waiting.removeFirst()], start = ContinuousClock.now
+                    let answers = try await answer(frames), ms = (ContinuousClock.now - start) / .milliseconds(1)
+                    for (frame, (reply, body)) in zip(frames, answers) {
+                        let reply = reply.merging(["id": frame["id"] as Int? ?? 0, "ms": ms, "b": frames.count]) { $1 }
+                        try await socket.send(.data(Frame(reply, body).packed()))
+                    }
                 }
-                let start = ContinuousClock.now
-                var reply: [String: any Sendable] = ["id": frame["id"] as Int? ?? 0, "ok": true], body = Data()
-                do { body = try await handle(frame, &reply) } catch {
-                    try Task.checkCancellation()
-                    reply["ok"] = false
-                    reply["error"] = error.localizedDescription
-                }
-                reply["ms"] = (ContinuousClock.now - start) / .milliseconds(1)
-                try await socket.send(.data(Frame(reply, body).packed()))
             }
         } catch {
             if let reason = socket.closeReason.flatMap({ String(data: $0, encoding: .utf8) }), !reason.isEmpty { throw Failure("The validator closed the connection: \(reason).") }
@@ -138,20 +145,45 @@ import os
         }
     }
 
-    private func handle(_ f: Frame, _ reply: inout [String: any Sendable]) async throws -> Data {
+    /// What each frame asked for: several only if they are passes computed together.
+    private func answer(_ frames: [Frame]) async throws -> [([String: any Sendable], Data)] {
+        var replies = [([String: any Sendable], Data)](repeating: (["ok": true], Data()), count: frames.count)
+        func refuse(_ i: Int, _ error: any Error) { replies[i].0 = ["ok": false, "error": error.localizedDescription] }
+        do {
+            if frames[0]["op"] == "forward" {
+                for (i, y) in try await forward(frames).enumerated() { do { replies[i].1 = try y.get() } catch { refuse(i, error) } }
+            } else {
+                try await handle(frames[0], &replies[0].0)
+            }
+        } catch {
+            try Task.checkCancellation()
+            for i in frames.indices { refuse(i, error) }
+        }
+        return replies
+    }
+
+    private func forward(_ frames: [Frame]) async throws -> [Result<Data, Failure>] {
+        guard let shard else { throw Failure("no layers loaded") }
+        let jobs = try frames.map { f in
+            guard let seq: Int = f["seq"], let pos: Int = f["pos"], let n: Int = f["n"], let out = (f["out"] as String?)?.first,
+                  let numbers = Numbers(rawValue: f["dtype"] ?? "float32") else { throw Failure("bad frame") }
+            func number(_ key: String) -> Float { Float((f[key] as Double?) ?? 0) }
+            return Shard.Job(sequence: seq, position: pos, count: n, out: out, numbers: numbers, check: f["check"] ?? 0, draft: f["draft"] ?? 0,
+                             minP: number("min_p"), step: number("step"), temperature: number("temperature"), seed: f["seed"] ?? 0, payload: f.payload)
+        }
+        let y = try await shard.run(jobs)
+        busy.formUnion(jobs.map(\.sequence))
+        self.frames += jobs.count
+        beat = .now
+        return y
+    }
+
+    private func handle(_ f: Frame, _ reply: inout [String: any Sendable]) async throws {
         switch f["op"] as String? {
-        case "forward":
-            guard let shard, let seq: Int = f["seq"], let pos: Int = f["pos"], let n: Int = f["n"], let out = (f["out"] as String?)?.first
-            else { throw Failure("no layers loaded") }
-            let y = try await shard.forward(f.payload, sequence: seq, position: pos, count: n, out: out, half: f["dtype"] == "float16")
-            busy.insert(seq)
-            frames += 1
-            beat = .now
-            return y
         case "reset":
             guard let seq: Int = f["seq"] else { throw Failure("bad frame") }
             busy.remove(seq)
-            try await shard?.reset(seq)
+            if f["keep"] != true { try await shard?.reset(seq) }  // kept: the conversation may go on with another question
         case "wake":
             break
         case "fetch", "assign":
@@ -172,13 +204,13 @@ import os
             let shard = try await Shard.open(file, l0, l1, context: context, slots: slots)
             let ms = try await shard.benchmark(), i = shard.info
             (self.shard, assigned, layers, speed) = (shard, (l0, l1, context, slots), l0..<l1, ms)
+            batcher = Batcher(layers: l1 - l0, last: i.last != 0, slots: slots)
             reply["shard"] = ["model": id, "quant": quant, "engine": "llama.cpp \(quant) metal", "l0": Int(i.l0), "l1": Int(i.l1),
                               "n_layer": Int(i.n_layer), "n_embd": Int(i.n_embd), "first": i.first != 0, "last": i.last != 0,
-                              "n_seq": slots, "ms_per_token": (ms * 100).rounded() / 100] as [String: any Sendable]
+                              "max_draft": Int(i.max_draft), "drafts": i.drafts != 0, "int8": true, "n_seq": slots, "ms_per_token": (ms * 100).rounded() / 100] as [String: any Sendable]
         default:
             throw Failure("unknown op")
         }
-        return Data()
     }
 
     /// The network's plan says when a measure becomes real work.
