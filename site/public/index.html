@@ -25,7 +25,7 @@
 
 <header>
   <a class="brand" href="#top"><img src="icon.svg" alt="" width="36" height="36">BLIN</a>
-  <a class="code" href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a>
+  <nav><a href="#install">Install</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></nav>
 </header>
 
 <main id="top">
@@ -48,7 +48,16 @@
 
 <section data-scene="line"><div class="pin">
   <div class="turn" id="one"><h2>Every word crosses them all.</h2>
-    <p class="answer">The sky is <span id="word">blue</span></p></div>
+    <ol id="stops">
+      <li><b>7,168 numbers</b><canvas></canvas><p>That is a word, for the giant. Each layer changes them, and the meaning gets sharper.</p></li>
+      <li><b>16 experts out of 896</b><canvas></canvas><p>Each layer wakes only the ones that this word needs.</p></li>
+      <li><b>141 GB read</b><canvas></canvas><p>For one word, along the whole line. Each square is one GB of the giant.</p></li>
+      <li><b>1 layer out of 93</b><canvas></canvas><p>A gaming PC holds this one, and is paid for it.</p></li>
+      <li><b>7.6 KB</b><canvas></canvas><p>All that travels to the next machine. The jump takes about 18&nbsp;ms.</p></li>
+      <li><b>4 guesses on board</b><canvas></canvas><p>A small model bets on the next words. The giant checks them in the same trip, and keeps the right ones.</p></li>
+      <li><b>Computed again</b><canvas></canvas><p>The network checks a part of the work. Whoever cheats is not paid.</p></li>
+    </ol>
+    <p class="answer">No machine could have written this <span id="word">alone.</span></p></div>
   <div class="turn" id="many"><h2>And they never stop.</h2>
     <p>While one works on your word, the others work on someone else’s.</p></div>
 </div></section>
@@ -66,8 +75,15 @@
     <button data-model="deepseek" aria-pressed="false"><b>DeepSeek V4 Pro</b>1.6 trillion</button>
     <button data-model="glm" aria-pressed="false"><b>GLM 5.3</b>753 billion</button>
   </div>
-  <button id="add"><span id="add-text">Hold to add machines</span></button>
-  <p id="woken" role="status">Asleep. It needs <b>1,561&nbsp;GB</b>.</p>
+  <div class="machines" role="group" aria-label="Add a machine">
+    <button data-add="studio"><b>512 GB workstation</b><span>+27 layers</span></button>
+    <button data-add="mini"><b>128 GB AI mini PC</b><span>+6 layers</span></button>
+    <button data-add="gpu"><b>96 GB GPU workstation</b><span>+5 layers</span></button>
+    <button data-add="gaming"><b>32 GB gaming PC</b><span>+1 layer</span></button>
+  </div>
+  <div id="held" aria-hidden="true"></div>
+  <p id="woken" role="status">Asleep. It needs <b>1,561&nbsp;GB</b>. Add machines.</p>
+  <p class="actions"><button class="button" id="fill">Let the network fill it</button><button class="button quiet" id="again" hidden>Start again</button></p>
 </div></section>
 
 <section data-scene="world" id="scale"><div class="pin">
@@ -91,11 +107,18 @@
   </dl>
 </div></section>
 
-<section data-scene="join"><div class="pin">
+<section data-scene="join" id="install"><div class="pin">
   <h2>Bring a machine.</h2>
-  <p>It earns for every layer it computes, once the work is checked.</p>
-  <p class="actions"><a class="button" href="https://github.com/AlexLeDevDu22/BLIN#join-the-test-network">Join the testnet</a><a class="button quiet" href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/PROPOSAL.md">Read the proposal</a></p>
-  <footer>BLIN, Bittensor Lightweight Intelligence Network. Open source, MIT license.</footer>
+  <p>It earns for every layer it computes, once the work is checked. This first version runs on the testnet: its points have no value.</p>
+  <div class="get">
+    <div><h3>Linux, or a Mac terminal</h3>
+      <div class="copy"><code id="command" tabindex="0">curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh</code><button class="button" id="copy" aria-live="polite">Copy</button></div>
+      <p class="note">Then type <code>blin</code>. It needs git, cmake and a C++ compiler.</p></div>
+    <div><h3>Mac and iPhone app</h3>
+      <!-- the app is not on the store yet: put its address in href, and take aria-disabled away -->
+      <div class="store"><a class="button quiet" id="store" role="link" aria-disabled="true">App Store</a><p class="note">Coming soon.</p></div></div>
+  </div>
+  <footer>BLIN, Bittensor Lightweight Intelligence Network. Open source, MIT license. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/PROPOSAL.md">Read the proposal</a></footer>
 </div></section>
 
 </main>
