@@ -1,0 +1,1 @@
+../../scripts/video/kit.js

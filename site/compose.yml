@@ -1,0 +1,20 @@
+# The website, on its own next to the other sites of the server: it only shares their network, to be reached by their Caddy.
+name: blin-site
+services:
+  site:
+    image: caddy:2.11.7-alpine
+    container_name: blin-site
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs: [/data, /config]
+    mem_limit: 64m
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./public:/srv:ro
+    networks: [front]
+networks:
+  front:
+    external: true
+    name: ${FRONT_NETWORK:?the Docker network of the Caddy in front}

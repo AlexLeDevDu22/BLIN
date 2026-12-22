@@ -6,6 +6,8 @@ memory allows. The validator measures every device, cuts the model into **lines*
 requests through them, replays a sample of each miner's work to catch cheaters, and pays verified work
 on chain. Built for the 2026 Bittensor Global Hackathon (Track 1: Build a Subnet).
 
+**[blin.garinio.com](https://blin.garinio.com)**: the project in one page, the film, and a simulator of six networks.
+
 **Where it stands.** The subnet runs end to end: hotkey-authenticated miners, measured planning, balanced
 lines whose devices work on several requests at once, audits by replay, pay released only after a check,
 weights on chain, a live dashboard, and a Docker simulation of six devices. No device of the six can hold the

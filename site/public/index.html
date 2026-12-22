@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLIN: one AI model, split across many devices</title>
+<meta name="description" content="BLIN is a Bittensor subnet that cuts an open-source language model into layers and runs them on phones, laptops and Raspberry Pis, together, over the internet.">
+<meta name="theme-color" content="#060C16">
+<meta property="og:title" content="BLIN: one AI model, split across many devices">
+<meta property="og:description" content="Phones, laptops and Raspberry Pis run one language model together, and are paid for work that has been checked. Bittensor testnet, subnet 733.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="kit.js" defer></script>
+<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#simulator">Go to the simulator</a>
+
+<header class="bar">
+  <a class="brand" href="#top"><img src="icon.svg" alt="" width="34" height="34">BLIN</a>
+  <nav aria-label="Page">
+    <a href="#how">How it works</a><a href="#simulator">Simulator</a><a href="#results">Results</a><a href="#film">Film</a>
+    <a class="code" href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="scene" aria-hidden="true"><div id="hero"></div></div>
+  <div class="wide words">
+    <h1>One AI model.<br>Three devices.<br>No data center.</h1>
+    <div>
+    <p class="lead">BLIN cuts an open-source language model into layers and shares them between phones, laptops and Raspberry Pis. Together they answer, over the internet, and each one earns for the work we have checked.</p>
+    <p class="actions"><a class="button" href="#simulator">Try the simulator</a><a class="button quiet" href="#film">Watch the film, 4 min</a></p>
+    </div>
+  </div>
+  <ul class="wide shares" id="shares">
+    <li style="--c:var(--phone)"><b>iPhone 15</b>13 layers</li>
+    <li style="--c:var(--pi)"><b>Raspberry Pi 5</b>1 layer</li>
+    <li style="--c:var(--laptop)"><b>MacBook Air M5</b>10 layers and the output</li>
+  </ul>
+  <p class="wide note"><span>This line is real: these three devices ran Qwen3.5-0.8B together on the Bittensor testnet, subnet 733.</span></p>
+</section>
+
+<section class="wide" id="how">
+  <h2>Big models do not fit in small devices. So we split them.</h2>
+  <p class="lead">Good open models are too large for one ordinary device, so they run in data centers. Meanwhile laptops, phones and small computers sit idle. BLIN puts a few of them in a line that holds the whole model.</p>
+  <ol class="steps">
+    <li><div class="still" data-still="cut" aria-hidden="true"></div><h3>Cut</h3><p>We time every device, then give it the layers it can carry. A Raspberry Pi takes a few, a gaming PC takes many, so that none keeps the others waiting.</p></li>
+    <li><div class="still" data-still="relay" aria-hidden="true"></div><h3>Relay</h3><p>To write a word, the question crosses the line. Only 1,088 bytes per token go from one device to the next. The model never leaves the devices.</p></li>
+    <li><div class="still" data-still="check" aria-hidden="true"></div><h3>Check</h3><p>We keep what went into each device, and redo a part drawn at random. If the result is right, the work is paid. If it is wrong, the device is banned.</p></li>
+  </ol>
+  <p class="aside">And if a device goes silent in the middle of an answer? After 5 seconds the answer goes on, from its last word, on another line.</p>
+</section>
+
+<section class="wide" id="simulator">
+  <h2>Pick a network. See what it would do.</h2>
+  <p class="lead">These are estimates, for the model we run today: Qwen3.5-0.8B. No AI works on this page. Our real planner and router went through each network beforehand, with the time that each kind of device was measured to take.</p>
+
+  <div class="sim" id="sim">
+    <div class="nets" role="radiogroup" aria-label="Network">
+      <button role="radio" data-net="home"><b>At home</b><span>3 devices</span></button>
+      <button role="radio" data-net="bench"><b>Our test network</b><span>6 devices</span></button>
+      <button role="radio" data-net="pis"><b>A Raspberry Pi club</b><span>12 devices</span></button>
+      <button role="radio" data-net="school"><b>A school</b><span>30 laptops</span></button>
+      <button role="radio" data-net="street"><b>A street</b><span>100 devices</span></button>
+      <button role="radio" data-net="region"><b>A region</b><span>488 devices</span></button>
+    </div>
+
+    <div class="stage">
+      <div class="network">
+        <h3 id="net-title"></h3>
+        <p id="net-text"></p>
+        <div class="strips" id="strips" aria-hidden="true"></div>
+        <ul class="legend" id="legend"></ul>
+      </div>
+      <figure class="reader">
+        <figcaption>An answer our network wrote, played at the speed one person would get</figcaption>
+        <p id="answer" data-per-token="4.48">The fog in the harbor of the old harbor town was thick and grey, a blanket that seemed to swallow the sails of the ships that passed by. Elias, the lighthouse keeper, stood by the railing, his hands stained with salt and the white wax of the glass. He watched the sea, a vast, indifferent ocean that seemed to watch him with a strange, unblinking gaze.</p>
+        <p class="speed"><b id="reader-speed"></b> <span>tokens per second. A token is about three quarters of a word.</span></p>
+      </figure>
+    </div>
+
+    <div class="controls">
+      <label for="users">People asking at the same time: <output id="users-out" for="users"></output></label>
+      <input type="range" id="users" min="0" max="1000" value="0" step="1">
+      <div class="switch" role="radiogroup" aria-label="Optimizations">
+        <button role="radio" data-mode="now">Today</button><button role="radio" data-mode="before">Before our optimizations</button>
+      </div>
+    </div>
+
+    <dl class="outcome" aria-live="polite">
+      <div><dt>For each person</dt><dd><b id="o-each"></b> tokens per second <span id="o-reading"></span></dd></div>
+      <div><dt>The whole network</dt><dd><b id="o-all"></b> tokens per second</dd></div>
+      <div><dt>The first word comes after</dt><dd><b id="o-first"></b></dd></div>
+      <div><dt>In one day at this pace</dt><dd><b id="o-day"></b> <span id="o-novels"></span></dd></div>
+    </dl>
+
+    <div class="charts">
+      <figure><figcaption>Each person, tokens per second<span class="key"><i class="now"></i>today <b></b><i class="before"></i>before <b></b></span></figcaption><div class="chart" id="chart-each"></div></figure>
+      <figure><figcaption>Whole network, tokens per second<span class="key"><i class="now"></i>today <b></b><i class="before"></i>before <b></b></span></figcaption><div class="chart" id="chart-all"></div></figure>
+    </div>
+    <p class="note" id="net-check"></p>
+
+    <div class="bigger">
+      <h3>Could the same devices hold a bigger model?</h3>
+      <p>Calculated, not measured: only Qwen3.5-0.8B has really run so far. Sizes are in 4 bits.</p>
+      <ul id="bigger"></ul>
+    </div>
+
+    <details class="method"><summary>How we get these figures</summary>
+      <p>The planner that cuts the model, the router and the worker loop are the real code of BLIN. They run on a virtual clock, where each device takes the time that a MacBook Air M5 or a Raspberry Pi 5 was measured to take, multiplied by how much slower it is. People ask our ten test questions one after the other. "Before our optimizations" keeps the planner and removes the eight others. Real networks add what we did not model: hot phones, busy Wi-Fi, devices that leave.</p>
+      <p>Bigger models are a calculation: the time to read the weights at each device's memory speed, 40 ms of network per device, three tokens per trip. We assume that a laptop lends 8 GB, a gaming PC 12, a Raspberry Pi 6, an old PC 4, a phone or a tablet 3.</p>
+      <p>The code: <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/scripts/site_data.py">site_data.py</a>, <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/scripts/bench.py">bench.py</a>.</p>
+    </details>
+    <noscript><p class="note">The simulator needs JavaScript.</p></noscript>
+  </div>
+</section>
+
+<section class="wide" id="results">
+  <h2>Same devices, same questions: 2.8 times faster.</h2>
+  <p class="lead">These ones are measured. Six simulated devices ran the real model, before and after each of our nine optimizations.</p>
+  <table class="gains">
+    <thead><tr><th scope="col">Optimization added</th><th scope="col">One person, tokens per second</th><th scope="col">Every place taken, tokens per second</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">At the start</th><td style="--v:9.5">9.5</td><td style="--v:56">56</td></tr>
+      <tr><th scope="row">Planner</th><td style="--v:14.3">14.3</td><td style="--v:72">72</td></tr>
+      <tr><th scope="row">CPU kernels</th><td style="--v:14.3">14.3</td><td style="--v:71">71</td></tr>
+      <tr><th scope="row">MTP speculation</th><td style="--v:24.9">24.9</td><td style="--v:85">85</td></tr>
+      <tr><th scope="row">Prompt lookup</th><td style="--v:25.7">25.7</td><td style="--v:93">93</td></tr>
+      <tr><th scope="row">Adaptive drafts</th><td style="--v:26.8">26.8</td><td style="--v:88">88</td></tr>
+      <tr><th scope="row">int8 on the wire</th><td style="--v:27.0">27.0</td><td style="--v:90">90</td></tr>
+      <tr><th scope="row">Chunked prefill</th><td style="--v:27.0">27.0</td><td style="--v:98">98</td></tr>
+      <tr><th scope="row">Continuous batching</th><td style="--v:27.0">27.0</td><td style="--v:150">150</td></tr>
+      <tr><th scope="row">Conversation cache</th><td style="--v:27.0">27.0</td><td style="--v:147">147</td></tr>
+    </tbody>
+  </table>
+  <ul class="facts">
+    <li><b>0.87 s</b>before the answer to a 500-word question starts. It was 4.07 s.</li>
+    <li><b>0.18 s</b>before the next answer in a conversation. It was 2.58 s. That is what the last step brings.</li>
+    <li><b>99.3 %</b>of next words are the same as those of the full-precision model.</li>
+  </ul>
+  <p class="note">Docker network, real engine, timings calibrated on a Raspberry Pi 5 and a MacBook Air M5. The real devices will be measured again with the nine optimizations. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/PERFORMANCE.md">Every figure, and what we tried and did not keep</a>.</p>
+</section>
+
+<section class="wide" id="apps">
+  <h2>It already runs on your devices.</h2>
+  <p class="lead">An app on iPhone and Mac, one command on Linux. No port to open, no graphics card to buy.</p>
+  <div class="apps">
+    <img class="mac" src="mac.webp" width="1200" height="747" loading="lazy" alt="The Mac app: a Mac and a Raspberry Pi 5 share the 24 layers of the model">
+    <img class="cli" src="terminal.svg" width="994" height="538" loading="lazy" alt="The Linux client in a terminal, on a Raspberry Pi 5">
+    <img class="iphone" src="iphone.webp" width="560" height="1213" loading="lazy" alt="The iPhone app during a live answer: the iPhone runs 13 layers, a Raspberry Pi 5 runs one, a Mac runs ten">
+  </div>
+  <p class="aside">On the testnet, the iPhone, the Raspberry Pi and the Mac answered live together, and 9,001 checks passed.</p>
+  <p class="note">On the iPhone's screen, its share of the rewards is still 0 %: it had just joined, and a new device has to pass three checks before it earns.</p>
+</section>
+
+<section class="wide" id="film">
+  <h2>The project in four minutes.</h2>
+  <video controls preload="none" playsinline poster="poster.webp" width="1280" height="720">
+    <source src="blin-phone.mp4" type="video/mp4" media="(max-width: 800px)">
+    <source src="blin.mp4" type="video/mp4">
+  </video>
+</section>
+
+<section class="wide" id="trust">
+  <h2>Paid for checked work. Nothing else.</h2>
+  <p class="lead">Nobody has to be trusted. A device earns for the layers it really computed, once we have redone a part of its work and found the same result.</p>
+  <ul class="facts">
+    <li><b>172 s</b>to catch the cheater of our test network. It is banned, and its weight on the chain falls to zero.</li>
+    <li><b>41 %</b>of the pay goes to the four small devices, which do 41 % of the computing. A Raspberry Pi earns its own speed.</li>
+    <li><b>€0.06</b>of electricity a day for a Raspberry Pi 5 at full load, at €0.25 per kWh.</li>
+  </ul>
+  <p class="note">BLIN runs on the testnet, where rewards have no value. On the main network they would depend on Bittensor and on customers: we promise no profit. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/INCENTIVE.md">How the score works, attacks and defenses</a>.</p>
+</section>
+
+<section class="world" id="scale">
+  <div class="wide">
+    <h2>From one home to a million devices.</h2>
+    <p class="lead">The network is cut into regions of 500 devices at most, each with its own relay. Nothing has to know the whole network, so nothing slows down when it grows.</p>
+  </div>
+  <img src="world.webp" width="2200" height="1046" loading="lazy" alt="World map of a simulated network: a million devices, as lights around cities and along roads">
+  <div class="wide">
+    <ul class="facts">
+      <li><b>2,097</b>regions of about 480 devices, each with its relay.</li>
+      <li><b>5.9 million</b>people answered at the same time.</li>
+      <li><b>29 million</b>tokens per second, all together.</li>
+    </ul>
+    <p class="note">A simulation with a million devices placed where people live. 48 regions were planned in full and stand for the others.</p>
+  </div>
+</section>
+
+<section class="wide" id="chutes">
+  <h2>Chutes scales up. BLIN scales out.</h2>
+  <p class="lead">Chutes, subnet 64, is the reference for AI inference on Bittensor. It pays for data-center servers. BLIN opens another supply: the devices people already own.</p>
+  <table class="versus">
+    <thead><tr><td></td><th scope="col">Chutes, subnet 64</th><th scope="col">BLIN, testnet 733</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Hardware</th><td>GPU servers with TDX processors</td><td>Phones, laptops, Raspberry Pis, PCs</td></tr>
+      <tr><th scope="row">A model runs on</th><td>One miner's GPU server</td><td>A line of devices that share its layers</td></tr>
+      <tr><th scope="row">Trust comes from</th><td>Hardware attestation</td><td>Redoing a part of the work</td></tr>
+      <tr><th scope="row">To join</th><td>A Kubernetes cluster</td><td>One app, or one command</td></tr>
+      <tr><th scope="row">Best at</th><td>Speed, very large models today</td><td>Background work, on idle hardware</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Chutes: from its public documentation for miners, December 2026.</p>
+</section>
+
+<section class="wide" id="status">
+  <h2>What works, and what does not yet.</h2>
+  <div class="status">
+    <div><h3>Works today</h3><ul>
+      <li>One model split across real devices, over the internet</li>
+      <li>Checks, bans and weights on the Bittensor testnet</li>
+      <li>Answers that survive a device that leaves</li>
+      <li>Apps for iPhone and Mac, a client for Linux</li>
+      <li>Nine optimizations, each one measured</li>
+    </ul></div>
+    <div><h3>Before 19 January</h3><ul>
+      <li>The nine optimizations measured on the real devices</li>
+      <li>An automatic test for each attack we know</li>
+      <li>An API compatible with OpenAI's</li>
+      <li>24 hours on the testnet without a stop</li>
+    </ul></div>
+    <div><h3>After the hackathon</h3><ul>
+      <li>Models that no single device can hold</li>
+      <li>Several validators, one relay per region</li>
+      <li>Private questions: today, devices could read them</li>
+      <li>First customers, then the main network</li>
+    </ul></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="wide">
+  <p><b>BLIN</b>, Bittensor Lightweight Intelligence Network. Built for the 2026 Bittensor Global Hackathon. Open source, MIT license.</p>
+  <p class="links"><a href="https://github.com/AlexLeDevDu22/BLIN">Code</a><a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/PROPOSAL.md">One-page proposal</a><a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/ARCHITECTURE.md">Architecture</a><a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/PERFORMANCE.md">Performance</a></p>
+</footer>
+</body>
+</html>

@@ -15,7 +15,7 @@
 | Pause | 22 déc. → 3 janv. |
 | Phase finale | 3 → 18 janv. |
 | **Soumission finale** | **19 janv. 2027, 23:59 UTC+8 (= 16:59 Paris)**, relu sur HackQuest le 22 déc. (la date était le 12 janv.). Les dates internes du plan ne bougent pas : la semaine gagnée est de la marge. |
-| Résultats | 16 janv. 2027 |
+| Résultats | 16 janv. 2027 (date d'avant le report de la soumission : à relire sur HackQuest) |
 
 **Grille de notation Track 1 (c'est elle qui doit guider nos priorités) :**
 
@@ -205,7 +205,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 ---
 
 ### Étape 0 — Démarrage (14–15 déc.) — **validée le 14 déc.** — niveau par défaut : **Medium**
-- [x] Vérifier qu'on est bien inscrits sur HackQuest — *toi* *(14 déc. : inscrit. Le Checkpoint #1, fermé le 9 déc., a été envoyé en retard le 22 déc. avec `docs/PROPOSAL.md` ; son acceptation reste à confirmer par les organisateurs)*
+- [x] Vérifier qu'on est bien inscrits sur HackQuest — *toi* *(14 déc. : inscrit. Le Checkpoint #1, fermé le 9 déc., a été envoyé en retard le 22 déc. avec `docs/PROPOSAL.md` ; les organisateurs ont répondu sur Telegram que c'était bon)*
 - [x] Installer Docker Desktop, Python 3.12, `bittensor` v11 (qui inclut maintenant `btcli`) via `uv` — *Medium*
 - [x] Créer les portefeuilles **de dev localnet** (owner, validateur, 2 mineurs, sans mot de passe, dans `.localnet/wallets`) — *Medium*
 - [x] Créer la coldkey **testnet** « blin-owner » **avec mot de passe**, sur ton Mac, toi-même (voir §6.6) — *toi* *(14 déc. : `5EZmEzuLou53Baaz7QRNnfcaVUYLxLWEcVdNfWEbDHnyNTPU`)*
@@ -349,6 +349,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 
 ### Étape 5 — Les supports de présentation (8–9 janv.) — niveau par défaut : **Extra**
 - [x] Tableau de bord de démo — *Extra* → `blin/static/index.html`, servi par le validateur. *Avancé pour le Checkpoint #2.*
+- [x] Site de présentation avec simulateur — *Extra* → **https://blin.garinio.com** *(22 déc., avancé à la demande d'Alex : six réseaux au choix, de 3 à 488 appareils, estimés par le vrai planificateur sur horloge virtuelle et annoncés comme estimations ; le reste de la page ne cite que des mesures, vérifié par `tests/test_site.py` ; mise à jour par `site/deploy.sh`. À relire après l'étape 4 : le mécanisme aura changé)*
 - [ ] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max*
 - [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*

@@ -301,6 +301,7 @@ small validator has measured.
 | `scripts/bench_network.py` | measures a running network: speed for one user, for a full network, first word |
 | `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
 | `scripts/scale.py`, `scripts/cities.txt` | a region of hundreds of devices on the virtual clock, and the whole Earth |
+| `site/`, `scripts/site_data.py` | the website; the estimates of its simulator, made with the real planner and router on the virtual clock |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
@@ -310,4 +311,5 @@ small validator has measured.
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `tests/test_silent.py` | a device that goes silent mid-answer is left within seconds, and comes back by itself |
+| `tests/test_site.py` | the figures of the website are the measured ones |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |

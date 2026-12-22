@@ -1,0 +1,18 @@
+# Serves the site inside its container. HTTPS is the job of the server's own Caddy, in front (deploy.sh says how).
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	root * /srv
+	header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
+	@media path *.mp4 *.webp *.jpg
+	header @media Cache-Control "public, max-age=86400"
+	@page not path *.mp4 *.webp *.jpg
+	header @page Cache-Control "no-cache"
+	file_server
+	handle_errors {
+		respond "Not found" 404
+	}
+}
