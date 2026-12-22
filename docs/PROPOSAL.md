@@ -19,7 +19,7 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 
 | Part | What it does | State |
 |---|---|---|
-| Shard engine | llama.cpp with our layer-range patch, or MLX: runs layers `[a, b)` only. The split model gives the same bits as the whole one on the same engine | works |
+| Shard engine | llama.cpp with our layer-range patch: runs layers `[a, b)` only. The split model gives the same bits as the whole one on the same engine | works |
 | Miners | Python client (Linux, macOS) and a native app (iPhone, Mac). They dial out: no port to open | works |
 | Validator, relay | Every hop goes through it: it times the devices, keeps what goes in and out, and sends a request to another line when a device disappears | works |
 | Planner | Gives each device the layers it computes in the same time as the others, from measured speeds and memory | works |
@@ -27,9 +27,60 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Regions | One relay per region of 500 devices at most | one region runs, many are simulated |
 | Bigger models | The same cut on models that no single device can hold; only Qwen3.5-0.8B has run so far | planned |
 
-Hidden states travel as 8-bit integers, 1,088 bytes per token and per hop. On six simulated devices, nine optimizations
-took one user from 9.5 to 27 tokens per second. Details: [ARCHITECTURE.md](ARCHITECTURE.md),
-[PERFORMANCE.md](PERFORMANCE.md).
+### The path of a token
+
+1. The router picks the line that should end the answer first, and sends the token to its first device.
+2. That device looks the token up in its table, runs its layers and returns *hidden states*: 1,024 numbers per token, sent
+   as 8-bit integers (1,088 bytes). The validator records them and hands them to the next device.
+3. The last device runs the output head. It returns the 20 most likely next tokens with their scores, and drafts the
+   tokens after them.
+4. The validator chooses the token, and checks the drafts of the last trip with the scores: a wrong draft costs time, never
+   a wrong word. The next trip carries the new token and its drafts together.
+
+Several requests ride a line at once, each at a different device, like on an assembly line. If a device goes silent for 5
+seconds, the answer goes on from its last token on another line.
+
+### What we build on
+
+Open-source software that runs in BLIN today:
+
+| Project | What it does in BLIN |
+|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) and GGUF | The engine of every miner, on processors and on Apple GPUs, and of the validator's audits. We add a patch that loads and runs a range of layers, and our own kernels for small batches |
+| [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) | The open model we serve, with its multi-token prediction head |
+| [Bittensor SDK](https://github.com/opentensor/bittensor) and a local subtensor chain | Hotkeys, registration, commitments, weights; the local chain runs our Docker simulation |
+| Hugging Face `transformers`, `tokenizers`, `huggingface_hub` | Text to tokens, download of the weights, and with PyTorch the full-precision reference of our tests |
+| FastAPI, Uvicorn, `websockets` | The validator's server and the connections that miners open to it |
+| Docker | The simulation of six devices, with their speed, memory and network limits |
+
+[MLX](https://github.com/ml-explore/mlx), Apple's engine, runs our layer ranges in tests. It does not serve on the subnet yet.
+
+Research and projects we learned from. We use their ideas, not their code:
+
+| Work | What we took from it |
+|---|---|
+| [Petals](https://arxiv.org/abs/2209.01188) | A model split by layers over the internet, on machines that come and go. BLIN adds verification and pay, and miners that open no port |
+| [Helix](https://arxiv.org/abs/2406.01566), [Parallax](https://arxiv.org/abs/2509.26182) | Placing layers on unequal machines, and choosing a line for each request |
+| [prima.cpp](https://arxiv.org/abs/2504.08791), [distributed-llama](https://github.com/b4rtaz/distributed-llama), exo | What home devices can do together on a local network |
+| [Sarathi-Serve](https://arxiv.org/abs/2403.02310) | Long prompts read in pieces, so that they do not block the other answers |
+| [SpecExec](https://arxiv.org/abs/2406.02532) | Speculation with trees of drafts: measured on our model, and not kept |
+| [IOTA, subnet 9](https://arxiv.org/abs/2507.17766) | Layers split across Bittensor miners, for training. BLIN does inference |
+| [TOPLOC](https://arxiv.org/abs/2501.16007) | Cheaper audits from fingerprints of the activations: planned, not built |
+
+### What it gives
+
+Six simulated devices running the real engine, before and after nine optimizations:
+
+| | Start | Now |
+|---|---:|---:|
+| One user, tokens per second | 9.5 | 27.0 |
+| Every place taken, tokens per second in all | 56 | 147 |
+| First word of an answer to 500 words | 4.07 s | 0.87 s |
+| First word of the next question of a chat | 2.58 s | 0.18 s |
+
+The nine, one by one: planner, CPU kernels, MTP speculation, prompt lookup, adaptive draft length, int8 on the wire, chunked
+prefill, continuous batching, conversation cache. Details: [ARCHITECTURE.md](ARCHITECTURE.md),
+[PERFORMANCE.md](PERFORMANCE.md), and [OPTIMIZATIONS.md](OPTIMIZATIONS.md) for the whole catalogue, with what did not work.
 
 ## 3. Bittensor integration
 

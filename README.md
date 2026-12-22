@@ -35,7 +35,7 @@ device checked about once a minute); the Earth is 2,097 of them. The regions are
 
 | | |
 |---|---|
-| [PROPOSAL.md](docs/PROPOSAL.md) | the project in one page: solution, architecture, Bittensor, roadmap |
+| [PROPOSAL.md](docs/PROPOSAL.md) | the project in short: solution, architecture, what we build on, Bittensor, roadmap |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why |
 | [INCENTIVE.md](docs/INCENTIVE.md) | what is paid, every attack we know, and its defence |
 | [PERFORMANCE.md](docs/PERFORMANCE.md) | what each optimization brings, measured one by one |
