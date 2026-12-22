@@ -10,7 +10,8 @@ on chain. Built for the 2026 Bittensor Global Hackathon (Track 1: Build a Subnet
 
 **Where it stands.** The subnet runs end to end: hotkey-authenticated miners, measured planning, balanced
 lines whose devices work on several requests at once, audits by replay, pay released only after a check,
-weights on chain, a live dashboard, and a Docker simulation of six devices. No device of the six can hold the
+weights on chain, an API compatible with OpenAI's, a live dashboard, and a Docker simulation of six devices. Each of the
+27 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5). No device of the six can hold the
 model alone; the planner gives every one of them its share of work, and pays the four small ones 41 % for 41 %
 of the computing power. On Bittensor's testnet it is **subnet 733**, where a MacBook Air, a Raspberry Pi 5 and
 an iPhone 15 have served the same model together; anyone can join with the test clients below.
@@ -90,6 +91,26 @@ and a Pi Zero. Every device finds the validator on chain, as a real one would. O
 On a Mac, `demo.sh` also lends the Mac's GPU to the simulated devices, which Docker cannot do: about 50
 tokens per second on a MacBook Air instead of 21 (`BLIN_ENGINE=off scripts/demo.sh up` to do without).
 
+**Your own programs** can use the network too: it speaks the language of OpenAI's API, so most software that lets you
+choose an address works as it is.
+
+```bash
+curl http://localhost:8765/v1/chat/completions -H "Content-Type: application/json" \
+  -d '{"model": "qwen3.5-0.8b", "messages": [{"role": "user", "content": "Why is the sky blue?"}]}'
+```
+
+```python
+from openai import OpenAI
+
+network = OpenAI(base_url="http://localhost:8765/v1", api_key="none")
+question = [{"role": "user", "content": "Why is the sky blue?"}]
+for part in network.chat.completions.create(model="qwen3.5-0.8b", messages=question, stream=True):
+    print(part.choices[0].delta.content or "", end="", flush=True)
+```
+
+Conversations, streaming, `temperature`, `top_p`, `seed`, `stop` and `max_tokens` work as usual; a request holds 1,024
+tokens, question and answer together. Tools, images and several answers at once are refused with a clear message.
+
 The switches of the Lab stop the validator's automatic questions, or the whole network: every device then
 frees its memory without closing its container. A network without work does the same after a minute. The
 Lab works through a container that controls Docker ([blin/lab.py](blin/lab.py)), so the dashboard only
@@ -118,6 +139,7 @@ BLIN is subnet **733** on Bittensor's public testnet. Its tokens are worthless, 
 brew install cloudflared                  # the validator's public address, from behind a home router
 uv run python -m blin.devices             # once: a wallet for your devices, registered on the subnet
 scripts/testnet.sh up                     # validator and its public address on chain
+scripts/testnet.sh local                  # three clients on this Mac, when no other device is there
 PI=user@host scripts/testnet.sh pi        # a Raspberry Pi joins with the test client, from any network
 ```
 
@@ -135,6 +157,9 @@ scripts/build_engine_ios.sh && (cd ios && xcodegen generate) && open ios/BLIN.xc
 ```bash
 uv run python tests/test_reference.py   # the split model computes exactly what the whole model computes
 uv run python tests/test_audit.py       # honest shards pass the audit, every kind of cheat is caught
+uv run python tests/test_attacks.py     # one test for each attack of INCENTIVE.md that the others do not cover
+uv run python tests/test_draw.py        # who is audited, on what, and when
+uv run python tests/test_api.py         # the format of OpenAI's API, the limits of each client, clients that leave
 uv run python tests/test_planner.py     # balanced lines, plan and pay of the demo devices, sybil checks
 uv run python tests/test_pipeline.py    # several requests in one line give bit-identical results
 uv run python tests/test_move.py        # an answer goes on elsewhere when its line changes or breaks

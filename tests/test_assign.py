@@ -46,13 +46,17 @@ worker.load_shard = lambda kind, model, quant, l0, l1, *rest: (Engine(l0, l1), "
 
 async def main():
     v = Validator.__new__(Validator)
-    v.a = Namespace(model=MODEL, quant=QUANT, slots=SLOTS, wire="float16")
+    v.a = Namespace(model=MODEL, quant=QUANT, slots=SLOTS, wire="float16", demo=False)
     v.prof = model_profile(MODEL, QUANT, CTX_PER_SEQ * SLOTS, SLOTS)
     v.router, v.scores, v.lines, v.manual = Router(MODEL, slots=SLOTS), {}, [], None
     v.paused = v.broken = False
     v.turn = 0
     v.replan, v.probes, events = asyncio.Event(), asyncio.Semaphore(), []
     v.event = lambda text, *a, **k: events.append(text)
+
+    async def replay(*_):  # no engine to compare with
+        return True, "", {}
+    v.replay = replay
     loop, tasks = asyncio.get_running_loop(), []
     for name in ("a", "b"):
         w, pool = Worker(Pipe(), {"name": name, "mem_mib": 1300}), ThreadPoolExecutor(1)

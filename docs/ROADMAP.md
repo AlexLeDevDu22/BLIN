@@ -271,7 +271,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 - [x] Si les TAO de testnet sont arrivés : créer le subnet sur testnet, noter le NetUID ici : **`NetUID = 733`** — *Medium* *(17 déc., 03:13, bloc finalisé 8677449)*
 
 **✅ Pour valider la pause** (au plus tard le 3 janv.)
-- [x] `INCENTIVE.md` couvre chaque attaque de la liste Q5 avec une parade testable. *(§5 ; celles marquées « Jan 12 » restent à coder, c'est le travail de l'étape 3)*
+- [x] `INCENTIVE.md` couvre chaque attaque de la liste Q5 avec une parade testable. *(§5 ; celles qui restaient à coder l'ont été à l'étape 4, le 22 déc.)*
 - [x] La revue red team est faite et ses failles sont corrigées ou consignées comme limites assumées.
 - [x] Le NetUID testnet existe : **733**. **Sinon : alerte rouge**, relancer la demande tous les jours.
 
@@ -316,7 +316,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 
 **3.6 Le résultat**
 - [x] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra* → `docs/perf/curve.jpg` (page à animer : `scripts/video/curve.html`). *(19 déc. : un utilisateur ×2,8, réseau plein ×2,6, premier mot d'une longue question 4,7 fois plus tôt, question suivante d'une conversation 14 fois plus tôt)*
-- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra*
+- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra* → **reporté le 22 déc.**, le Pi est éteint (§6.7) ; tout le reste de l'étape est validé
 
 **✅ Pour valider l'étape 3**
 - [x] Chaque optimisation gardée a un gain **mesuré**, comparé au modèle de `scripts/split_cost.py` quand il existe. *(19 déc. : neuf étapes mesurées une par une, puis le réseau final privé de chacune. Le modèle n'existait que pour la spéculation : ×1,9 prévu, ×1,75 mesuré avec la tête MTP seule, car un passage ramène 2,2 mots et non 3)*
@@ -327,11 +327,11 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 
 ---
 
-### Étape 4 — Le vrai mécanisme (3–8 janv.) — niveau par défaut : **Extra**
+### Étape 4 — Le vrai mécanisme (3–8 janv., commencée le 22 déc.) — niveau par défaut : **Extra**
 Elle passe après l'optimisation pour une raison technique : la spéculation, les lots et l'int8 changent ce qu'un appareil calcule, donc ce qu'on paie et ce qu'on contrôle. On écrit la version finale du mécanisme sur le moteur final. **Elle reste obligatoire avant la présentation : 30 % de la note.**
-- [ ] Fonction de score complète, conforme à `INCENTIVE.md` — *Max*
+- [x] Fonction de score complète, conforme à `INCENTIVE.md` — *Max* → relue ligne par ligne contre le code, puis complétée *(22 déc. : paie plafonnée à la vitesse prouvée, poids à peine plus légers reconnus à la forme de leurs erreurs, doute avant l'échec, appareils qui lâchent leur ligne, ralentissement mesuré en service, notes et exclusions gardées après un redémarrage, poids rendu au propriétaire quand personne n'a rien gagné)*
 - [x] Paie et contrôles adaptés à la spéculation : seuls les tokens **gardés** sont payés, le contrôle rejoue aussi les retours en arrière — *Max* → fait avec la spéculation *(19 déc. : `tests/test_speculation.py` vérifie les deux)*
-- [ ] Endpoint compatible OpenAI (le point d'entrée des clients) — *Extra*
+- [x] Endpoint compatible OpenAI (le point d'entrée des clients) — *Extra* → `blin/api.py` : `/v1/models` et `/v1/chat/completions`, en direct ou d'un bloc, avec `top_p`, `stop`, `seed`, des limites par client, et la réponse qui s'arrête quand le client part *(22 déc. : `tests/test_api.py`, et le client officiel d'OpenAI contre la simulation Docker)*
 - [x] Vérification par recalcul ponctuel d'une tranche — *Max* → `blin/audit.py`, période d'essai, seuils calibrés (`docs/INCENTIVE.md` §2)
 - [x] Mineur tricheur de démo, détecté et pénalisé — *Extra* → `scripts/demo.sh cheat` : honnête 90 s (poids 0,067 gagné), puis attrapé au premier contrôle, poids retombé à 0 *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [x] Scheduler adaptatif (couches assignées selon capacités et latence) — *Max* : programmation dynamique sur les couches sous contrainte mémoire, la tête de sortie comme unité à part, temps **mesurés** en conditions réelles (le GPU du Mac ralentit quand il attend) *(15 déc. : lignes équilibrées par remplissage sous contrainte mémoire, tête comptée comme 10 couches, temps mesurés par le validateur puis suivis en service ; **égale l'optimum exact** sur les 203 regroupements possibles des 6 appareils de démo, `tests/test_planner.py`)*
@@ -340,10 +340,10 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium* *(18 déc. : validateur du Mac derrière un tunnel, adresse sur la chaîne ; le Mac (app), le Pi (client `blin --plain`) et l'iPhone (app) inscrits sur le subnet 733, ligne formée, contrôles réussis, poids écrits sur la chaîne à 06:17 et 06:38. Avancé pour le Checkpoint #2)*
 
 **✅ Pour valider l'étape 4**
-- [ ] Chaque parade de `INCENTIVE.md` a un test automatique qui passe.
+- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(22 déc. : 28 attaques, 27 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent.
-- [ ] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique.
+- [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les 34 paramètres du document à ceux du code)*
 
 ---
 
@@ -464,6 +464,8 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 |---|---|---|---|---|
 | 14 déc. | 0 | Test de charge pendant une lecture sur le serveur musique du Pi | Décision d'Alex : le Pi n'est qu'un appareil de test parmi d'autres, BLIN doit marcher sur n'importe quel appareil. Les plafonds CPU/mémoire sont déjà prouvés. | Seulement si on fait la démo vidéo avec le Pi en usage réel. |
 
+| 22 déc. | 3 | Les gains de l'optimisation mesurés sur les vrais appareils (Mac, Pi, iPhone) | Le Pi est éteint, et Alex demande de faire l'étape 4 sans l'attendre. Les gains sont mesurés sur la simulation ; rien dans l'étape 4 n'en dépend. | Dès que le Pi est rallumé, et avant les supports de présentation (étape 5) : le jury doit voir des chiffres réels. |
+
 ### 6.8 Journal des décisions
 | Date | Question | Décision | Alternatives écartées et pourquoi |
 |---|---|---|---|
@@ -502,6 +504,10 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | 18 déc. | Mac et Linux sur le réseau de test | **L'app existe aussi en app Mac native** (cible `BLINMac`, même code, grande fenêtre : l'appareil à gauche, le réseau ou Ask à droite ; elle se nomme d'après sa puce) et **un client terminal `blin`** pour Linux et macOS, installé en une ligne depuis GitHub, avec une vue en direct ou des lignes simples (`--plain`, le Pi). Même chemin que le téléphone : sa propre clé ed25519, place demandée au validateur, pas de portefeuille. Il télécharge le fichier du modèle avant de se connecter. Chaque app et le client s'ouvrent sur un avertissement : démo sur le subnet de test, questions générées, pas encore stable, rien à gagner. | L'app iPhone telle quelle sur Mac (« Designed for iPhone ») : une petite fenêtre de téléphone, moche sur un écran de Mac. Garder le mineur Python à portefeuille pour le public : il faut une coldkey, un mot de passe et payer l'inscription, trop pour un test. |
 | 18 déc. | Comment découper et optimiser | **Pipeline par couches sur internet, et tout le reste pour réduire les allers-retours** : décodage spéculatif, int8 sur le fil, MoE à peu de paramètres actifs, orchestrateur qui place modèles, couches et phases (`docs/SPLITTING.md`, `docs/OPTIMIZATIONS.md`, étape 3). | Tensor ou experts parallèles par internet : 2 attentes par couche, 5 à 12× plus lent (modélisé) ; gardé à l'intérieur d'une maison (A8). Modèles de diffusion : pas encore mûrs. Top-k sur les activations : erreurs qui s'accumulent. |
 | 18 déc. | Ordre des étapes | **L'optimisation avant le mécanisme final, puis les supports, la vidéo et la soumission comme étapes à part**, et une étape 8 après la présentation (sécurité, triche, déploiement). Limite : l'optimisation s'arrête le 2 janv. | **Tout optimiser après le 12 janv.** (ordre précédent) : le jury n'aurait vu que des promesses. **Optimiser sans date de fin** : le mécanisme d'incitation (30 % de la note) en aurait payé le prix. |
+| 22 déc. | **Attraper des poids à peine plus légers** (6 ou 5 bits au lieu de 8) | **On regarde la forme de l'erreur, pas sa taille.** Une puce arrondit chaque mot à sa façon ; de mauvais poids poussent tous les mots dans le même sens. Le contrôle mesure cette part commune. Une petite erreur est un doute, qui suspend la paie ; deux de suite sur nos propres questions valent un échec. Limites calibrées sur les questions du validateur (`scripts/calibrate_audit.py`) : sur 100 questions et 15 découpes, aucun appareil honnête n'est mis en doute (4 500 contrôles : le GPU, le processeur du Mac, et le moteur du Raspberry Pi) ; des poids 6 bits ne passent que 1,1 % du temps, 5 bits 0,7 %, 4 bits 0,1 %, presque toujours sur une réponse de moins de 16 mots, trop courte pour juger. | **Baisser la limite de 8 %** : un GPU honnête monte à 2,3 %, des poids 6 bits commencent à 1,5 %, aucune limite ne les sépare. **Comparer chaque mot à la moyenne du texte** (première version) : une page de retours à la ligne faisait accuser un GPU honnête. **Exclure au premier doute** : n'importe qui pourrait écrire un texte pour faire exclure un appareil honnête. |
+| 22 déc. | Réponses connues par cœur (nos questions sont publiques) | **Un plafond de paie** : une ligne n'est jamais payée pour plus de passages que ses appareils n'ont prouvé pouvoir en calculer, sur l'horloge du validateur. Les appareils honnêtes n'y perdent rien (100 % de leur travail payé, sur la démo et dans une région simulée de 100 appareils). | **Garder nos questions secrètes** : le code est public. **Ne payer qu'une fois une question identique** : il suffit de changer un chiffre. |
+| 22 déc. | Quatre défenses prévues, abandonnées après examen | Contrôle d'une ligne entière, longues questions de validation, coût de la tête mesuré par appareil, questions identiques payées une fois par heure : aucune n'apporte quelque chose de plus que ce qui existe (raisons dans `docs/INCENTIVE.md` §5). | Les coder parce qu'elles étaient dans le plan : du code en plus, aucune triche en moins. |
+| 22 déc. | Point d'entrée des clients | **Le format de l'API d'OpenAI**, que la plupart des programmes parlent déjà, avec une limite par adresse (8 réponses à la fois, 12 000 tokens puis 50 par seconde). Ce que le réseau ne sait pas faire est refusé avec la raison. | **Notre propre format** : il faudrait écrire un client pour chaque langage. **Des clés d'API** : une clé gratuite ne limite personne ; elles viendront avec les clients payants. |
 
 ### 6.9 Check-lists testnet et soumission (reprises du dépôt « master repo » du Track 1)
 

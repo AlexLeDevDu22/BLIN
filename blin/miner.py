@@ -13,8 +13,10 @@ import json
 import os
 import platform
 import urllib.request
+from collections.abc import Callable
 
 import bittensor as bt
+from bittensor.sp_core import Keypair
 
 from blin import common
 from blin.timing import Timing
@@ -44,6 +46,24 @@ async def find_validator(netuid: int, url: str | None) -> tuple[str, str]:
     return url, hotkey
 
 
+def handshake(key: Keypair, validator: str) -> tuple[Callable, Callable]:
+    """Both sides prove their hotkey: the device signs its request, and the validator what was in that signature. Returns the
+    headers of a request, and the check of the validator's answer."""
+    sent = {}
+
+    def headers() -> dict:
+        h = bt.http_auth.sign(key, method="GET", path="/ws", receiver_ss58=validator)
+        sent["nonce"] = h[bt.http_auth.HEADER_NONCE]
+        return h
+
+    def check(frame: dict):
+        caller = bt.http_auth.verify(frame["auth"], sent["nonce"].encode(), method="WELCOME", path="/ws",
+                                     self_hotkey_ss58=key.ss58_address, expected_crypto_type=1)
+        if caller.hotkey_ss58 != validator:
+            raise PermissionError("the validator did not prove its hotkey")
+    return headers, check
+
+
 async def run(a):
     wallet = common.wallet(a.wallet, a.hotkey)
     me = wallet.hotkey.ss58_address
@@ -68,18 +88,10 @@ async def run(a):
             print(f"waiting for a validator: {e}", flush=True)
             await asyncio.sleep(10)
             continue
-        sent = {}
-
-        def headers():
-            h = bt.http_auth.sign(wallet, method="GET", path="/ws", receiver_ss58=validator)
-            sent["nonce"] = h[bt.http_auth.HEADER_NONCE]
-            return h
+        headers, check = handshake(wallet.hotkey, validator)
 
         def welcome(frame):
-            caller = bt.http_auth.verify(frame["auth"], sent["nonce"].encode(), method="WELCOME", path="/ws",
-                                         self_hotkey_ss58=me, expected_crypto_type=1)
-            if caller.hotkey_ss58 != validator:
-                raise PermissionError("the validator did not prove its hotkey")
+            check(frame)
             print(f"validator {validator} verified: uid {frame['uid']} on subnet {frame['netuid']}, "
                   f"model {frame['model']} {frame['quant']}", flush=True)
 

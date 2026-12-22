@@ -301,20 +301,24 @@ class Holder:
 
 async def session(ws, holder: Holder, run, on_welcome=None):
     """Answers the frames of a connection. run(fn, *args): calls fn where the device computes. While it computes, the
-    next frames arrive and the last answers leave."""
+    next frames arrive and the last answers leave. on_welcome(frame): nobody is obeyed before it has accepted them."""
     waiting, news, replies = [], asyncio.Event(), asyncio.Queue()
 
     async def read():
+        known = on_welcome is None
         try:
             async for frame in ws:
                 h, payload = unpack(frame)
                 if h["op"] != "welcome":
+                    if not known:
+                        raise PermissionError("this validator did not say who it is")
                     if h["op"] == "assign":  # whatever was asked of the layers it held, nobody waits for it any more
                         waiting.clear()
                     waiting.append((h, payload))
                     news.set()
                 elif on_welcome:
                     on_welcome(h)
+                    known = True
         finally:
             news.set()
 

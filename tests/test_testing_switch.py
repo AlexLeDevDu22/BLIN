@@ -56,7 +56,7 @@ holder.forward([frame])
 assert holder.engine and len(loads) == 2 and loads[0] == loads[1]
 
 v = Validator.__new__(Validator)
-v.router, v.a, v.event = router, Namespace(demo=True, lab=None), lambda *a, **k: None
+v.router, v.a, v.event = router, Namespace(demo=True, lab=None, model="m"), lambda *a, **k: None
 v.manual, v.paused, v.broken, v.replan = None, False, False, asyncio.Event()
 client = TestClient(v.app())
 

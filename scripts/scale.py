@@ -74,7 +74,7 @@ class Region:
     def __init__(self, devices: list[dict], proven: bool = False):
         self.trace, self.n_layer, self.proven = Trace(Trace.path(MODEL)), 24, proven
         v = self.v = Validator.__new__(Validator)
-        v.a = Namespace(model=MODEL, quant=QUANT, slots=SLOTS, wire="float16", demo=False, audit_rate=0.3)
+        v.a = Namespace(model=MODEL, quant=QUANT, slots=SLOTS, wire="float16", demo=False, audit_rate=0.3, ban=600)
         v.prof = model_profile(MODEL, QUANT, CTX_PER_SEQ * SLOTS, SLOTS)
         v.router, v.scores, v.lines, v.manual, v.paused, v.broken = Router(MODEL, slots=SLOTS), {}, [], None, False, False
         v.replan, v.probes, v.turn = asyncio.Event(), asyncio.Semaphore(blin.validator.PROBES), 0
@@ -97,7 +97,8 @@ class Region:
         return p
 
     async def replay(self, l0, l1, calls):
-        read = calls[-1][0] + (len(calls[-1][1]) if l0 == 0 else len(calls[-1][1].data) // 1088)
+        pos, x, *_ = calls[-1]
+        read = pos + len(x if l0 == 0 else x.read())
         await asyncio.sleep((read * (l1 - l0) * AUDIT_MS[0] + BLOCK * (l1 == self.n_layer) * AUDIT_MS[1]) / 1000)
         return True, "", {}
 
@@ -121,8 +122,7 @@ class Region:
             self.v.replan.set()
             await self.v.router.pump(w)
             session.cancel()
-            self.v.broken = True
-            self.v.replan.set()
+            self.v.left(w)
         self.sessions[d["name"]] = w, asyncio.create_task(connected())
 
     def leave(self, name: str):
@@ -153,6 +153,14 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
     promised = sum(capacity(c, net.n_layer, s) for c, s in zip(lines, slots))
     questions, done, made, failed, waits = itertools.cycle(PROMPTS.values()), [], [0, 0], [], []
     paid, owe = Counter(), v.owe  # tokens of each line that its devices are owed, those of validation included
+    passes, credited, credit = Counter(), Counter(), Worker.credit  # of each device: its pay has a limit
+
+    def count_credit(w, n):
+        share = credit(w, n)
+        passes[w] += n
+        credited[w] += n * share
+        return share
+    Worker.credit = count_credit
 
     def count_paid(w, l0, l1, calls, tokens, entry):
         paid[w.line] += tokens * (l0 == 0 and w.line is not None)
@@ -175,6 +183,8 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
     await asyncio.sleep(20)
     done.clear()
     paid.clear()
+    passes.clear()
+    credited.clear()
     made[:], start, work, moves, audits = [0, 0], loop.time(), [], len(net.log), v.totals["audits"]
     while loop.time() < start + seconds:
         await asyncio.sleep(churn or 5)
@@ -191,6 +201,8 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
             "users": len(users), "formed in s": round(formed, 1), "tok_s": round(made[0] / took, 1), "passes_s": round(made[1] / took, 1),
             "passes_s promised by the planner": round(promised, 1),
             "tok_s of the lines, validation included": [round(x / took, 1) for _, x in sorted((+paid).items())][:8],
+            "passes of a device, share of what it is paid for at most": round(statistics.median(n / took / w.most for w, n in passes.items()), 2),
+            "passes paid, of the device that has the least": round(min(credited[w] / n for w, n in passes.items() if n), 3),
             "tok_s per user": round(statistics.median(r["decode_tok_s"] for r in done), 2) if done else None,
             "first word ms": round(statistics.median(r["ttft_ms"] for r in done)) if done else None,
             "devices at work": round(statistics.mean(work), 3), "answers": len(done), "failed": failed,

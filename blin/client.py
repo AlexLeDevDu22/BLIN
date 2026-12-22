@@ -30,7 +30,7 @@ import bittensor as bt  # noqa: E402
 from bittensor.sp_core import Keypair  # noqa: E402
 
 from blin.engines import gguf_path  # noqa: E402
-from blin.miner import find_validator  # noqa: E402
+from blin.miner import find_validator, handshake  # noqa: E402
 from blin.worker import Holder, capabilities, device_name, device_resources, serve  # noqa: E402
 
 HOME = Path(os.environ.get("BLIN_HOME", Path.home() / ".config" / "blin"))
@@ -195,14 +195,18 @@ async def run(a):
     view = View(a.plain, a.name or default_name())
     view.me = me.ss58_address
     view.say("Looking for the validator", f"On BLIN's test subnet {os.environ['BLIN_NETUID']}, this computer is {me.ss58_address}.")
-    while True:
-        try:
-            url, validator = await find_validator(int(os.environ["BLIN_NETUID"]), a.validator)
-            break
-        except Exception as e:
-            view.say("Waiting for a validator", str(e))
-            await asyncio.sleep(10)
-    base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
+
+    async def reach() -> tuple[str, str, str]:
+        """Finds the validator, whose address on chain may have changed, and asks it for a place."""
+        while True:
+            try:
+                url, validator = await find_validator(int(os.environ["BLIN_NETUID"]), a.validator)
+                base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
+                await asyncio.to_thread(join, base, me, validator, view)
+                return url, validator, base
+            except Exception as e:
+                view.say("Waiting for a validator", str(e))
+                await asyncio.sleep(10)
 
     live = None
     if not a.plain:
@@ -211,17 +215,17 @@ async def run(a):
         live.__enter__()
 
     try:
-        await asyncio.to_thread(join, base, me, validator, view)
+        url, validator, base = await reach()
         state = await asyncio.to_thread(get, f"{base}/api/state")
         model, quant = state["model"], state["quant"]
         await asyncio.to_thread(download, model, quant, view)
 
         cpus = device_resources()[0]
-        apple = platform.system() == "Darwin" and platform.machine() == "arm64"
-        holder = Counting("llama", a.threads or max(1, round(cpus)), 99 if apple else 0)
+        gpu = platform.system() == "Darwin" and platform.machine() == "arm64" and not a.cpu
+        holder = Counting("llama", a.threads or max(1, round(cpus)), 99 if gpu else 0)
         view.holder = holder
         hello = capabilities(view.name, a.memory)
-        if not apple:
+        if not gpu:
             hello["gpu"] = None
 
         def poll():
@@ -234,25 +238,13 @@ async def run(a):
         threading.Thread(target=poll, daemon=True).start()
         view.say("Connecting", "The validator checks this computer's key, then measures it.")
 
-        sent = {}
-
-        def headers():
-            h = bt.http_auth.sign(me, method="GET", path="/ws", receiver_ss58=validator)
-            sent["nonce"] = h[bt.http_auth.HEADER_NONCE]
-            return h
-
-        def welcome(frame):
-            caller = bt.http_auth.verify(frame["auth"], sent["nonce"].encode(), method="WELCOME", path="/ws",
-                                         self_hotkey_ss58=me.ss58_address, expected_crypto_type=1)
-            if caller.hotkey_ss58 != validator:
-                raise PermissionError("the validator did not prove its hotkey")
-
         while True:
             try:
-                await serve(url, hello, holder, headers, welcome, stop_after_errors=3)
+                await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3)
             except Exception as e:
                 view.say("Connection lost", f"{type(e).__name__}: {e}. Trying again.")
                 await asyncio.sleep(5)
+                url, validator, base = await reach()
     finally:
         if live:
             live.__exit__(None, None, None)
@@ -272,10 +264,6 @@ def join(base: str, me: Keypair, validator: str, view: View):
                 raise SystemExit(f"the validator refused this computer: {why}") from e
             view.say("Joining", f"{why} (trying again in a minute)")
             time.sleep(60)
-            continue
-        except OSError as e:
-            view.say("Joining", f"the validator does not answer ({e}), trying again")
-            time.sleep(10)
             continue
         if r["status"] == "ready":
             view.say("Joined", f"uid {r['uid']} on the test subnet.")
@@ -308,6 +296,7 @@ def main():
     ap.add_argument("--plain", action="store_true", help="plain log lines instead of the live view")
     ap.add_argument("--memory", type=float, default=1024, metavar="MIB", help="memory lent to BLIN (default 1024)")
     ap.add_argument("--name", help="name shown on the network (default: Mac, Raspberry Pi or Linux PC)")
+    ap.add_argument("--cpu", action="store_true", help="do not use the GPU of a Mac")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: all cores)")
     ap.add_argument("--validator", help="wss://HOST/ws, to skip looking the validator up on chain")
     try:

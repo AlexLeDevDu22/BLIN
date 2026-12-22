@@ -7,7 +7,7 @@ from bittensor._generated import calls
 from bittensor.wallet import Wallet
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC_VERSION = 2  # sent with the weights; the subnet's weights_version rejects validators running older scoring
+SPEC_VERSION = 3  # sent with the weights; the subnet's weights_version rejects validators running older scoring
 TESTNET_NETUID = 733  # BLIN's subnet on the public testnet
 URL_MARK = "blin:"  # what the address of a BLIN validator starts with, in its on-chain commitment
 NETWORK = os.environ.get("BLIN_NETWORK", "local")

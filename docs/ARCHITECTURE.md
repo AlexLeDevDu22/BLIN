@@ -108,6 +108,13 @@ One process relays 18,000 to 21,000 hops per second on one core of a MacBook Air
 devices at full load; choosing a line among 512 takes 1.8 ms. Section 10 says what that means for a network
 of any size.
 
+**Clients speak the language of OpenAI's API**, which most programs already know: they only need the validator's
+address ([blin/api.py](../blin/api.py)). `GET /v1/models` and `POST /v1/chat/completions`, streamed or not, with
+conversations, `temperature`, `top_p`, `seed`, `stop` and `max_tokens`. What this network cannot follow (tools, images,
+several answers at once) is refused with a reason, never ignored in silence. An answer stops as soon as the one who asked
+leaves. Each client, known by its address, has 8 answers at once at most, and 12,000 tokens then 50 per second
+(`tests/test_api.py`).
+
 A chain mode (miner → miner with signed activation receipts) is designed for groups of miners on
 the same low-latency network.
 
@@ -118,7 +125,9 @@ the same low-latency network.
   had nothing queued ahead of it: its layers cost what the device computed, never less than that
   first measurement, and the rest of the hop is a cost per hop (charged per layer, the validator's
   own overhead made a 4-layer device look 8 times slower). A device can look slower than it is,
-  never faster.
+  never faster. When passes wait in line at a device, the time between two of its answers is what a pass really takes it,
+  whatever it says: one that gets slower under load shows there. A line that loses a fifth of the speed its plan
+  promised, for 10 s, is cut again, and the speed of a device that leaves is remembered for an hour.
 - **Lines carry several requests at once.** A line is a full copy of the model spread over a few
   devices. Every shard holds 8 to 16 sequence slots (llama.cpp `n_seq_max`, 1 024 tokens each, bit-exact:
   `tests/test_pipeline.py`), as many as its line has memory for, so that many requests ride the line
@@ -142,7 +151,8 @@ the same low-latency network.
   only read what is new. If one of them has forgotten, the line reads everything again (`tests/test_cache.py`).
 - The **output head** (the projection onto the 248k-word vocabulary, and the drafts of section 6) is a unit
   of work of its own: it costs as much as about sixteen layers of the 0.8B model.
-- The validator replans at once when a line breaks (a device leaves, fails or is banned). A device
+- The validator replans at once when a line breaks (a device leaves, fails or is banned): that line is made again, and the
+  others stay as they are, unless making them all again is worth 25 % more. A device
   that joins is placed if the plan gains at least 10 %, and a replan for the gain alone (25 %)
   happens at most every 5 minutes: each move costs a reload.
 - **Beyond 16 devices, the network is planned 32 at a time**, among devices of about the same speed. Only
@@ -188,7 +198,16 @@ What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
   all it has worked on since, and recomputes its layers on the recorded inputs, on its own CPU: in one go for
   the whole text, with one copy of the model that switches from a range of layers to another. Pay waits for
   that audit. New devices must pass 3 in a row before they serve users. A failed audit wipes the miner's score
-  and bans it for 10 minutes. Thresholds, attacks and defenses: [INCENTIVE.md](INCENTIVE.md).
+  and bans it for 10 minutes, twice as long each time.
+- **Weights a little too light are found by the shape of their errors.** 6-bit weights are no further off than an honest
+  GPU, but they push every token the same way, while a chip rounds each token its own way. The auditor measures what the
+  errors of a text have in common.
+- **Paid by the work, never more than the speed proved.** The audits of the speed test and the validator's own clock say how many
+  passes a line can make: an answer known by heart earns nothing more.
+- **The memory of the network survives its validator.** Scores, failures and bans are saved (`.localnet/scores-<netuid>.json`).
+  When nobody earns anything, the weight on chain goes to the owner of the subnet, which burns it.
+
+Every threshold, every attack we know, its defense and its automatic test: [INCENTIVE.md](INCENTIVE.md) §4 to §6.
 
 ## 8. A role for every device — *designed*
 
@@ -287,16 +306,17 @@ small validator has measured.
 | `blin/miner.py` | the miner: finds the validator on chain, signs its connection with its hotkey |
 | `blin/client.py`, `scripts/install.sh` | the test client for Linux and macOS (`blin`), and its one-line installer |
 | `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
+| `blin/api.py` | the format of OpenAI's API, and the limits of each client |
 | `blin/planner.py` | measured speed model, plans the lines |
 | `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a Raspberry Pi 5 and an M5 |
-| `blin/audit.py` | audit by replay on the validator's CPU |
+| `blin/audit.py`, `scripts/calibrate_audit.py` | audit by replay on the validator's CPU, and what its thresholds let pass |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
 | `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
 | `blin/lab.py`, `scripts/engine_host.py` | the simulation's controls, and the Mac's GPU lent to its devices |
 | `engines/llamacpp/blin_engine.*` | the engine as a C library, for the app and for `blin-shard` |
 | `ios/` | the app for iPhone and Mac (SwiftUI); `scripts/build_engine_ios.sh` builds its engine |
-| `scripts/testnet.sh` | starts the real network on the testnet subnet |
+| `scripts/testnet.sh`, `scripts/testnet_log.py` | starts the real network on the testnet subnet; `day` makes devices leave, cheat and come back, and a line a minute keeps the weights |
 | `docker/`, `scripts/demo.sh` | the Docker simulation: local chain, validator, 6 simulated devices |
 | `scripts/bench_network.py` | measures a running network: speed for one user, for a full network, first word |
 | `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
@@ -306,6 +326,8 @@ small validator has measured.
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
 | `tests/test_audit.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
+| `tests/test_attacks.py` | the attacks of [INCENTIVE.md](INCENTIVE.md) §5 that the others do not cover, and that each of them has a test |
+| `tests/test_api.py` | the format of OpenAI's API, the limits of each client, those who leave before the end |
 | `tests/test_planner.py`, `tests/test_assign.py`, `tests/test_move.py` | lines fit their devices; devices change layers; answers move, and users wait in order |
 | `tests/test_speculation.py`, `tests/test_drafts.py`, `tests/test_cache.py` | speculation and the cache never change an answer |
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |

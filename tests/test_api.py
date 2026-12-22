@@ -1,0 +1,219 @@
+"""What clients use, over real connections: the format of OpenAI's API, the limits of each client, and answers that end when
+nobody waits for them any more. One fake device, which always answers the same text: uv run python tests/test_api.py"""
+
+import asyncio
+import itertools
+import json
+import socket
+import sys
+import time
+import urllib.error
+import urllib.request
+from argparse import Namespace
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+import uvicorn
+import websockets
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blin import api
+from blin.engines import TOP_K
+from blin.router import Router, Worker
+from blin.validator import PROBATION, Validator
+
+MODEL, TEXT = "qwen3.5-0.8b", "One, two, three: the lighthouse 🌊 keeper counts the waves.\n\nThen he sleeps until the morning comes."
+VISITOR = {"cf-connecting-ip": "203.0.113.7"}  # what the tunnel adds: the request comes from someone else
+
+
+class Device(Worker):
+    def __init__(self, tok):
+        super().__init__(None, {"name": "a", "shard": {"model": MODEL, "engine": "fake", "l0": 0, "l1": 24, "n_layer": 24, "n_embd": 4,
+                                                      "first": True, "last": True, "ms_per_token": 1.0}})
+        self.uid, self.hotkey, self.line = 1, "a", 0
+        self.words, self.start, self.pause = [*tok(TEXT)["input_ids"], tok.eos_token_id], {}, 0.0
+
+    async def call(self, header, payload=b"", timeout=None):
+        if header["op"] != "forward":
+            return {"ok": True}, b""
+        await asyncio.sleep(self.pause)
+        end = header["pos"] + header["n"]
+        if not header["pos"]:
+            self.start[header["seq"]], self.read = end, np.frombuffer(payload, np.int32)
+        y = np.zeros(2 * TOP_K, np.float32)
+        y[:TOP_K] = self.words[end - self.start[header["seq"]]], *range(200_000, 200_000 + TOP_K - 1)
+        y[TOP_K] = 50.0  # it is sure of itself, whatever the temperature
+        return {"ok": True, "ms": 1.0}, y.tobytes()
+
+
+def validator() -> Validator:
+    v = Validator.__new__(Validator)
+    v.a, v.prof, v.scores = Namespace(model=MODEL, demo=False, lab=None, audit_rate=0.3), {"n_layer": 24}, {}
+    v.router, v.limits, v.paused = Router(MODEL, slots=8), api.Limits(), False
+    v.router.max_ctx, v.router.workers = 1024, [Device(v.router.tok)]
+    v.ids, v.requests, v.tok_times, v.subs = itertools.count(1), deque(maxlen=30), deque(maxlen=9), set()
+    v.credit, v.unseen, v.totals = 0.0, asyncio.Event(), {"requests": 0, "tokens": 0}
+    v.score(v.router.workers[0]).streak = PROBATION
+    return v
+
+
+async def main():
+    v = validator()
+    device, score = v.router.workers[0], v.score(v.router.workers[0])
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(v.app(), port=port, log_level="error"))
+    serving = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+
+    async def ask(path="/v1/chat/completions", headers=(), **body) -> tuple[int, str, dict]:
+        def go():
+            r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body else None,
+                                       {"content-type": "application/json", "authorization": "Bearer any", **dict(headers)})
+            try:
+                with urllib.request.urlopen(r, timeout=30) as f:
+                    return f.status, f.read().decode(), dict(f.headers)
+            except urllib.error.HTTPError as e:
+                return e.code, e.read().decode(), dict(e.headers)
+        return await asyncio.to_thread(go)
+
+    async def chat(text="Hello", **more) -> dict:
+        status, out, _ = await ask(model=MODEL, messages=[{"role": "user", "content": text}], **more)
+        assert status == 200, out
+        return json.loads(out)
+
+    async def stream(**more) -> tuple[str, list[dict]]:
+        status, out, headers = await ask(model=MODEL, messages=[{"role": "user", "content": "Hello"}], stream=True, **more)
+        assert status == 200 and headers["content-type"].startswith("text/event-stream"), out
+        *lines, last = [x.removeprefix("data: ") for x in out.split("\n\n") if x]
+        chunks = [json.loads(x) for x in lines]
+        assert last == "[DONE]" and len({c["id"] for c in chunks}) == 1 and all(c["object"] == "chat.completion.chunk" for c in chunks)
+        assert chunks[0]["choices"][0]["delta"]["role"] == "assistant"
+        return "".join(c["choices"][0]["delta"].get("content", "") for c in chunks if c["choices"]), chunks
+
+    # ---- the format ----
+    assert json.loads((await ask("/v1/models"))[1])["data"][0]["id"] == MODEL
+    r = await chat()
+    assert r["choices"][0]["message"] == {"role": "assistant", "content": TEXT, "refusal": None} and r["choices"][0]["finish_reason"] == "stop"
+    n = len(device.words) - 1
+    assert r["object"] == "chat.completion" and r["usage"]["completion_tokens"] == n and r["usage"]["total_tokens"] == n + r["usage"]["prompt_tokens"]
+    assert (await chat(max_tokens=3))["choices"][0]["finish_reason"] == (await chat(max_completion_tokens=3))["choices"][0]["finish_reason"] == "length"
+    text, chunks = await stream(temperature=0, top_p=0.9, seed=1)
+    assert text == TEXT and len(chunks) > 10 and chunks[-1]["choices"][0]["finish_reason"] == "stop" and "usage" not in chunks[-1]
+    text, chunks = await stream(stream_options={"include_usage": True})
+    assert text == TEXT and chunks[-1]["choices"] == [] and chunks[-1]["usage"]["completion_tokens"] == n and chunks[1]["usage"] is None
+
+    # the answer ends before a stop string, and nothing of it is shown
+    for stop, want in (("\n\n", TEXT.split("\n\n")[0]), (["nowhere", "counts the"], TEXT.split("counts the")[0]), ("comes.!", TEXT), ("One", "")):
+        assert (await chat(stop=stop))["choices"][0]["message"]["content"] == (await stream(stop=stop))[0] == want, stop
+
+    # a conversation, in parts and with several messages in a row
+    status, out, _ = await ask(model=MODEL, messages=[{"role": "developer", "content": "Be brief."}, {"role": "user", "content": "A"},
+                               {"role": "user", "content": [{"type": "text", "text": "B"}]}, {"role": "assistant", "content": "C"}, {"role": "user", "content": "D"}])
+    read = v.router.tok.decode(device.read)
+    assert status == 200 and "system\nBe brief." in read and "user\nA\n\nB<" in read and "C<|im_end|>" in read and "user\nD<" in read, read
+
+    # what it refuses, with a reason in the right place
+    hello = [{"role": "user", "content": "Hello"}]
+    for want, body in ((404, {"model": "gpt-9", "messages": hello}), (400, {"model": MODEL}), (400, {"model": MODEL, "messages": []}),
+                       (400, {"model": MODEL, "messages": hello, "n": 2}), (400, {"model": MODEL, "messages": hello, "tools": [{"type": "function"}]}),
+                       (400, {"model": MODEL, "messages": hello, "temperature": 9}), (400, {"model": MODEL, "messages": hello, "stop": ["a"] * 5}),
+                       (400, {"model": MODEL, "messages": [*hello, {"role": "assistant", "content": "Hi"}]}),
+                       (400, {"model": MODEL, "messages": hello, "max_tokens": 5000}), (400, {"model": MODEL, "messages": hello, "max_tokens": 5000, "stream": True}),
+                       (400, {"model": MODEL, "messages": [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]})):
+        status, out, _ = await ask(**body)
+        assert status == want and json.loads(out)["error"]["message"], (status, out)
+    t0 = time.perf_counter()
+    assert (await ask(model=MODEL, messages=[{"role": "user", "content": "word " * 200_000}]))[0] == 400
+    assert time.perf_counter() - t0 < 0.5, "a text too long is not even read"
+    last, huge = v.requests[0], "word " * 5_000_000
+    for path, body in (("/v1/chat/completions", {"model": MODEL, "messages": [{"role": "user", "content": huge}]}), ("/api/generate", {"prompt": huge})):
+        try:
+            assert (await ask(path, **body))[0] == 413
+        except (urllib.error.URLError, ConnectionError):
+            pass  # it closed the door before the end
+    async with websockets.connect(f"ws://127.0.0.1:{port}/api/generate") as ws:
+        await ws.send(json.dumps({"prompt": huge[:api.LARGEST + 1]}))
+        assert "too large" in await ws.recv()
+    assert v.requests[0] is last, "none of them reached the network"
+
+    # ---- the limits ----
+    device.pause = 0.05
+    many = await asyncio.gather(*(ask(headers=VISITOR, model=MODEL, messages=hello) for _ in range(api.AT_ONCE + 3)))
+    refused = [(json.loads(out)["error"], headers) for status, out, headers in many if status == 429]
+    assert len(refused) == 3 and all(e["code"] == "rate_limit_exceeded" and int(h["retry-after"]) > 0 for e, h in refused), many
+    device.pause = 0.0
+    busy, left = v.limits.left(VISITOR["cf-connecting-ip"])
+    used = api.AT_ONCE * (r["usage"]["total_tokens"] + 1)  # the end of the answer is a token too, which nobody sees
+    assert not busy and api.TOKENS - used <= left < api.TOKENS - used + 2 * api.AT_ONCE + api.TOKENS_S * 5, (left, used)
+    v.limits.clients[VISITOR["cf-connecting-ip"]] = 0, -100.0, time.time()
+    for path in ("/v1/chat/completions", "/api/generate"):
+        status, out, headers = await ask(path, VISITOR, model=MODEL, messages=hello)
+        assert status == 429 and headers["retry-after"] == "3", out
+    async with websockets.connect(f"ws://127.0.0.1:{port}/api/generate", additional_headers=VISITOR) as ws:
+        await ws.send(json.dumps({"prompt": "Hello"}))
+        assert (await ws.recv()).startswith("error\n")
+    assert (await ask(headers={"cf-connecting-ip": "203.0.113.8"}, model=MODEL, messages=hello))[0] == 200, "someone else"
+    assert (await chat())["choices"], "the operator, on this computer"
+    # a visitor picks neither the devices that answer, nor a run of the whole model here
+    v.limits.clients.clear()
+    lines, run = [], v.run_request
+
+    async def reference(req):
+        return {}
+    v.reference, v.run_request = reference, lambda *a, want, **k: lines.append(want) or run(*a, want=want, **k)
+    pick = {"prompt": "Hello", "line": [1], "compare": True}
+    ours, theirs = [(await ask("/api/generate", who, **pick))[1] for who in ((), VISITOR)]
+    assert lines == [[1], None] and "event: reference" in ours and "event: done" in theirs and "event: reference" not in theirs, lines
+    # who is who: only a proxy on this computer can say it for others, and a home has many addresses
+    who = lambda host, **h: api.client(Namespace(client=Namespace(host=host), headers={k.replace("_", "-"): x for k, x in h.items()}))
+    assert who("127.0.0.1", cf_connecting_ip="198.51.100.1") == "198.51.100.1" and who("198.51.100.2", cf_connecting_ip="198.51.100.1") == "198.51.100.2"
+    assert who("127.0.0.1", x_forwarded_for="10.9.9.9, 198.51.100.3") == "198.51.100.3" and who("::ffff:198.51.100.4") == "198.51.100.4"
+    assert who("2001:db8:1:2::5") == who("2001:db8:1:2:ffff::9") != who("2001:db8:1:3::5")
+    # nothing is kept of those who asked long ago
+    full = api.Limits()
+    full.clients = {f"old {i}": (0, 0.0, time.time() - 3600) for i in range(1000)}
+    full.enter("new")
+    assert list(full.clients) == ["new"]
+
+    # ---- clients that leave ----
+    async def left(what):
+        """The answer stops at once, its place is free, and the device is owed what it made."""
+        device.pause, before, t0 = 0.05, score.pending, time.perf_counter()
+        writer = await what()
+        while not (v.requests and v.requests[0]["status"] == "running" and v.requests[0]["tokens"] >= 3):
+            await asyncio.sleep(0.01)
+        writer.close()
+        t0 = time.perf_counter()
+        while device.seqs:
+            await asyncio.sleep(0.01)
+            assert time.perf_counter() - t0 < 1, "the answer goes on for nobody"
+        await asyncio.sleep(0.05)
+        entry, device.pause = v.requests[0], 0.0
+        assert entry["status"] == "stopped" and 3 <= entry["tokens"] < n and score.pending > before, entry
+
+    async def http(path, **body):
+        _, writer = await asyncio.open_connection("127.0.0.1", port)
+        data = json.dumps(body).encode()
+        writer.write(f"POST {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {len(data)}\r\n\r\n".encode() + data)
+        return writer
+
+    async def ws():
+        ws = await websockets.connect(f"ws://127.0.0.1:{port}/api/generate")
+        await ws.send(json.dumps({"prompt": "Hello"}))
+        return ws.transport
+    await left(lambda: http("/v1/chat/completions", model=MODEL, messages=hello, stream=True))
+    await left(lambda: http("/v1/chat/completions", model=MODEL, messages=hello))
+    await left(lambda: http("/api/generate", prompt="Hello"))
+    await left(ws)
+
+    server.should_exit = True
+    await serving
+    print("ok")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

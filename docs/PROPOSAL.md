@@ -90,10 +90,11 @@ prefill, continuous batching, conversation cache. Details: [ARCHITECTURE.md](ARC
 - **Validators** publish their address on chain, signed by their hotkey. They send requests, record every activation, and
   recompute on their own CPU a request drawn at random among each miner's work.
 - **Score.** `work = (layers held, + 16 for the output head) × tokens kept in the answer`, counted only once an audit has
-  passed. Scores become weights on chain through commit-reveal.
+  passed, and never beyond the speed that the devices proved. Scores become weights on chain through commit-reveal.
 - **Against cheating.** Three audits in a row, unpaid, before serving users; a failed audit wipes the score and bans the
   miner; pay is linear, so splitting one machine into several identities brings nothing. In our Docker simulation the
-  cheating miner is caught and its weight falls to 0.
+  cheating miner is caught and its weight falls to 0. We list 28 attacks: 27 have a defence with an automatic test, and one
+  (copying the weights of another validator) is an accepted limit.
 - **Why Bittensor.** The supply is thousands of devices that nobody controls. It takes an open market that pays strangers
   for work that can be verified, which is what a subnet is.
 
@@ -104,9 +105,8 @@ devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCE
 
 | When | What |
 |---|---|
-| Done, 14–22 December | Layer-split engine, validator, miners, audits, planner, Docker simulation, testnet subnet 733, iPhone, Mac and Linux clients, nine measured optimizations |
-| Until early January | The optimizations measured again on the real devices of the testnet |
-| 3–8 January | Final incentive mechanism, an automatic test for each defence, OpenAI-compatible API, 24 hours on testnet with moving weights |
+| Done, 14–22 December | Layer-split engine, validator, miners, audits, planner, Docker simulation, testnet subnet 733, iPhone, Mac and Linux clients, nine measured optimizations, final incentive mechanism with an automatic test for each defence, OpenAI-compatible API |
+| Until early January | The optimizations measured again on the real devices of the testnet; 24 hours there with moving weights |
 | 8–19 January | Installation tested by someone outside the project, pitch deck, final video, submission |
 | After | Bigger models, several validators, one relay per region, pools beyond 256 places, privacy of the prompts, external review, then mainnet |
 

@@ -1,6 +1,6 @@
 # BLIN measurements
 
-Measured from 14 to 19 December 2026. Every number comes from a script in this repository and can
+Measured from 14 to 22 December 2026. Every number comes from a script in this repository and can
 be reproduced (commands at the end). What each optimization brought to the whole network is in
 [PERFORMANCE.md](PERFORMANCE.md).
 
@@ -202,6 +202,57 @@ devices stay as far from the limits as before: hidden states off by 1.9 % for th
 for lack of memory in Docker. At 64 tokens it is 61 MiB, and only the prompt is processed a little
 slower, on that shard only.
 
+**Weights a little lighter than the ones assigned** (22 December). A device could load 6-bit weights in place of 8-bit ones:
+a fifth less to hold and to read. Their errors are no larger than those of an honest chip, so no limit on the size of the
+error finds them. Median error of the hidden states, over 30 texts and 13 ways to cut the model:
+
+| Honest GPU | 6 bits (Q6_K) | 5 bits (Q5_K_M) | 5 bits (Q5_0) | 4 bits (Q4_K_M) | 4 bits (Q4_0) |
+|---:|---:|---:|---:|---:|---:|
+| 0.8–2.3 % | 1.5–6.0 % | 2.1–10.5 % | 3.0–12.9 % | 3.8–18.9 % | 5.7–26.5 % |
+
+The shape of the error does. A chip rounds each token its own way; wrong weights push all of them the same way. With e_i the
+error of token i in share of the size of its hidden state, the auditor measures what the tokens of a text have in common,
+less three standard deviations of what unrelated errors would give by chance (P pairs of tokens):
+
+```
+shared² = mean(e_i · e_j, i ≠ j) − 3 · √(2 · mean((e_i · e_j)²) / P)
+```
+
+Tokens that look like an earlier one (cosine of 0.6 or more) are left out: in a text that repeats itself, a chip rounds them
+alike. Our first version compared each token to the mean of the text instead, and took an honest GPU for a cheater on a page
+of line breaks. A last shard returns scores: there, what counts is how much the errors of the 20 scores of a word are
+scattered, in the median word.
+
+On questions of the validator itself, with its own auditor (`scripts/calibrate_audit.py`): the highest value of 99 % of the
+audits for honest devices, the lowest of 99 % for the others, and how many passed / were in doubt / were caught. Up to
+layer 22 it is the error in common, then the scatter of the scores.
+
+| Layers held | Limit | Honest, GPU | Honest, same CPU | Honest, CPU, engine of a Raspberry Pi 5 | 6 bits (Q6_K) | 5 bits (Q5_K_M) | 4 bits (Q4_0) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 alone | 0.25 % | 0.00 % | 0.00 % | 0.00 % | 1.61 % (0/0/100) | 3.03 % (0/0/100) | by its size (0/0/100) |
+| 0 to 7 | 0.90 % | 0.28 % | 0.05 % | 0.18 % | 1.20 % (0/100/0) | by its size (0/0/100) | by its size (0/0/100) |
+| 0 to 15 | 0.90 % | 0.52 % | 0.21 % | 0.31 % | 1.32 % (0/95/5) | by its size (0/0/100) | by its size (0/0/100) |
+| 0 to 22 | 0.90 % | 0.59 % | 0.17 % | 0.36 % | 1.03 % (1/96/3) | by its size (0/0/100) | by its size (0/0/100) |
+| 1 to 2 | 0.90 % | 0.13 % | 0.00 % | 0.00 % | 1.11 % (0/100/0) | 1.73 % (0/9/91) | by its size (0/0/100) |
+| 1 to 22 | 0.90 % | 0.31 % | 0.18 % | 0.28 % | 1.13 % (0/100/0) | 2.38 % (0/0/100) | by its size (0/0/100) |
+| 4 to 19 | 0.90 % | 0.19 % | 0.11 % | 0.16 % | 1.22 % (0/100/0) | 2.24 % (0/0/100) | by its size (0/0/100) |
+| 8 alone | 0.25 % | 0.03 % | 0.00 % | 0.00 % | 0.48 % (0/26/74) | 0.75 % (0/0/100) | 2.11 % (0/0/100) |
+| 8 to 15 | 0.90 % | 0.15 % | 0.03 % | 0.12 % | 1.14 % (0/100/0) | 1.97 % (0/0/100) | by its size (0/0/100) |
+| 22 alone | 0.25 % | 0.00 % | 0.00 % | 0.00 % | 0.50 % (0/2/98) | 0.78 % (0/0/100) | 2.27 % (0/0/100) |
+| 23 alone | 0.048 | 0.030 | 0.000 | 0.000 | 0.059 (3/97/0) | 0.077 (3/97/0) | 0.171 (2/81/17) |
+| 20 to 23 | 0.057 | 0.041 | 0.000 | 0.036 | 0.074 (3/97/0) | 0.099 (3/97/0) | 0.247 (0/6/94) |
+| 16 to 23 | 0.069 | 0.046 | 0.000 | 0.052 | 0.092 (3/97/0) | 0.138 (3/92/5) | by its size (0/0/100) |
+| 8 to 23 | 0.093 | 0.058 | 0.000 | 0.062 | 0.116 (3/96/1) | 0.185 (2/81/17) | by its size (0/0/100) |
+| all 24 | 0.117 | 0.084 | 0.000 | 0.081 | 0.143 (3/89/8) | 0.250 (0/3/97) | by its size (0/0/100) |
+
+- **No honest audit is in doubt, out of 4,500.** In each case, 99 of 100 stay at least 20 % under their limit.
+- **"By its size"**: the errors are large enough for the first limits of this section to catch them.
+- **The lighter weights that pass** at the end of the model are answers of fewer than 16 words: too short to tell.
+- **The engine of a Raspberry Pi 5** is ours as Linux builds it there (GCC, no instruction that a Cortex-A76 lacks), run on the
+  Mac. On layers 0 to 7 it is off by 1.86 % (median of 100 audits, 2.12 % at most); the real one was by 1.71 % over 130
+  audits of the testnet (1.94 % at most), with activations sent in 16 bits instead of 8. The real one has not been judged on
+  the shape of its errors yet.
+
 ## 7. Pipelined lines and fair pay (15 December)
 
 The planner has changed since: today's lines and pay are in [INCENTIVE.md](INCENTIVE.md) §3, and what they bring in
@@ -323,6 +374,7 @@ hop each way: 11 KB per token written.
 ./scripts/build_engine.sh                      # builds engines/llamacpp/build/blin-shard
 uv run python tests/test_reference.py          # sections 2 and 4 (add --gpu-layers 0 for CPU)
 uv run python tests/test_audit.py              # section 6
+uv run python scripts/calibrate_audit.py       # section 6, lighter weights
 uv run python tests/test_move.py               # section 7, an answer changes lines
 uv run python tests/test_pipeline.py           # section 7 (add --gpu-layers 99 for Metal)
 uv run python tests/test_planner.py            # section 7, plan and pay of the demo devices, today's planner

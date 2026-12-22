@@ -16,6 +16,7 @@ Miners dial in over a WebSocket and prove their hotkey; the validator proves its
 
 import argparse
 import asyncio
+import contextlib
 import itertools
 import json
 import os
@@ -25,7 +26,7 @@ import urllib.error
 import urllib.request
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from multiprocessing import get_context
 from pathlib import Path
 from urllib.parse import quote
@@ -36,19 +37,24 @@ import uvicorn
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import ValidationError
+from starlette.requests import HTTPConnection
 
-from blin import common, devices
+from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MODELS, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SEARCH_MAX, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
-from blin.wire import PING_S, SILENT_S, pack, to_bytes, unpack
+from blin.wire import PING_S, SILENT_S, Packed, pack, to_bytes, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
 PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
+RETRY_S = 60  # a device that failed is measured again after this long
+DROPS = 2  # times in an hour a device may let its line down; then it waits RETRY_S, twice as long each time
+MEASURED_S = 3600  # how long the speed a device had in service is remembered after it left
 IDLE_AUDIT_S = 10  # however few the requests, a paid device is audited this often, so that pay is released steadily
 REOPTIMIZE_S = 300  # replans for a gain alone (no device joined or broke) at most this often: a reload costs
 JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving layers: a device joined, or nothing did
+SAG, SAG_S = 0.8, 10  # a line that makes less than this share of what its plan promised, for this long, is cut again
 PROBES = 32  # new devices measured at once
 VALIDATION_TOKENS = 64  # per validation request: long enough to fill a line, short enough to vary prompts
 PROBATION_TOKENS = 16  # on a line with a device on probation: its 3 audits come 4 times sooner (it is unpaid)
@@ -56,11 +62,12 @@ JOINS_PER_HOUR = 20  # phones registered on chain at the subnet's expense, at mo
 CURVE = [1, 2, 3, 4, 6, 8, 12, 16, 24]  # questions asked at once when measuring how the network takes load
 CURVE_TOKENS = 32
 ED25519, SR25519 = 0, 1  # signature schemes of the hotkeys
+KEPT = "name", "device", "score", "audits_ok", "audits_failed", "streak", "banned_until", "drops", "wait_until", "measured"
 STATIC = Path(__file__).parent / "static"
 FRESH = {"Cache-Control": "no-cache"}  # or a browser keeps an old version
-# validation traffic: random task and topic, sampled with a fresh seed, so that miners can neither
-# precompute it nor tell it apart from user requests. Short questions people ask, in matched languages:
-# they are also what the dashboard shows
+# validation traffic: random task and topic, sampled with a fresh seed. Short questions people ask, in matched languages:
+# they are also what the dashboard shows. The list is public: who knows the answers by heart is paid no more than who
+# computes them (Worker.credit)
 PROMPTS = {
     "en": (["Explain {} to a child in one short sentence.", "Tell me one surprising fact about {}, in one sentence.",
             "Write a haiku about {}.", "Why do people love {}? Answer in one sentence.", "Describe {} in one vivid sentence.",
@@ -92,6 +99,10 @@ class Score:
     unseen: float = 0.0  # layers x tokens it has computed since
     sample: tuple | None = None  # one of the requests it was for, drawn at random: what the next audit replays
     banned_until: float = 0.0
+    drops: list[float] = field(default_factory=list)  # when it let its line down, in the last hour
+    wait_until: float = 0.0  # it does it too often
+    measured: tuple[float, float] = (0.0, 0.0)  # time of a layer when it was last in service, and when that was
+    doubt: bool = False  # its last audit found what lighter weights look like
 
     @property
     def pending(self) -> float:
@@ -100,6 +111,13 @@ class Score:
     @property
     def banned(self) -> bool:
         return time.time() < self.banned_until
+
+    def doubtful(self, ok: bool, seen: dict, own: bool) -> bool:
+        """Whether this audit says neither yes nor no: small errors everywhere are lighter weights, or a text that suits no
+        chip. They count the second time in a row, on a question of the validator (own): nobody can write one that gets honest
+        devices banned."""
+        again, self.doubt = self.doubt, not ok
+        return not ok and seen.get("light", False) and not (again and own)
 
 
 class ApiRequest(GenerateRequest):
@@ -117,6 +135,10 @@ def message(kind: str, data) -> str:
 
 
 class Validator:
+    promised: dict[tuple, tuple] = {}  # line -> passes per second its plan promised, and since when it makes a lot less
+    anew = False  # the next plan owes nothing to the present lines
+    scores_file: Path | None = None
+
     def __init__(self, a):
         self.a = a
         self.wallet = common.wallet(a.wallet, a.hotkey)
@@ -137,7 +159,7 @@ class Validator:
         self.uids: dict[str, int] = {}
         self.incentive: dict[int, float] = {}
         self.onchain: dict[int, float] = {}
-        self.block = self.my_uid = None
+        self.block = self.my_uid = self.owner_uid = None
         self.weights_block = None
         self.events = deque(maxlen=80)
         self.requests = deque(maxlen=30)
@@ -161,8 +183,11 @@ class Validator:
         # say which, and a request must not choose for itself: only the phones that joined here are on this list.
         self.phones_file = common.ROOT / ".localnet" / f"phones-{self.netuid}.json"
         self.phones: dict[str, str] = json.loads(self.phones_file.read_text()) if self.phones_file.exists() else {}
+        # what miners have earned and proved, and their bans, outlive a restart; what waits for an audit does not
+        self.scores_file = None if a.demo else common.ROOT / ".localnet" / f"scores-{self.netuid}.json"
+        self.load()
         self.joining: dict[str, asyncio.Task] = {}
-        self.joins = deque(maxlen=JOINS_PER_HOUR)
+        self.joins, self.limits = deque(maxlen=JOINS_PER_HOUR), api.Limits()
         self.sponsor = common.wallet(a.sponsor, "mac") if a.sponsor else None
         self.router.testing = a.tests == "on"
         self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
@@ -196,7 +221,7 @@ class Validator:
         self.block = mg.block
         self.uids = {n.hotkey: n.uid for n in mg}
         self.incentive = {n.uid: round(n.incentive, 4) for n in mg}
-        self.my_uid = self.uids.get(self.hotkey)
+        self.my_uid, self.owner_uid = self.uids.get(self.hotkey), self.uids.get(mg.owner_hotkey)
         self.onchain = {int(k): round(v, 4) for k, v in rows.get(self.my_uid, {}).items()}
         for hk, s in self.scores.items():
             s.uid = self.uids.get(hk)
@@ -211,9 +236,11 @@ class Validator:
                    else f"endpoint not republished ({r.error.code}): the chain keeps the previous one")
 
     async def chain_loop(self):
-        rate = await self.chain(lambda c: c.hyperparameters.weights_rate_limit(self.netuid))
+        rate = None
         while True:
             try:
+                if rate is None:
+                    rate = await self.chain(lambda c: c.hyperparameters.weights_rate_limit(self.netuid))
                 await self.refresh()
                 due = self.weights_block is None or self.block - self.weights_block > rate  # chain rate limit
                 if due and time.time() - self.last_epoch >= self.a.epoch:
@@ -225,6 +252,16 @@ class Validator:
                     await asyncio.get_running_loop().run_in_executor(self.audit_pool, self.auditor.close)
             await asyncio.sleep(12)  # one testnet block; public RPC nodes allow about 1 request/s
 
+    def load(self):
+        if self.scores_file and self.scores_file.exists():
+            self.scores = {hk: Score(**s) for hk, s in json.loads(self.scores_file.read_text()).items()}
+
+    def save(self):
+        if self.scores_file:
+            new = self.scores_file.with_suffix(".new")
+            new.write_text(json.dumps({hk: {k: getattr(s, k) for k in KEPT} for hk, s in self.scores.items()}))
+            new.replace(self.scores_file)
+
     async def epoch(self):
         """Turns the work of the epoch into scores, then into weights on chain."""
         now = time.time()
@@ -232,8 +269,12 @@ class Validator:
         for s in self.scores.values():
             s.score = 0.0 if s.banned else ALPHA * (s.work / dt) + (1 - ALPHA) * s.score
             s.work = 0.0
+        self.save()
         weights = {s.uid: s.score for s in self.scores.values()
                    if s.uid is not None and s.uid != self.my_uid and s.score > 1e-3}
+        burn = not weights and self.owner_uid is not None  # or the last ones would go on paying who left
+        if burn:
+            weights = {self.owner_uid: 1.0}
         if not weights:
             return
         try:
@@ -242,7 +283,8 @@ class Validator:
                               version_key=common.SPEC_VERSION), self.wallet))
             if r.success:
                 self.weights_block = self.block
-                self.event(f"weights written on chain for {len(weights)} miners", "weights")
+                self.event("nobody earned anything: the weight on chain goes to the owner of the subnet, which burns it"
+                           if burn else f"weights written on chain for {len(weights)} miners", "weights")
             else:
                 self.event(f"weights not written: {r.error.code}", "warn")
         except bt.ChainError as e:  # retried at the next epoch
@@ -323,6 +365,8 @@ class Validator:
         s.uid, s.name, s.device = w.uid, w.name, hello.get("device", "")
         if s.banned:
             w.role = "banned"
+        elif time.time() < s.wait_until:
+            w.role = "failed"
         # prove our identity: sign the nonce of the miner's own signed request
         nonce = ws.headers.get(bt.http_auth.HEADER_NONCE, "")
         auth = bt.http_auth.sign(self.wallet, method="WELCOME", path="/ws", body=nonce.encode(), receiver_ss58=hk)
@@ -334,11 +378,38 @@ class Validator:
         try:
             await self.router.pump(w)
         finally:
-            if s.streak < PROBATION:  # nothing to pay: nobody will look at its work
-                s.sample = None
-            self.event(f"{w.name} left (uid {w.uid})", "leave", uid=w.uid)
-            self.broken = True
-            self.replan.set()
+            self.left(w)
+
+    def left(self, w: Worker):
+        """Its connection is over."""
+        s, now = self.score(w), time.time()
+        if w.line is not None and not self.paused and now - w.failed_at > RETRY_S:  # its line stops, and it had not failed before
+            self.drop(w)
+        lost = [o for o in self.scores.values() if o.drops and now - o.drops[-1] < 10]
+        if len(lost) > 1 and not self.router.workers:  # all of them within seconds: it is our own network that went
+            for o in lost:
+                o.drops.pop()
+                o.wait_until = 0.0
+        self.remember(w)
+        if s.pending <= 0:  # nothing to pay: nobody will look at its work
+            s.sample = None
+        self.event(f"{w.name} left (uid {w.uid})", "leave", uid=w.uid)
+        self.broken = True
+        self.replan.set()
+
+    def drop(self, w: Worker):
+        """It let its line down, which has to be made again: it has to prove itself again, before it is paid and serves users.
+        The third time in an hour, it waits before that, and longer each time."""
+        s, now = self.score(w), time.time()
+        s.streak, s.drops = 0, [t for t in s.drops if now - t < 3600] + [now]
+        if len(s.drops) > DROPS and not self.a.demo:  # a demo unplugs devices to show what happens
+            s.wait_until = now + min(RETRY_S * 2 ** (len(s.drops) - DROPS - 1), 3600)
+            self.event(f"{w.name} let its line down {len(s.drops)} times in an hour: it waits {(s.wait_until - now) / 60:.0f} min", "warn", uid=w.uid)
+
+    def remember(self, w: Worker):
+        """Its speed in service: to come back does not make a slow device look faster."""
+        if w.work:
+            self.score(w).measured = w.unit_ms * w.slow, time.time()
 
     @staticmethod
     def fail(w: Worker):
@@ -359,6 +430,9 @@ class Validator:
             raise ValueError(f"loaded something else: {wrong}")
 
     def failed(self, w: Worker, error: Exception):
+        if w.role not in ("failed", "gone", "banned"):
+            self.drop(w)
+            self.remember(w)
         self.fail(w)
         w.interrupt()  # the others of its line would wait for it too
         self.event(f"{w.name} failed a request ({error}): the request moves to another chain", "fail", uid=w.uid)
@@ -368,7 +442,8 @@ class Validator:
     async def probe(self, w: Worker):
         """Measures a new device on real layers before giving it work: one layer, then up to eight,
         which separates the cost of each layer from the fixed cost of a hop. The wider the gap, the
-        less the network's jitter blurs the cost of a layer."""
+        less the network's jitter blurs the cost of a layer. The auditor checks the answers: this is the speed the device
+        has proved, and its line is never paid for more (Worker.credit)."""
         per_layer = self.prof["layer_mib"][1] + self.prof["ctx_mib"][1]
         k = int(min(8, self.prof["n_layer"] - 2, max(2, (w.hello["mem_mib"] - OVERHEAD_MIB) / 2 / per_layer)))
         while w.seqs:  # requests of a line it was on before it failed are still ending
@@ -381,37 +456,47 @@ class Validator:
                 self.check_shard(h["shard"], 1, 1 + n, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probes:
-                    t[n] = await self.measure(w)
+                    *t[n], calls = await self.measure(w)
+            ok, why, seen = await self.replay(1, 1 + k, calls)
+            if w.role != "probing":  # it left meanwhile
+                return
+            if not self.score(w).doubtful(ok, seen, own=True) and not ok:
+                return self.caught(w, f"in the speed test, {why}")
             (h1, c1), (hk, ck) = t[1], t[k]
             # A few layers of a fast device cost less than the jitter of its network: our clock alone could
             # find them free, and hand it most of the model. Its own reports then set the cost (they can
             # only make it look slower), and at least half of what it computes on k layers is the layers.
             w.unit_ms = w.floor_ms = max((hk - h1) / (k - 1), (ck - c1) / (k - 1), ck / k / 2, 0.01)
+            if time.time() - self.score(w).measured[1] < MEASURED_S:
+                w.unit_ms = max(w.unit_ms, self.score(w).measured[0])
             w.base_ms = max(h1 - w.unit_ms, 0.0)
             w.engine_ms = max(min(c1 - w.unit_ms, ck - k * w.unit_ms), 0.0)  # its fixed compute cost, as it reports it
-            w.ms, w.role = hk, "standby"
+            w.ms, w.slow, w.role = hk, 1.0, "standby"
             self.event(f"{w.name}: {w.unit_ms:.2f} ms per layer, plus {w.base_ms:.1f} ms per hop", "probe", uid=w.uid)
         except Exception as e:
             self.fail(w)
-            self.event(f"{w.name} could not load the model: {e}", "fail", uid=w.uid)
+            self.event(f"{w.name} could not be measured: {e}", "fail", uid=w.uid)
         self.replan.set()
 
-    async def measure(self, w: Worker, n: int = 8) -> tuple[float, float]:
-        """Decode time of a worker's shard on our clock (its own benchmark is not trusted), and the
-        compute time it reports for it."""
-        x = np.random.default_rng(0).normal(0, 0.1, (n, w.shard["n_embd"]))  # the probe shard takes hidden states
-        step = lambda pos, rows: w.call({"op": "forward", "seq": 0, "pos": pos, "n": len(rows), "out": "h",
-                                         "dtype": self.a.wire}, to_bytes(rows, self.a.wire), timeout=60)
-        await step(0, x)  # prefill
-        times, computes = [], []
-        for i in range(4 * n):  # the first quarter warms up the device (a GPU clocks down when idle)
-            t0 = time.perf_counter()
-            h, _ = await step(n + i, x[i % n:i % n + 1])
-            times.append((time.perf_counter() - t0) * 1000)
-            computes.append(float(h.get("ms") or 0.0))
+    async def measure(self, w: Worker, n: int = 8) -> tuple[float, float, list]:
+        """Decode time of a worker's shard on our clock (its own benchmark is not trusted), the compute time it reports
+        for it, and its answers, for the auditor."""
+        wide, wire, calls = w.shard["n_embd"], self.a.wire, []
+        # the probe shard takes hidden states: random ones, never the same twice, so that nobody knows the answers beforehand
+        x = np.random.default_rng().normal(0, 0.1, (5 * n, wide))
+
+        async def step(pos, rows):
+            sent, t0 = Packed(to_bytes(rows, wire), wire, wide), time.perf_counter()
+            h, body = await w.call({"op": "forward", "seq": 0, "pos": pos, "n": len(rows), "out": "h", "dtype": wire},
+                                   sent.data, timeout=60)
+            ms = (time.perf_counter() - t0) * 1000
+            calls.append((pos, sent, "h", Packed(body, wire, wide).check(len(rows)), 0))
+            return ms, float(h.get("ms") or 0.0)
+        await step(0, x[:n])  # prefill; then the first quarter warms up the device (a GPU clocks down when idle)
+        times = [await step(i, x[i:i + 1]) for i in range(n, 5 * n)][n:]
         await w.call({"op": "reset", "seq": 0}, timeout=10)
         # the rest of the network goes on working meanwhile: its queues only ever add time
-        return float(np.percentile(times[n:], 25)), float(np.percentile(computes[n:], 25))
+        return *(float(np.percentile(ms, 25)) for ms in zip(*times)), calls
 
     async def planner_loop(self):
         last = 0.0
@@ -426,16 +511,18 @@ class Validator:
                 continue
             large = len(self.router.workers) > SEARCH_MAX
             for w in self.router.workers:
-                if w.role == "banned" and not self.score(w).banned or w.role == "failed" and time.time() - w.failed_at > 60:
+                s = self.score(w)
+                if w.role in ("banned", "failed") and time.time() > max(s.banned_until, s.wait_until, w.failed_at + RETRY_S):
                     w.role = "new"  # the ban is over, or it may have recovered: measure it again
                 if w.role == "new":
                     w.role = "probing"
                     asyncio.create_task(self.probe(w))
             if not large and any(w.role in ("probing", "loading") for w in self.router.workers):
                 continue  # plan with every device measured and loaded; the request to replan stays set
-            # broken lines are replanned at once; a device that joined (or came back) is placed if that pays
+            # broken lines are replanned at once; a device that joined (or came back) is placed if that pays, and a line
+            # that lost its speed is cut again
             forced = self.broken or not self.router.chains()
-            due = self.replan.is_set()
+            due = not large and self.sagging() or self.replan.is_set()
             self.broken = False
             self.replan.clear()
             if forced or due or large or time.time() - last > REOPTIMIZE_S:  # each plan of a large network draws one window again
@@ -444,6 +531,21 @@ class Validator:
                     await self.apply_plan(0.0 if forced or self.manual is not None else JOIN_GAIN if due else REOPTIMIZE_GAIN)
                 except Exception as e:
                     self.event(f"planning failed: {type(e).__name__} {e}", "warn")
+
+    def sagging(self) -> bool:
+        """Whether a line has lost a good part of the speed its plan promised, for more than a moment: a device got slower, on
+        purpose or not. Each line is only told once: what it makes now is then what is expected of it."""
+        was, now, found = self.promised, time.time(), False
+        self.promised = {}
+        for c in self.router.chains():
+            key = tuple((w.hotkey, w.shard["l0"], w.shard["l1"]) for w in c)
+            speed = capacity(self.router.line(c), self.prof["n_layer"], self.router.line_slots(c))
+            promised, since = was.get(key, (speed, None))
+            since = (since or now) if speed < SAG * promised else None
+            if since and now - since >= SAG_S:
+                promised, since, found = speed, None, True
+            self.promised[key] = promised, since
+        return found
 
     async def apply_plan(self, gain: float):
         # in a large network some line is always loading its layers: the others are planned without it
@@ -462,6 +564,12 @@ class Validator:
             now = [self.router.line(c) for c in self.router.chains() if not any(w.hotkey in apart for w in c)]
             self.turn += 1
             chains, standby = await self.compute_plan(large, [dev(w) for w in devs], self.prof, self.a.slots, now, self.turn)
+            anew, self.anew = self.anew, False
+            if now and not gain and not large and not anew:  # a device left: the lines that work do not move for it, unless it pays a lot
+                kept = {d.id for c in now for d, _, _ in c}
+                more, rest = await self.compute_plan(False, [dev(w) for w in devs if w.hotkey not in kept], self.prof, self.a.slots)
+                if value((chains, standby), self.prof, self.a.slots) < REOPTIMIZE_GAIN * value((now + more, rest), self.prof, self.a.slots):
+                    chains, standby = now + more, rest
         else:  # a line that lost a device goes on without it if the others can hold the model
             lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof, self.a.slots) for line in self.manual]
             chains = [c for c in lines if c]
@@ -500,6 +608,10 @@ class Validator:
         line_of = {hk: i for i, line in enumerate(self.lines) for hk, _, _ in line}
         for w in self.router.workers:
             w.line = line_of.get(w.hotkey)
+        for c in chains:  # the passes that these devices proved they can compute in a second
+            most = capacity([(dev(by[d.id], proved=True), a, b) for d, a, b in c], self.prof["n_layer"], line_slots(c, self.prof, self.a.slots))
+            for d, _, _ in c:
+                by[d.id].most = most
         if target == current:
             return
         names = lambda c: " → ".join(f"{by[d.id].name} [{a},{b})" for d, a, b in c)
@@ -532,7 +644,7 @@ class Validator:
     def compose(self, lines: list[list[int]] | None):
         """Demo: replaces the planner's lines by these (miner uids), or gives the planner back its job."""
         if lines is None:
-            self.manual = None
+            self.manual, self.anew = None, True
         else:
             if self.router.testing:
                 raise HTTPException(409, "switch the automatic requests off first")
@@ -566,6 +678,8 @@ class Validator:
                 w.shard, w.role = None, "standby"
                 self.event(f"{w.name} on standby", "assign", uid=w.uid)
         except Exception as e:
+            if want and w.role != "gone":
+                self.drop(w)
             self.fail(w)
             self.event(f"{w.name} could not load layers {want}: {e}", "fail", uid=w.uid)
         finally:
@@ -600,30 +714,36 @@ class Validator:
 
         try:
             res = await self.router.generate(req, on, audit, organic, want=want)
-        except Exception as e:
-            entry.update(status="failed", error=str(getattr(e, "detail", e)))
+        except (Exception, asyncio.CancelledError) as e:
+            left = isinstance(e, asyncio.CancelledError)  # the one who asked
+            entry.update({"status": "stopped"} if left else {"status": "failed", "error": str(getattr(e, "detail", e))})
             self.publish("request", dict(entry))
             raise
+        finally:  # whatever became of the request, its devices are owed what they made for it
+            for w, l0, l1, calls, made in audit:
+                self.owe(w, l0, l1, calls, made, entry)
+            self.credit = min(self.credit + self.a.audit_rate, 2.0)
+            self.unseen.set()
         self.totals["requests"] += 1
         self.totals["tokens"] += res["tokens"]
         entry.update(status="done", tokens=res["tokens"], tok_s=res["decode_tok_s"], ttft_ms=res["ttft_ms"],
                      text=res["text"][:4000])
-        for w, l0, l1, calls, made in audit:
-            self.owe(w, l0, l1, calls, made, entry)
-        self.credit = min(self.credit + self.a.audit_rate, 2.0)
-        self.unseen.set()
         self.publish("request", dict(entry))
         return res
 
     def owe(self, w: Worker, l0: int, l1: int, calls: list, made: int, entry: dict):
-        """The request is complete: a device is owed its layers for every token made, unless it is on probation. Of all
-        the requests it worked on since its last audit, one is kept for the next, drawn at random: each unit of work has the
-        same chance to be the one checked, however rare the audits and whenever it was done."""
+        """The request is over: a device is owed its layers for every token made, unless it is on probation, or faster than
+        it proved it can be (Worker.credit). Of all the requests it worked on since its last audit, one is kept for the next,
+        drawn at random: each unit of work has the same chance to be the one checked, however rare the audits and whenever it
+        was done."""
         s, work = self.score(w), units(l0, l1, self.prof["n_layer"]) * made
         if s.banned:
             return
+        share = w.credit(sum(y is not None for _, _, _, y, _ in calls))
         if self.router.trusted(w):
-            s.earned += work
+            s.earned += work * share
+            if share < 1:
+                self.event(f"{w.name} answers faster than its line proved it can: {1 - share:.0%} of this work is not paid", "warn", uid=w.uid)
         s.unseen += work
         if RNG.random() * s.unseen < work:
             s.sample = w, l0, l1, calls, entry
@@ -675,12 +795,17 @@ class Validator:
             return
         finally:
             self.used, self.auditing = time.time(), False
-        self.totals["audits"] += 1
-        entry["audit"] = {"uid": w.uid, "status": "pass" if ok else "fail", "why": why}
+        doubt = s.doubtful(ok, seen, own=entry["kind"] == "validation")
+        entry["audit"] = {"uid": w.uid, "status": "doubt" if doubt else "pass" if ok else "fail", "why": why}
         self.publish("request", dict(entry))
-        self.last_audit = {"uid": w.uid, "name": w.name, "l0": l0, "l1": l1, "status": entry["audit"]["status"],
-                           "why": why, "req": entry["id"], "t": time.time(), **seen}
-        self.publish("audit", self.last_audit)
+        found = {"uid": w.uid, "name": w.name, "l0": l0, "l1": l1, "status": entry["audit"]["status"],
+                 "why": why, "req": entry["id"], "t": time.time(), **seen}
+        self.publish("audit", found)
+        if doubt:
+            self.event(f"audit in doubt: {w.name} layers [{l0},{l1}): {why}. It is paid once another one has passed", "warn", uid=w.uid)
+            return
+        self.last_audit = found
+        self.totals["audits"] += 1
         if ok:
             s.audits_ok += 1
             s.streak += 1
@@ -692,16 +817,20 @@ class Validator:
                        + (" (probation over: from now on it is paid and serves users)" if s.streak == PROBATION else ""),
                        "audit", uid=w.uid)
             return
+        self.caught(w, f"layers [{l0},{l1}): {why}")
+
+    def caught(self, w: Worker, why: str):
+        s = self.score(w)
         s.audits_failed += 1
         self.totals["caught"] += 1
         s.streak = 0
         ban = self.a.ban * 2 ** (s.audits_failed - 1)
         s.banned_until = time.time() + ban
-        s.released, s.score, s.work, s.sample = s.earned, 0.0, 0.0, None
+        s.released, s.score, s.work, s.sample, s.doubt = s.earned, 0.0, 0.0, None, False
         if w.role != "gone":
             w.role = "banned"
-        self.event(f"AUDIT FAILED: {w.name} layers [{l0},{l1}): {why}. Score and unpaid work wiped, banned for "
-                   f"{ban / 60:.0f} min", "cheat", uid=w.uid)
+        self.save()  # to restart the validator does not forgive it
+        self.event(f"AUDIT FAILED: {w.name} {why}. Score and unpaid work wiped, banned for {ban / 60:.0f} min", "cheat", uid=w.uid)
         self.broken = True
         self.replan.set()
 
@@ -955,47 +1084,61 @@ class Validator:
         def lab_act(name: str, action: str, _: dict = Body()):  # a JSON body: other sites cannot send one
             return lab(f"/devices/{quote(name, safe='')}/{quote(action, safe='')}", {})
 
-        def answer(req: ApiRequest, operator: bool) -> asyncio.Queue:
-            """Starts a request. What happens to it comes in the queue, then None."""
+        def answer(req: ApiRequest, r: HTTPConnection) -> asyncio.Queue:
+            """Starts a request, for the one who asks through r: it ends if they leave. What happens to it comes in the queue,
+            then None."""
             if self.paused:
                 raise HTTPException(409, "the network is stopped: start it first")
+            operator, who, used = self.operator(r), api.client(r), 0
             if not operator:  # picking a line or running the whole model here are for tests
                 req.line, req.compare = None, False
+                self.limits.enter(who)
             q: asyncio.Queue = asyncio.Queue()
+
+            def emit(kind, **d):
+                nonlocal used
+                used += d.get("made", d.get("n", 0))  # tokens written, or read
+                q.put_nowait((kind, d))
 
             async def run():
                 try:
-                    res = await self.run_request(req, organic=True, emit=lambda kind, **d: q.put_nowait((kind, d)),
-                                                 want=req.line)
-                    q.put_nowait(("done", res))
+                    q.put_nowait(("done", await self.run_request(req, organic=True, emit=emit, want=req.line)))
                     if req.compare:
                         q.put_nowait(("reference", await self.reference(req)))
                 except Exception as e:
-                    q.put_nowait(("error", {"message": str(getattr(e, "detail", e)) or type(e).__name__}))
+                    q.put_nowait(("error", {"message": str(getattr(e, "detail", e)) or type(e).__name__,
+                                            "status": getattr(e, "status_code", 500)}))
                 finally:
+                    if not operator:
+                        self.limits.leave(who, used)
+                    gone.cancel()
                     q.put_nowait(None)
 
-            asyncio.create_task(run())
+            task, gone = asyncio.create_task(run()), asyncio.create_task(r.receive())  # they say nothing more, but that they leave
+            gone.add_done_callback(lambda _: task.cancel())
             return q
+
+        api.add(app, self.a.model, lambda question, r: answer(ApiRequest(**question), r))
 
         @app.websocket("/api/generate")
         async def ask(ws: WebSocket):
             await ws.accept()
-            try:
-                q = answer(ApiRequest.model_validate_json(await ws.receive_text()), self.operator(ws))
-                while (item := await q.get()) is not None:
-                    await ws.send_text(message(*item))
-            except ValidationError:
-                await ws.send_text(message("error", {"message": "this question is not valid"}))
-            except HTTPException as e:
-                await ws.send_text(message("error", {"message": e.detail}))
-            except (WebSocketDisconnect, RuntimeError):
-                return
-            await ws.close()
+            with contextlib.suppress(WebSocketDisconnect, RuntimeError):  # they left
+                try:
+                    if len(text := await ws.receive_text()) > api.LARGEST:
+                        raise HTTPException(413, "this question is too large")
+                    q = answer(ApiRequest.model_validate_json(text), ws)
+                    while (item := await q.get()) is not None:
+                        await ws.send_text(message(*item))
+                except ValidationError:
+                    await ws.send_text(message("error", {"message": "this question is not valid"}))
+                except HTTPException as e:
+                    await ws.send_text(message("error", {"message": e.detail}))
+                await ws.close()
 
         @app.post("/api/generate")
         async def generate(req: ApiRequest, request: Request):
-            q = answer(req, self.operator(request))
+            q = answer(req, request)
 
             async def gen():
                 while (item := await q.get()) is not None:

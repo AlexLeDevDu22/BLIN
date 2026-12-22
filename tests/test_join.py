@@ -1,6 +1,8 @@
-"""Phones that join from the app, and who may command a validator: uv run python tests/test_join.py"""
+"""Phones that join from the app, who may command a validator, and a client whose validator moves: uv run python tests/test_join.py"""
 
+import asyncio
 import json
+import os
 import sys
 import tempfile
 import time
@@ -18,7 +20,7 @@ from blin.validator import ED25519, JOINS_PER_HOUR, SR25519, Validator
 
 me = Keypair.create_from_uri("//validator", crypto_type=SR25519)
 v = Validator.__new__(Validator)
-v.a = Namespace(demo=False, lab=None, sponsor="devices")
+v.a = Namespace(demo=False, lab=None, sponsor="devices", model="m")
 v.hotkey, v.netuid, v.event = me.ss58_address, 733, lambda *a, **k: None
 v.uids, v.phones, v.joining, v.joins = {}, {}, {}, deque(maxlen=JOINS_PER_HOUR)
 v.phones_file = Path(tempfile.mkdtemp()) / "phones.json"
@@ -82,4 +84,35 @@ v.a.demo = False
 client = TestClient(v.app())
 for path, body in (("testing", {"on": False}), ("pause", {"on": True}), ("lines", {"lines": None}), ("curve", {}), ("lab", {})):
     assert client.post(f"/api/{path}", json=body).status_code == 403, path
+
+# a client whose validator has moved (its tunnel gets another address each time it starts) looks it up on chain again
+os.environ["BLIN_HOME"] = tempfile.mkdtemp()
+from blin import client as terminal
+
+at, joined, served, pause = iter(("ws://gone/ws", "ws://old/ws", "ws://new/ws")), [], [], asyncio.sleep
+
+
+async def find(netuid, url):
+    return next(at), me.ss58_address
+
+
+def join(base, *_):
+    joined.append(base)
+    if base == "http://gone":
+        raise ConnectionError("no validator at this address any more")
+
+
+async def serve(url, *_, **k):
+    served.append(url)
+    raise ConnectionError("nobody there") if len(served) < 2 else KeyboardInterrupt
+
+
+terminal.find_validator, terminal.serve, terminal.join, terminal.download = find, serve, join, lambda *a: None
+terminal.get, terminal.capabilities = lambda url: {"model": "m", "quant": "q", "devices": [], "n_layer": 1}, lambda *a: {}
+terminal.asyncio = Namespace(**{**vars(asyncio), "sleep": lambda s: pause(0)})
+try:
+    asyncio.run(terminal.run(Namespace(plain=True, name="Test", memory=512, cpu=True, threads=1, validator=None)))
+except KeyboardInterrupt:
+    pass
+assert joined == ["http://gone", "http://old", "http://new"] and served == ["ws://old/ws", "ws://new/ws"], (joined, served)
 print("ok")

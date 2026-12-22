@@ -30,7 +30,7 @@ class Fake(Worker):
             self.event[self.calls]()
         done = header["pos"] + header["n"] - 2  # tokens of the answer read so far: the prompt has two
         y = np.zeros(2 * TOP_K + 1, np.float32)
-        y[0] = WORDS[done]
+        y[:TOP_K] = WORDS[done], *range(TOP_K - 1)
         return {"ok": True, "ms": 1.0}, y.tobytes()
 
 

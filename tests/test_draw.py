@@ -32,13 +32,13 @@ class Auditor(Validator):
                 w.uid = w.hotkey = w.name
                 self.score(w).streak = PROBATION * proven
 
-    def answered(self, line: list[Worker], calls="honest", made=64):
+    def answered(self, line: list[Worker], work="honest", made=64):
         for i, w in enumerate(line):
-            self.owe(w, 24 * i // len(line), 24 * (i + 1) // len(line), calls, made, {"id": 0})
+            self.owe(w, 24 * i // len(line), 24 * (i + 1) // len(line), [(0, None, "h", work, 0)], made, {"id": 0, "kind": "validation"})
         self.credit = min(self.credit + self.a.audit_rate, 2.0)
 
     async def replay(self, l0, l1, calls):
-        return calls == "honest", "", {}
+        return calls[0][3] == "honest", "", {}
 
     async def next(self):  # as audit_loop does
         if s := self.draw():
@@ -90,4 +90,5 @@ async def main():
     print(f"ok: {caught / 20:.1f} % of the audits catch a cheat on 20 % of the work")
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

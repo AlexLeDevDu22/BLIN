@@ -23,7 +23,7 @@ import weakref
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Annotated, Literal
 
 import numpy as np
 import uvicorn
@@ -51,6 +51,9 @@ OPTIMIZATIONS = {
 CHUNKS = (32, 64, 128, 256, 512)  # tokens of a piece of prompt
 LATE = 0.05  # validation may make a user wait, on a device, for this share of a pass. A user alone then has 84 % of the speed
 # of a line without validation, and that line makes 83 % (asks all the time) to 97 % of what validation alone has it make
+STINT_MS = 5000  # work of a device with a queue, on which its speed is checked
+CHARS = 32  # of a text, for each token of a request: any that is longer does not fit
+CREDIT_S = 600  # requests are paid when they end: those of the last minutes may all end now
 KEEP_S = 600  # a conversation is kept this long after its last answer, if no other request needs its place
 GAP = "a gap"  # what an engine says when it no longer holds the text a pass goes on from (blin_engine.cpp)
 SAMPLE, SHORT = 64, 4  # lines looked at for a request, and weighed in full: the best of 64 is almost the best of a thousand
@@ -92,8 +95,12 @@ class Worker:
         self.base_ms = 0.0  # time of a hop besides its layers: network, engine overhead (a GPU's is large)
         self.floor_ms = 0.01  # time of a layer measured by the validator itself: in service, never less
         self.engine_ms = 0.0  # compute time of a hop besides its layers, as the device reports it
+        self.most = math.inf  # passes per second that its line proved it can compute
+        self.unpaid, self.since = 0.0, time.time()  # passes it had the time to compute until then, and was not paid for
         self.rtt_ms = 0.0
         self.kb_ms = 0.0  # time of one more KB on its link, seen on prompts
+        self.slow = 1.0  # how many times longer it takes when it has a queue, on our clock
+        self.heard, self.stint = 0.0, (0.0, 0.0, 0)  # its last answer; time taken, time expected and passes, since that was seen
         self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
         self.failed_at = 0.0
         self.work = deque(maxlen=4000)  # (time, compute ms) of its recent hops, for the dashboard
@@ -180,6 +187,17 @@ class Worker:
             raise RuntimeError(h["error"])
         return h, body
 
+    def credit(self, passes: int) -> float:
+        """The share of these passes that it had the time to compute since the last ones, at the speed its line proved. An
+        answer that the device knew by heart comes faster, and is not worth more."""
+        if not passes or self.most == math.inf:
+            return 1.0
+        now = time.time()
+        self.unpaid, self.since = min(self.unpaid + (now - self.since) * self.most, CREDIT_S * self.most), now
+        paid = min(passes, self.unpaid)
+        self.unpaid -= paid
+        return paid / passes
+
     def compute_ms(self, n: int, check: int = 0, draft: int = 0) -> float:
         """Compute time expected for a pass of n tokens, `check` of them drafts, that proposes `draft` more."""
         s = self.shard
@@ -201,6 +219,18 @@ class Worker:
         self.rtt_ms = ema(self.rtt_ms, max(rest - self.kb_ms * kb, 0.0))
         self.base_ms = ema(self.base_ms, self.engine_ms + self.rtt_ms)
         self.ms = self.base_ms + self.unit_ms * self.units
+
+    def answered(self, sent: float, n: int, check: int, draft: int):
+        """A device with a queue computes without a pause: the time between two of its answers is what a pass takes it, on our
+        clock and whatever it says, several computed together included. One that gets slower under load shows here only."""
+        before, self.heard = self.heard, time.perf_counter()
+        # a prompt says more of its link than of its layers, and this pass may not have been there when it ended the one before
+        if n > MAX_DRAFT + 1 or before - sent <= self.rtt_ms / 1000:
+            return
+        took, expected, passes = self.stint
+        self.stint = took + (self.heard - before) * 1000, expected + self.compute_ms(n, check, draft), passes + 1
+        if self.stint[0] > STINT_MS and passes > 20:
+            self.slow, self.stint = max(self.stint[0] / self.stint[1], 1.0), (0.0, 0.0, 0)
 
     def describe(self) -> dict:
         s = self.shard
@@ -252,6 +282,8 @@ class GenerateRequest(BaseModel):
     messages: list[Message] | None = None  # a conversation, instead of a prompt
     max_tokens: int | None = Field(64, ge=1)  # None: until the model stops, or its context is full
     temperature: float = Field(0.0, ge=0.0, le=2.0)
+    top_p: float = Field(1.0, gt=0.0, le=1.0)
+    stop: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field([], max_length=4)  # the answer ends before one of these
     seed: int | None = None
     chat: bool = True
 
@@ -273,7 +305,7 @@ def check_topk(y: np.ndarray):
     """Rejects output no honest shard returns; whether the numbers are right is for the audits."""
     ids, logits = y[..., :TOP_K], y[..., TOP_K:2 * TOP_K]
     if y.shape[-1] < 2 * TOP_K or not np.isfinite(y).all() or (ids < 0).any() or (ids != np.floor(ids)).any() \
-            or (np.diff(logits) > 0).any():
+            or (np.diff(logits) > 0).any() or (np.diff(np.sort(ids)) == 0).any():
         raise ValueError(f"malformed top-{TOP_K}")
 
 
@@ -375,9 +407,19 @@ def scores(topk: np.ndarray, temperature: float, seed: int, pos: int) -> tuple[n
     return ids, logits - temperature * np.log(-np.log(u))
 
 
-def choose(topk: np.ndarray, temperature: float, seed: int, pos: int) -> int:
+def choose(topk: np.ndarray, temperature: float, seed: int, pos: int, top_p: float = 1.0) -> int:
     ids, s = scores(topk, temperature, seed, pos)
+    if top_p < 1 and temperature > 0:  # only the likeliest words, until they make this share. The last device ignores it
+        p = np.exp((topk[TOP_K:2 * TOP_K] - topk[TOP_K]) / temperature)
+        s[np.cumsum(p) - p >= top_p * p.sum()] = -np.inf
     return int(ids[np.argmax(s)])
+
+
+def shown(answer: str, stop: list[str]) -> tuple[str, bool]:
+    """What a user may see of an answer that goes on, without what may begin a stop string; and whether it met one."""
+    if at := [i for s in stop if (i := answer.find(s)) >= 0]:
+        return answer[:min(at)], True
+    return answer[:len(answer) - max((n for s in stop for n in range(1, len(s)) if answer.endswith(s[:n])), default=0)], False
 
 
 class Router:
@@ -467,11 +509,12 @@ class Router:
                     fut.set_exception(ConnectionError(f"{w.name} disconnected"))
             self.notify()
 
-    def device(self, w: Worker) -> Device:
-        """A device as the planner sees it: what the passes of this network cost it."""
+    def device(self, w: Worker, proved: bool = False) -> Device:
+        """A device as the planner sees it: what the passes of this network cost it, now or in its speed test."""
         spec, together = "mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1
         layer, *rest = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
-        return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0, w.unit_ms * layer / w.timing.unit_ms, w.base_ms, *rest)
+        return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0,
+                      (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest)
 
     def line_slots(self, chain: list[Worker]) -> int:
         """Requests this line carries at once: the sequence slots of its shards."""
@@ -688,6 +731,8 @@ class Router:
         each call being (pos, input, out, output, drafts to check)."""
         emit = emit or (lambda kind, **data: None)
         text = self.text(req)
+        if len(text) > CHARS * self.max_ctx:  # before anything reads it
+            raise HTTPException(400, f"this text is too long: a request holds {self.max_ctx} tokens")
         kept = self.recall(text) if organic and not chain and "cache" in self.on else None
         ids = [*kept.ids, *self.tok(text[len(kept.text):])["input_ids"]] if kept else self.tok(text)["input_ids"]
         if req.max_tokens is None:
@@ -710,6 +755,10 @@ class Router:
                     if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:
                         asyncio.create_task(self._wake(w))
             before, had = timing["decoded"], len(out)
+
+            def owed(but: Worker | None = None):
+                if audit is not None:
+                    audit.extend((w, w.shard["l0"], w.shard["l1"], calls, timing["decoded"] - before) for w, calls in log.items() if w is not but)
             run = asyncio.ensure_future(self._run(c, k, ids, out, req, seed, emit, log, timing, hops, organic, stop, kept))
             for w in c:
                 w.runs[k] = run
@@ -718,6 +767,7 @@ class Router:
                     done = await run
                 except asyncio.CancelledError:
                     if asyncio.current_task().cancelling():  # nobody waits for the answer any more
+                        owed()
                         raise
                     # Its line stops (Worker.interrupt). A validation request ends there, and a user's goes on on another line:
                     # the devices never wait for an answer to end before they take their new layers
@@ -726,13 +776,12 @@ class Router:
                         raise HopError(gone, ConnectionError("disconnected"))
                 if done and organic and not chain and "cache" in self.on and all(w.shard.get("max_draft") for w in c):
                     kept_now = Kept(c, k, text + self.tok.decode(out), ids + out, timing["held"], log)
-                if audit is not None:
-                    made = timing["decoded"] - before
-                    audit += [(w, w.shard["l0"], w.shard["l1"], calls, made) for w, calls in log.items()]
+                owed()
                 if done or not organic:
                     break
                 emit("moved", tokens=len(out))
             except HopError as e:
+                owed(but=e.worker)  # the answer goes on with what the others made
                 failovers += 1
                 stuck = stuck + 1 if len(out) == had else 0
                 if self.on_failure:
@@ -756,13 +805,14 @@ class Router:
                                "layers": [w.shard["l0"], w.shard["l1"]], "hop_ms": round(hop, 2),
                                "compute_ms": round(comp, 2), "network_ms": round(hop - comp, 2)})
         t_first = timing["t_first"] or time.perf_counter()
+        answer, stopped = shown(self.tok.decode(out), req.stop)
         return {
-            "text": self.tok.decode(out),
+            "text": answer if stopped else self.tok.decode(out),
             "token_ids": out,
             "prompt_tokens": len(ids),
             "cached_tokens": timing["cached"],
             "tokens": len(out),
-            "cut": len(out) >= req.max_tokens,
+            "cut": len(out) >= req.max_tokens and not stopped,
             "ttft_ms": round((t_first - timing["t0"]) * 1000, 1),
             "decode_tok_s": round(timing["decoded"] / timing["decode_s"], 2) if timing["decoded"] else None,
             "tokens_per_pass": round(timing["decoded"] / timing["passes"], 2) if timing["passes"] else None,
@@ -784,7 +834,7 @@ class Router:
         x, pos, drafts, text = np.array(ids + out, np.int32), 0, [], Copy()
         text.add(ids + out)
         copying, per_pass, prompt = False, 2.0, True
-        shown = self.tok.decode(out)
+        seen = shown(self.tok.decode(out), req.stop)[0]
         if kept:
             x, pos = x[kept.held:], kept.held
             if log is not None:  # an audit starts from what the devices held; their answers were open to one back then
@@ -825,7 +875,8 @@ class Router:
                     except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
                         raise HopError(w, e) from e
                 dt = (time.perf_counter() - t0) * 1000
-                alone = h.get("b", 1) == 1
+                alone, drafted = h.get("b", 1) == 1, sum(rounds([asked], [y])) if w.last and room else 0
+                w.answered(t0, n, max(check, 0), drafted)
                 if user and not prompt:
                     left[w] = time.perf_counter()
                     w.users[k] = left[w] + away[w] + LATE * (away[w] + dt / 1000) if w in away else 0.0
@@ -834,8 +885,7 @@ class Router:
                 if log is not None:
                     log.setdefault(w, []).append((pos, x, header["out"], y, check))
                 if not queued and alone and (check >= 0 or n > MAX_DRAFT + 1):  # a small piece of prompt has no scores
-                    w.record(dt, h["ms"], n, max(check, 0), sum(rounds([asked], [y])) if w.last and room else 0,
-                             0 if w.last else len(body) / 1024)
+                    w.record(dt, h["ms"], n, max(check, 0), drafted, 0 if w.last else len(body) / 1024)
                 if not prompt:
                     hops[w].append((dt, h["ms"]))
                 detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
@@ -880,14 +930,15 @@ class Router:
             # the tokens this pass proved: the drafts that were right, and the one that follows them
             at, made, end = pos + n - len(drafts), [], False
             for i, row in enumerate(spec.topk):
-                tok = choose(row, req.temperature, seed, at + i)
+                tok = choose(row, req.temperature, seed, at + i, req.top_p)
                 end = tok in self.eos
                 if end:
                     break
                 made.append(tok)
                 if i == len(drafts) or tok != drafts[i]:
                     break
-            agreed = len(made) == spec.kept + 1  # else its proposals continue something else
+            # else its proposals continue something else
+            agreed = len(made) == spec.kept + 1 and (req.top_p == 1 or made[-1] == choose(row, req.temperature, seed, at + i))
             made = made[:req.max_tokens - len(out)]
             timing["held"] = at + sum(t == d for t, d in zip(made, drafts))
             if timing["t_first"] is None:
@@ -901,10 +952,11 @@ class Router:
             out += made
             text.add(made)
             if made:
-                answer = self.tok.decode(out)
+                answer, stopped = shown(self.tok.decode(out), req.stop)
                 if not answer.endswith("\ufffd"):  # wait for the rest of a multi-byte character
-                    emit("token", text=answer[len(shown):], detail=detail, n=n, made=len(made))
-                    shown = answer
+                    emit("token", text=answer[len(seen):], detail=detail, n=n, made=len(made))
+                    seen = answer
+                end |= stopped
             if end or not made:
                 break
             pos = at + len(made) - 1

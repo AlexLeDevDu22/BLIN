@@ -8,10 +8,14 @@ tell which, so it must compute everything honestly.
 Tolerances, measured on Qwen3.5-0.8B Q8_0 (docs/MEASURES.md):
   hidden states (relative error of a call), honest GPU vs CPU over 16,000 calls: 1.8 % typically, 4.5 % in
   one call of a thousand, and rare lone spikes (12 % at worst seen, always a single odd token): one spike
-  proves nothing, so spikes are counted. Cheats: 4-bit weights 13 % at least on every single call, one
-  layer skipped 24 %, all 71 %.
+  proves nothing, so spikes are counted. Cheats: one layer skipped 24 %, all 71 %.
   output head (largest logit error on the top 20 tokens), honest GPU vs CPU over 12,500 calls: 0.97 at
-  worst per call, 0.05-0.18 as a request median; 4-bit weights 1.10-2.44 as a median.
+  worst per call, 0.05-0.18 as a request median.
+Lighter weights make errors as small as those of an honest chip: 6-bit ones 1.5 to 6 %, 4-bit ones 4 to 26 %. What
+gives them away is that they push every token the same way (shared), where a chip rounds each one its own way. In 99 audits
+of 100 on the validator's own questions (scripts/calibrate_audit.py):
+  shared error: honest 0.59 % at most, 6-bit weights 1.03 % at least; a single layer: 0.03 % and 0.48 %
+  output head, median spread of the error: honest 0.030 at most (one layer) to 0.084 (the whole model), 6-bit 0.059 to 0.143 at least
 """
 
 import random
@@ -28,8 +32,30 @@ TOL_HIDDEN = 0.08  # per request: median of its calls, and all of them but a few
 TOL_SPIKE = 0.30  # per call: no honest call comes near it
 MAX_SPIKES = lambda calls: 2 + calls // 32  # calls of a request over TOL_HIDDEN: too few to be worth cheating on
 TOL_TOP1_GAP = 0.5  # per call: the miner's top token is within 0.5 logit of the best one (honest: 0.18)
-TOL_LOGIT = 2.0  # per call: largest logit error on the top-K (honest worst case: 0.97)
-TOL_LOGIT_MEDIAN = 0.6  # per request: median of those errors (honest at most 0.18, 4-bit at least 1.53)
+TOL_LOGIT = 2.0  # per call: largest logit error on the top-K (honest worst case: 0.97), and how much better than the last
+# of them a word left out may be (honest: 0.34)
+TOL_LOGIT_MEDIAN = 0.6  # per request: median of those errors (honest at most 0.18, 4-bit at least 0.85 on 8 layers)
+
+# Lighter weights than the ones assigned. Beyond this, there is a doubt: the errors are small, and a text can be unlucky.
+# A device is only caught the second time in a row, on a question of the validator (Score.doubtful), or far beyond
+LIGHT_SHARED = lambda layers: 0.009 if layers > 1 else 0.0025  # error that the tokens share
+LIGHT_SPREAD = lambda layers: 0.045 + 0.003 * layers  # median, over the words of a last shard, of the spread of the error
+SURE = 2.0  # times LIGHT_SHARED: no text we found brings an honest device to half of it
+
+
+def shared(sent: np.ndarray, found: np.ndarray) -> float:
+    """The part of the error that all the tokens have in common, in share of a hidden state, less what chance alone may give
+    it (3 standard deviations). Tokens that look like an earlier one are left out: a chip rounds them the same way."""
+    size, kept = np.linalg.norm(found, axis=1, keepdims=True) + 1e-9, []
+    alike = (found / size) @ (found / size).T
+    for i in range(len(alike)):
+        if not kept or alike[i, kept].max() < 0.6:
+            kept.append(i)
+    e = ((sent - found) / size)[kept]
+    pairs = (e @ e.T)[~np.eye(len(e), dtype=bool)]
+    if not len(pairs):
+        return 0.0
+    return float(np.sqrt(max(pairs.mean() - 3 * np.sqrt(2 * (pairs ** 2).mean() / len(pairs)), 0.0)))
 
 
 def check_call(out: str, y: np.ndarray, ref: np.ndarray) -> tuple[bool, float, str]:
@@ -43,8 +69,12 @@ def check_call(out: str, y: np.ndarray, ref: np.ndarray) -> tuple[bool, float, s
         return False, float("inf"), "token ids out of the vocabulary"
     gap = float(ref.max() - ref[ids[0]])
     err = float(np.max(np.abs(logits - ref[ids])))
-    ok = gap <= TOL_TOP1_GAP and err <= TOL_LOGIT
-    return ok, err, f"top token {gap:.2f} logit below the best, logits off by up to {err:.2f}"
+    others = ref.copy()
+    others[ids] = -np.inf
+    left = float(others.max() - logits.min())
+    ok = gap <= TOL_TOP1_GAP and err <= TOL_LOGIT and left <= TOL_LOGIT
+    return ok, err, (f"top token {gap:.2f} logit below the best, logits off by up to {err:.2f}"
+                     + f", a word left out {left:.2f} above the last" * (left > TOL_LOGIT))
 
 
 def sample(out: str, y: np.ndarray, ref: np.ndarray, n: int = 48) -> dict:
@@ -90,7 +120,7 @@ class Auditor:
     def replay(self, l0: int, l1: int, calls: list) -> tuple[bool, str, dict]:
         """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them. y None: a pass of an
         earlier answer of the conversation, whose text the miner still held. Returns (ok, explanation, sample): the sample
-        is a few of the numbers compared, to show them.
+        is a few of the numbers compared, to show them, with "light" if the only fault is what lighter weights look like.
 
         The text is computed in one go, a lot faster than the miner could, pass by pass. Two things are not judged, which
         change the speed of a line and never its answer: what followed a draft that was refused, and the drafts proposed."""
@@ -105,12 +135,12 @@ class Auditor:
             rows = [(pos + len(x) - 1 - check + i, row) for pos, x, _, y, check, _ in done if check >= 0
                     for i, row in enumerate(Spec.read(y).topk if out == "s" else [y])]
             first = BLOCK * RNG.randrange(-(-len(rows) // BLOCK))
-            rows = rows[first:first + BLOCK]
+            rows = rows[min(first, max(len(rows) - BLOCK, 0)):][:BLOCK]  # the last block is a whole one as well
             a, b = rows[0][0], rows[-1][0] + 1
             x = held(calls, b)
             want = [ref.forward(0, 0, x[:a + 1], "l"), *(ref.forward(0, a + 1, x[a + 1:], "a") if b > a + 1 else [])]
             pairs = [(pos, row, want[pos - a]) for pos, row in rows]
-        errs, seen = [], {}
+        errs, seen = [], {}  # each answer by itself, then all together
         for pos, sent, found in pairs:
             ok, err, why = check_call(out, sent, found)
             seen = sample(out, sent, found) | {"calls": len(errs) + 1}
@@ -123,9 +153,20 @@ class Auditor:
             over = sum(e > TOL_HIDDEN for e in errs)
             if med > TOL_HIDDEN or over > MAX_SPIKES(len(errs)):
                 return False, f"hidden states differ by more than {TOL_HIDDEN:.0%} in {over} of {len(errs)} calls", seen
+            sent, found = (np.concatenate(v) for v in list(zip(*pairs))[1:])
+            n, limit = max(len(sent) // 64, 1), LIGHT_SHARED(l1 - l0)
+            seen["shared"] = max(map(shared, np.array_split(sent, n), np.array_split(found, n)))
+            if seen["shared"] > limit:
+                return False, (f"hidden states off by {med:.2%} (median), {seen['shared']:.2%} of it the same way everywhere "
+                               f"(tolerance {limit:.2%}), like lighter weights"), seen | {"light": seen["shared"] <= SURE * limit}
             return True, f"{len(errs)} calls match: hidden states within {med:.2%} (median), {worst:.2%} at worst", seen
-        if med > TOL_LOGIT_MEDIAN:  # small errors everywhere: lighter weights than the ones assigned
+        if med > TOL_LOGIT_MEDIAN:
             return False, f"logits off by {med:.2f} in the median word (tolerance {TOL_LOGIT_MEDIAN})", seen
+        off = [row[TOP_K:2 * TOP_K] - found[row[:TOP_K].astype(int)] for _, row, found in pairs]
+        seen["spread"], limit = float(np.median(np.std(off, axis=1))), LIGHT_SPREAD(l1 - l0)
+        if len(off) >= BLOCK // 2 and seen["spread"] > limit:
+            return False, (f"logits scattered by {seen['spread']:.3f} around the right ones (tolerance {limit:.3f}), "
+                           "like lighter weights"), seen | {"light": True}
         return True, f"{len(errs)} words match: logits within {med:.2f} (median), {worst:.2f} at worst", seen
 
     def close(self):
