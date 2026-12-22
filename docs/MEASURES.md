@@ -370,6 +370,21 @@ The relay now hands hidden states on without decoding them, and looks closely at
 makes about 32 hops per second at full load, so one process serves about **575 devices**. Hidden states make 5 KB per
 hop each way: 11 KB per token written.
 
+## 11. Incidents on the public testnet (22 December)
+
+Subnet 733, with the final mechanism. The devices are three clients on the slow cores of one MacBook Air, and the iPhone app in
+Apple's simulator; each reaches the validator through the internet. `scripts/testnet.sh day` causes the incidents, here
+with an hour cut to a minute.
+
+| What happens | How long until every device serves |
+|---|---|
+| A device is unplugged while it computes | 5 s |
+| It comes back, is measured, and gets layers again | 12 s |
+| An iPhone never seen before joins, registered on chain by the validator | 16 s |
+| A device makes its work up, after a minute of honest work | **caught 25 s later**, banned, replaced in 5 s |
+| The validator restarts | 28 s; it has kept the scores and the ban |
+| The validator changes address: its Mac slept, the tunnel lost its name | 90 s after the new address is on chain |
+
 ## Reproduce
 
 ```bash
@@ -384,4 +399,5 @@ uv run python scripts/calibrate.py             # section 9 (see the script's hel
 uv run python scripts/chip_gap.py dump in.npz  # section 4, chip gap (see the script's help)
 uv run python scripts/pipeline_bench.py "llama:0:24" "mlx:0:12 llama:12:24"   # section 5
 uv run python scripts/bench_engines.py mlx     # section 1 (llama.cpp: llama-bench)
+HOUR=60 scripts/testnet.sh day                 # section 11, after `up` and `local`
 ```
