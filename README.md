@@ -144,6 +144,7 @@ uv run python tests/test_subnet.py      # end to end, on the running Docker demo
 
 ```bash
 uv run python scripts/video/record.py   # films the dashboard of the running demo, scene by scene
+uv run python scripts/video/region.py   # draws the simulated Earth and one of its regions, once
 uv run python scripts/video/build.py    # edits it, with titles, transitions and a synthesised soundtrack
 ```
 

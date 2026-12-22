@@ -242,10 +242,10 @@ scene("apps", 22, "wipe", (el, cue) => {
     new Words(el, "One line.\nThree real devices.", {x: 113, y: 180, w: 1000, size: 112, at: 8.3, out: 21.8, step: 0.06}), sub(el, "Filmed on the iPhone, live on the Bittensor testnet.", 9, 21.8, {y: 440, w: 950})];
   const mac = new Phone(el, "phone", [[0, "work", 0], [8, "work", 8]], "mac wide"), dir = FOOTAGE.clients.dir;
   const cli = add(el, "div", "shot", `<div class="term"><img src="${dir}/terminal.svg"></div>`), tm = cli.firstChild;
-  const phone = new Phone(el, "iphone", [[0, "join", -1], [2, "join", 1], [5, "ready", 0], [8, "work", 1], [9.5, "network", 0], [14.9, "network", 4.8], [15, "network", 8.9], [22, "network", 15.9]]);
+  const phone = new Phone(el, "iphone", [[0, "join", -1], [2, "join", 1], [5, "ready", 0], [8, "work", 1], [9.5, "network", 0], [15.9, "network", 4.6], [15.95, "network", 13.4], [22, "network", 16.9]]);
   const labels = [["iOS", 330, "#FF9A5A"], ["macOS", 960, "#A98BF5"], ["Linux", 1580, "#6CCB6A"]].map(([n, x, c], i) => box(el, n, 1 + i * 0.5, 7.5, {left: x, top: 960, transform: "translateX(-50%)", font: "700 60px/1 var(--sign)", color: c}));
   const parts = [["phone", "iPhone 15", "13 layers"], ["raspberry-pi", "Raspberry Pi 5", "1 layer"], ["laptop", "MacBook Air M5", "10 layers and the output"]].map(([n, a, b], i) => { const e = box(el, `<b>${a}</b><span>${b}</span>`, 10 + i * 0.5, 21.8, {left: 230, top: 560 + i * 118}, [-60, 0]); e.el.className = "big small"; return {e, ic: new Icon(el, n, 160, 604 + i * 118, 84, 1), at: 10 + i * 0.5}; });
-  const live = box(el, "<b>9,001</b> audits passed, <b>0</b> cheaters, live on screen", 13, 21.8, {left: 113, top: 945}); live.el.className = "fact";
+  const live = box(el, "<b>9,001</b> audits passed, <b>0</b> cheaters caught", 13, 21.8, {left: 113, top: 945}); live.el.className = "fact";
   const src = `${FOOTAGE.clients.dir}/terminal.svg`; loading.push(new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = src; }));
   [0.5, 1, 1.5].forEach((t) => cue(t, "hit", 0.45)); cue(7.6, "whoosh"); cue(8.3, "drop"); [10, 10.5, 11, 13].forEach((t) => cue(t, "tick"));
   return (t) => {
