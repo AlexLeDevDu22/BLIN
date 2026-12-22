@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from argparse import Namespace
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -142,6 +143,7 @@ async def main():
 
     # ---- the limits ----
     device.pause = 0.05
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(api.AT_ONCE + 3))  # a computer with 4 cores would only ask 8 at once
     many = await asyncio.gather(*(ask(headers=VISITOR, model=MODEL, messages=hello) for _ in range(api.AT_ONCE + 3)))
     refused = [(json.loads(out)["error"], headers) for status, out, headers in many if status == 429]
     assert len(refused) == 3 and all(e["code"] == "rate_limit_exceeded" and int(h["retry-after"]) > 0 for e, h in refused), many

@@ -1,0 +1,860 @@
+{
+ "label": "real-now-3",
+ "date": "2026-12-22 20:30",
+ "commit": "377f461",
+ "model": "Qwen3.5-0.8B",
+ "quant": "Q8_0",
+ "network": "ws://127.0.0.1:9944",
+ "devices": [
+  {
+   "name": "MacBook",
+   "device": "Apple M5",
+   "engine": "llama.cpp Q8_0 metal",
+   "layers": [
+    6,
+    24
+   ],
+   "unit_ms": 0.43,
+   "base_ms": 1.61,
+   "rtt_ms": 0.68,
+   "mem_mib": 1200
+  },
+  {
+   "name": "Raspberry",
+   "device": "Raspberry Pi 5 Model B Rev 1.1",
+   "engine": "llama.cpp Q8_0 cpu ×4",
+   "layers": [
+    0,
+    6
+   ],
+   "unit_ms": 2.71,
+   "base_ms": 6.73,
+   "rtt_ms": 6.77,
+   "mem_mib": 1200
+  }
+ ],
+ "summary": {
+  "tok_s_one": 40.97,
+  "tok_s_one_tested": 25.72,
+  "tok_s_by_prompt": {
+   "chat": 32.8,
+   "story": 33.23,
+   "reasoning": 45.3,
+   "code": 45.06,
+   "french": 30.27,
+   "edit": 152.76,
+   "extract": 86.28,
+   "translate": 26.12,
+   "summary": 42.42,
+   "long": 37.8
+  },
+  "tok_s_full": 89.58,
+  "ttft_ms": 205,
+  "ttft_long_ms": 1583,
+  "ttft_chat_ms": 157
+ },
+ "single": {
+  "chat": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 27,
+    "decode_tok_s": 33.42,
+    "ttft_ms": 113.5,
+    "text": "Imagine the sky is a giant, fluffy cloud made of tiny, colorful balloons! 🎈\n\nHere is the simple science behind why the sky looks blue:\n\n1.  **The Sun is a Hot, Bright Star:** The sun is like a giant, glowing fireball. It is very hot, which means it is very hot.\n2.  **The Sun Makes the Sky Hot:** Because the sun is so hot, it warms up the air right above it. This warm air is like a warm, fluffy blanket.\n3.  **The Sun Makes the Air Blue:** The sun is also very bright.",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 26.94,
+      "compute_ms": 19.56,
+      "network_ms": 7.38
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 32.01,
+      "compute_ms": 30.21,
+      "network_ms": 1.81
+     }
+    ],
+    "tokens_per_pass": 1.98
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 27,
+    "decode_tok_s": 32.17,
+    "ttft_ms": 162.2,
+    "text": "Imagine the sky is a giant, fluffy cloud made of tiny, colorful balloons! 🎈\n\nHere is the simple science behind why the sky looks blue:\n\n1.  **The Sun is a Hot, Bright Star:** The sun is like a giant, glowing fireball. It is very hot, which means it is very hot.\n2.  **The Sun Makes the Sky Hot:** Because the sun is so hot, it warms up the air right above it. This warm air is like a warm, fluffy blanket.\n3.  **The Sun Makes the Air Blue:** The sun is also very bright.",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 28.17,
+      "compute_ms": 20.26,
+      "network_ms": 7.9
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 33.03,
+      "compute_ms": 30.92,
+      "network_ms": 2.11
+     }
+    ],
+    "tokens_per_pass": 1.98
+   }
+  ],
+  "story": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 29,
+    "decode_tok_s": 32.49,
+    "ttft_ms": 126.2,
+    "text": "The fog in the harbor of the old harbor town was thick and grey, a blanket that seemed to swallow the sails of the ships that passed by. Elias, the lighthouse keeper, stood by the railing, his hands stained with salt and oil, watching the waves crash against the stone. He was tired, his eyes tired, and he had been waiting for the sun to rise to clear the fog for the next day.\n\nThen, the wind shifted. It wasn't a gust of wind, but a sudden, heavy silence that pressed against his eardrums. He looked down at the bottle resting on the ledge of the lantern",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 25.65,
+      "compute_ms": 18.3,
+      "network_ms": 7.36
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 30.54,
+      "compute_ms": 28.62,
+      "network_ms": 1.92
+     }
+    ],
+    "tokens_per_pass": 1.84
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 29,
+    "decode_tok_s": 33.96,
+    "ttft_ms": 171.1,
+    "text": "The fog in the harbor of the old harbor town was thick and grey, a blanket that seemed to swallow the sails of the ships that passed by. Elias, the lighthouse keeper, stood by the railing, his hands stained with salt and oil, watching the waves crash against the stone. He was tired, his eyes tired, and he had been waiting for the sun to rise to clear the fog for the next day.\n\nThen, the wind shifted. It wasn't a gust of wind, but a sudden, heavy silence that pressed against his eardrums. He looked down at the bottle resting on the ledge of the lantern",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 26.41,
+      "compute_ms": 19.24,
+      "network_ms": 7.17
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 27.45,
+      "compute_ms": 25.97,
+      "network_ms": 1.48
+     }
+    ],
+    "tokens_per_pass": 1.84
+   }
+  ],
+  "reasoning": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 57,
+    "decode_tok_s": 45.92,
+    "ttft_ms": 186.2,
+    "text": "To find the actual time the train was moving, we need to calculate the total duration of the journey and subtract the time spent on the stops.\n\nHere is the step-by-step logical deduction:\n\n### Step 1: Calculate the Total Duration of the Journey\nFirst, determine how long the train travels from the departure time to the arrival time.\n\n*   **Departure Time:** 9:40\n*   **Arrival Time:** 13:05\n\nWe can calculate the difference by subtracting the departure time from the arrival time:\n$$13:05 - 9:40 =",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 31.51,
+      "compute_ms": 22.4,
+      "network_ms": 9.11
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 35.52,
+      "compute_ms": 33.45,
+      "network_ms": 2.07
+     }
+    ],
+    "tokens_per_pass": 3.1
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 57,
+    "decode_tok_s": 44.68,
+    "ttft_ms": 186.6,
+    "text": "To find the actual time the train was moving, we need to calculate the total duration of the journey and subtract the time spent on the stops.\n\nHere is the step-by-step logical deduction:\n\n### Step 1: Calculate the Total Duration of the Journey\nFirst, determine how long the train travels from the departure time to the arrival time.\n\n*   **Departure Time:** 9:40\n*   **Arrival Time:** 13:05\n\nWe can calculate the difference by subtracting the departure time from the arrival time:\n$$13:05 - 9:40 =",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 29.48,
+      "compute_ms": 21.21,
+      "network_ms": 8.26
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 37.7,
+      "compute_ms": 35.5,
+      "network_ms": 2.2
+     }
+    ],
+    "tokens_per_pass": 3.02
+   }
+  ],
+  "code": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 39,
+    "decode_tok_s": 46.02,
+    "ttft_ms": 212.1,
+    "text": "```python\nimport re\nimport csv\n\ndef split_csv_line(line, delimiter=','):\n    \"\"\"\n    Split a single line of a CSV file into fields, handling quoted fields.\n    \n    Parameters:\n    line (str): The line to split.\n    delimiter (str): The delimiter character to use for splitting.\n    \n    Returns:\n    list: A list of field values.\n    \n    Raises:\n    ValueError: If the line does not contain the delimiter or is empty.\n    \"\"\"\n    if not line or not line.strip():\n        raise ValueError(\"Line cannot be empty or contain",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 28.25,
+      "compute_ms": 20.4,
+      "network_ms": 7.85
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 32.58,
+      "compute_ms": 30.47,
+      "network_ms": 2.11
+     }
+    ],
+    "tokens_per_pass": 2.82
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 39,
+    "decode_tok_s": 44.1,
+    "ttft_ms": 197.8,
+    "text": "```python\nimport re\nimport csv\n\ndef split_csv_line(line, delimiter=','):\n    \"\"\"\n    Split a single line of a CSV file into fields, handling quoted fields.\n    \n    Parameters:\n    line (str): The line to split.\n    delimiter (str): The delimiter character to use for splitting.\n    \n    Returns:\n    list: A list of field values.\n    \n    Raises:\n    ValueError: If the line does not contain the delimiter or is empty.\n    \"\"\"\n    if not line or not line.strip():\n        raise ValueError(\"Line cannot be empty or contain",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 28.64,
+      "compute_ms": 21.23,
+      "network_ms": 7.41
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 34.88,
+      "compute_ms": 32.75,
+      "network_ms": 2.13
+     }
+    ],
+    "tokens_per_pass": 2.82
+   }
+  ],
+  "french": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 21,
+    "decode_tok_s": 29.75,
+    "ttft_ms": 131.2,
+    "text": "Une pile électrique fonctionne comme une petite **électrolyse** (une réaction chimique) qui transforme l'énergie chimique d'un combustible en énergie électrique.\n\nVoici le processus simple, étape par étape :\n\n1.  **L'élément actif (le combustible)** : C'est le matériau qui se dégrade (ex: une feuille de papier, un morceau de bois, une paille de paille). Il contient des ions positifs (cations) et des ions négatifs (anions).\n2.  **L'élément réactif (le cathode)** : C'est",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 26.8,
+      "compute_ms": 19.53,
+      "network_ms": 7.27
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 32.88,
+      "compute_ms": 30.93,
+      "network_ms": 1.95
+     }
+    ],
+    "tokens_per_pass": 1.79
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 21,
+    "decode_tok_s": 30.8,
+    "ttft_ms": 149.4,
+    "text": "Une pile électrique fonctionne comme une petite **électrolyse** (une réaction chimique) qui transforme l'énergie chimique d'un combustible en énergie électrique.\n\nVoici le processus simple, étape par étape :\n\n1.  **L'élément actif (le combustible)** : C'est le matériau qui se dégrade (ex: une feuille de papier, un morceau de bois, une paille de paille). Il contient des ions positifs (cations) et des ions négatifs (anions).\n2.  **L'élément réactif (le cathode)** : C'est",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 26.23,
+      "compute_ms": 18.7,
+      "network_ms": 7.53
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 31.42,
+      "compute_ms": 29.58,
+      "network_ms": 1.84
+     }
+    ],
+    "tokens_per_pass": 1.79
+   }
+  ],
+  "edit": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 174,
+    "decode_tok_s": 152.26,
+    "ttft_ms": 462.9,
+    "text": "```python\nimport json\nimport sys\n\n\ndef load(path):\n    with open(path) as f:\n        data = json.load(f)\n    return data\n\n\ndef total(data):\n    result = 0\n    for item in data:\n        result += item[\"price\"] * item[\"quantity\"]\n    return result\n\n\ndef report(data):\n    for item in data:\n        print(item[\"name\"], item[\"price\"], item[\"quantity\"])\n    print(\"total\", total(data))\n\n\nif __name__ == \"__main__\":\n    data = load(sys.argv[1])\n    report",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 46.28,
+      "compute_ms": 36.55,
+      "network_ms": 9.73
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 29.12,
+      "compute_ms": 26.18,
+      "network_ms": 2.94
+     }
+    ],
+    "tokens_per_pass": 11.55
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 174,
+    "decode_tok_s": 153.26,
+    "ttft_ms": 454.5,
+    "text": "```python\nimport json\nimport sys\n\n\ndef load(path):\n    with open(path) as f:\n        data = json.load(f)\n    return data\n\n\ndef total(data):\n    result = 0\n    for item in data:\n        result += item[\"price\"] * item[\"quantity\"]\n    return result\n\n\ndef report(data):\n    for item in data:\n        print(item[\"name\"], item[\"price\"], item[\"quantity\"])\n    print(\"total\", total(data))\n\n\nif __name__ == \"__main__\":\n    data = load(sys.argv[1])\n    report",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 46.9,
+      "compute_ms": 37.28,
+      "network_ms": 9.62
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 28.08,
+      "compute_ms": 25.39,
+      "network_ms": 2.69
+     }
+    ],
+    "tokens_per_pass": 11.55
+   }
+  ],
+  "extract": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 140,
+    "decode_tok_s": 86.47,
+    "ttft_ms": 354.3,
+    "text": "```json\n[\n  {\n    \"customer\": \"Marie Lambert\",\n    \"product\": \"oak chairs\",\n    \"quantity\": 3,\n    \"price\": 89,\n    \"delivery_date\": \"14 January\"\n  },\n  {\n    \"customer\": \"Tom Becker\",\n    \"product\": \"round table\",\n    \"quantity\": 1,\n    \"price\": 240,\n    \"delivery_date\": \"20 January\"\n  },\n  {\n    \"customer\": \"Aisha Khan\",\n    \"product\":",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 38.7,
+      "compute_ms": 29.2,
+      "network_ms": 9.5
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 42.44,
+      "compute_ms": 40.12,
+      "network_ms": 2.32
+     }
+    ],
+    "tokens_per_pass": 7.06
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 140,
+    "decode_tok_s": 86.09,
+    "ttft_ms": 362.6,
+    "text": "```json\n[\n  {\n    \"customer\": \"Marie Lambert\",\n    \"product\": \"oak chairs\",\n    \"quantity\": 3,\n    \"price\": 89,\n    \"delivery_date\": \"14 January\"\n  },\n  {\n    \"customer\": \"Tom Becker\",\n    \"product\": \"round table\",\n    \"quantity\": 1,\n    \"price\": 240,\n    \"delivery_date\": \"20 January\"\n  },\n  {\n    \"customer\": \"Aisha Khan\",\n    \"product\":",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 38.56,
+      "compute_ms": 29.15,
+      "network_ms": 9.4
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 42.85,
+      "compute_ms": 40.02,
+      "network_ms": 2.82
+     }
+    ],
+    "tokens_per_pass": 7.06
+   }
+  ],
+  "translate": [
+   {
+    "tokens": 125,
+    "prompt_tokens": 113,
+    "decode_tok_s": 26.02,
+    "ttft_ms": 299.7,
+    "text": "L'atelier s'ouvre à huit heures. À ce moment-là, le boulanger voisin, qui se trouve à l'autre bout du boulevard, a déjà vendu la moitié de son pain, et le parfum suit chaque client jusqu'au magasin. Nora répare les horlogers. Certains sont plus anciens que la rue elle-même, et leurs propriétaires reviennent chaque année, moins pour les horloges que pour les histoires qu'elle raconte sur eux. En hiver, lorsque la lumière s'efface tôt, elle travaille avec une petite lampe et écoute les trente poumons qui batent sur les murs.",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 27.02,
+      "compute_ms": 19.17,
+      "network_ms": 7.85
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 28.4,
+      "compute_ms": 26.58,
+      "network_ms": 1.82
+     }
+    ],
+    "tokens_per_pass": 1.45
+   },
+   {
+    "tokens": 125,
+    "prompt_tokens": 113,
+    "decode_tok_s": 26.23,
+    "ttft_ms": 297.0,
+    "text": "L'atelier s'ouvre à huit heures. À ce moment-là, le boulanger voisin, qui se trouve à l'autre bout du boulevard, a déjà vendu la moitié de son pain, et le parfum suit chaque client jusqu'au magasin. Nora répare les horlogers. Certains sont plus anciens que la rue elle-même, et leurs propriétaires reviennent chaque année, moins pour les horloges que pour les histoires qu'elle raconte sur eux. En hiver, lorsque la lumière s'efface tôt, elle travaille avec une petite lampe et écoute les trente poumons qui batent sur les murs.",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 25.88,
+      "compute_ms": 18.69,
+      "network_ms": 7.19
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 29.15,
+      "compute_ms": 27.31,
+      "network_ms": 1.84
+     }
+    ],
+    "tokens_per_pass": 1.45
+   }
+  ],
+  "summary": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 288,
+    "decode_tok_s": 41.08,
+    "ttft_ms": 723.2,
+    "text": "* A small town in the north of the country discovered a new way to heat its swimming pool by using the warm air from a nearby data center.\n* The project involved eight months of construction, including two hundred meters of insulated pipe and a heat exchanger sized like a small car.\n* The initial cost was high, but the project paid for itself in four years by saving the town ninety thousand euros annually.\n* While the system works year-round, the town must close the pool twice a year when the data center stops for maintenance.\n* The town council is now considering applying this same system to schools and libraries on the",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 27.53,
+      "compute_ms": 20.27,
+      "network_ms": 7.26
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 35.06,
+      "compute_ms": 32.9,
+      "network_ms": 2.16
+     }
+    ],
+    "tokens_per_pass": 2.59
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 288,
+    "decode_tok_s": 43.76,
+    "ttft_ms": 710.8,
+    "text": "* A small town in the north of the country discovered a new way to heat its swimming pool by using the warm air from a nearby data center.\n* The project involved eight months of construction, including two hundred meters of insulated pipe and a heat exchanger sized like a small car.\n* The initial cost was high, but the project paid for itself in four years by saving the town ninety thousand euros annually.\n* While the system works year-round, the town must close the pool twice a year when the data center stops for maintenance.\n* The town council is now considering applying this same system to schools and libraries on the",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 28.93,
+      "compute_ms": 19.83,
+      "network_ms": 9.1
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 29.85,
+      "compute_ms": 27.82,
+      "network_ms": 2.03
+     }
+    ],
+    "tokens_per_pass": 2.59
+   }
+  ],
+  "long": [
+   {
+    "tokens": 128,
+    "prompt_tokens": 675,
+    "decode_tok_s": 37.76,
+    "ttft_ms": 1582.7,
+    "text": "Based on the rules provided, here is the step-by-step analysis to determine what you need to do, pay, and be careful about for using the laser cutter on a Sunday with two non-members:\n\n### 1. What You Need to Do\n*   **Book the machine:** You must book the laser cutter online before the session.\n*   **Attend the training:** You must attend the mandatory training session on the first Saturday of the month.\n*   **Clean the machine:** You must clean the machine used and empty the dust bag when it is more than half full.\n*   **Sign the sheet:** You",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 30.49,
+      "compute_ms": 21.34,
+      "network_ms": 9.16
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 34.98,
+      "compute_ms": 32.83,
+      "network_ms": 2.15
+     }
+    ],
+    "tokens_per_pass": 2.49
+   },
+   {
+    "tokens": 128,
+    "prompt_tokens": 675,
+    "decode_tok_s": 37.83,
+    "ttft_ms": 1584.1,
+    "text": "Based on the rules provided, here is the step-by-step analysis to determine what you need to do, pay, and be careful about for using the laser cutter on a Sunday with two non-members:\n\n### 1. What You Need to Do\n*   **Book the machine:** You must book the laser cutter online before the session.\n*   **Attend the training:** You must attend the mandatory training session on the first Saturday of the month.\n*   **Clean the machine:** You must clean the machine used and empty the dust bag when it is more than half full.\n*   **Sign the sheet:** You",
+    "failovers": 0,
+    "chain": [
+     {
+      "name": "Raspberry",
+      "uid": 3,
+      "device": "Raspberry Pi 5 Model B Rev 1.1",
+      "engine": "llama.cpp Q8_0 cpu ×4",
+      "layers": [
+       0,
+       6
+      ],
+      "hop_ms": 30.21,
+      "compute_ms": 21.4,
+      "network_ms": 8.81
+     },
+     {
+      "name": "MacBook",
+      "uid": 2,
+      "device": "Apple M5",
+      "engine": "llama.cpp Q8_0 metal",
+      "layers": [
+       6,
+       24
+      ],
+      "hop_ms": 35.14,
+      "compute_ms": 33.01,
+      "network_ms": 2.13
+     }
+    ],
+    "tokens_per_pass": 2.49
+   }
+  ]
+ },
+ "chat": [
+  {
+   "tokens": 128,
+   "prompt_tokens": 38,
+   "cached_tokens": 0,
+   "decode_tok_s": 28.73,
+   "ttft_ms": 187.6,
+   "text": "Starting a run at 35 is a fantastic milestone! You are in a prime age for building fitness, and the key to success is **consistency over intensity**. Since you have no prior experience, the goal isn't to run fast or long distances immediately; it is to build a sustainable habit that improves your overall health and longevity.\n\nHere is a structured, low-impact roadmap to get you started safely and effectively:\n\n### 1. The \"Zero to One\" Phase (Months 1–3)\nBefore you run a single mile, you need to establish a routine without the pressure of competition.\n*  "
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 189,
+   "cached_tokens": 165,
+   "decode_tok_s": 34.53,
+   "ttft_ms": 159.4,
+   "text": "At 35, your body is still in a very active recovery phase, and your joints are still resilient. The goal here is **consistency** rather than frequency.\n\nHere is the recommended frequency to start:\n\n*   **Frequency:** **3 to 4 times per week**.\n*   **Duration:** **20 to 30 minutes** of running.\n\n### Why this schedule works for you:\n*   **Recovery:** Running 30 minutes is enough to warm up, cool down, and activate your muscles without causing injury.\n*   **Progression:** You can gradually increase the distance"
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 339,
+   "cached_tokens": 316,
+   "decode_tok_s": 34.23,
+   "ttft_ms": 154.8,
+   "text": "Before a run, your body needs fuel for energy, hydration, and recovery. Since you are starting out, the focus should be on **hydration** and **balanced nutrition** rather than high-carb or high-fat meals.\n\nHere is a simple, effective plan:\n\n### 1. Hydration (Non-Negotiable)\n*   **Drink:** 500–700 ml (about 2–3 cups) of water **1 hour before** your run.\n*   **Why:** This helps you stay hydrated and prevents cramping.\n*   **Tip:** If you are sweating heavily,"
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 496,
+   "cached_tokens": 466,
+   "decode_tok_s": 35.37,
+   "ttft_ms": 130.0,
+   "text": "That is a very common reaction to running, especially the first few times. Your knees are still healing from the initial impact and inflammation.\n\nHere is what to do next:\n\n### 1. Rest and Ice\n*   **Stop:** Do not push through the pain. If you feel sharp pain, stop immediately.\n*   **Ice:** Apply an ice pack (wrapped in a towel) to the affected knee for 15–20 minutes. This reduces inflammation and numbs the area.\n*   **Rest:** Take a break from running for 24 hours.\n\n### 2. Modify Your Run"
+  },
+  {
+   "tokens": 128,
+   "prompt_tokens": 648,
+   "cached_tokens": 623,
+   "decode_tok_s": 37.87,
+   "ttft_ms": 161.1,
+   "text": "Here is a simple, sustainable plan for your first month. The goal is to build a habit without burning out your knees.\n\n### **Month 1: The Foundation**\n*   **Frequency:** 3–4 times per week.\n*   **Duration:** 20–30 minutes.\n*   **Focus:** Warm-up, low-impact movement, and gradual distance increase.\n*   **Goal:** Establish a consistent routine and build muscle memory.\n\n### **Month 2: The Build-Up**\n*   **Frequency:** 4 times per week.\n*   **Duration:** 3"
+  }
+ ]
+}

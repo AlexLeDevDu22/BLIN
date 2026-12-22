@@ -316,7 +316,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 
 **3.6 Le résultat**
 - [x] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra* → `docs/perf/curve.jpg` (page à animer : `scripts/video/curve.html`). *(19 déc. : un utilisateur ×2,8, réseau plein ×2,6, premier mot d'une longue question 4,7 fois plus tôt, question suivante d'une conversation 14 fois plus tôt)*
-- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra* → **reporté le 22 déc.**, le Pi est éteint (§6.7) ; tout le reste de l'étape est validé
+- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra* → *(22 déc. : mesuré sur le Mac et le Pi par internet, 3 essais avant et 3 après : un utilisateur 1,4 fois plus rapide, question suivante 4 fois plus tôt, mais premier mot plus lent et débit total inchangé, `docs/PERFORMANCE.md`. Il manque l'iPhone.)*
 
 **✅ Pour valider l'étape 3**
 - [x] Chaque optimisation gardée a un gain **mesuré**, comparé au modèle de `scripts/split_cost.py` quand il existe. *(19 déc. : neuf étapes mesurées une par une, puis le réseau final privé de chacune. Le modèle n'existait que pour la spéculation : ×1,9 prévu, ×1,75 mesuré avec la tête MTP seule, car un passage ramène 2,2 mots et non 3)*
@@ -342,7 +342,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 **✅ Pour valider l'étape 4**
 - [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(22 déc. : 28 attaques, 27 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
-- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections : le Mac doit rester ouvert et branché.)*
+- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections, puis arrêté : Alex a rallumé le Pi, qui reste allumé. Relancé à 20 h 42, validateur et trois clients sur le Pi ; fin le 23 déc. vers 20 h 42. Le validateur ira sur le VPS à la fin.)*
 - [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les 34 paramètres du document à ceux du code)*
 
 ---

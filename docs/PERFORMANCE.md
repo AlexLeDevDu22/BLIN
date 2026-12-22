@@ -161,10 +161,28 @@ Nothing in BLIN grows with the size of the network: it is cut into regions of 50
 One region of 488 devices, run by the validator's own code, serves 2,946 users at once: 14,900 tokens per second, 6.9 for
 each. A million devices would be 2,097 such regions: [ARCHITECTURE.md](ARCHITECTURE.md) §10.
 
+## On two real devices
+
+A MacBook Air (GPU) and a Raspberry Pi 5 (processor), joined through the internet, 1,200 MiB each so that neither holds the
+model alone. Three runs of each version, in turn, on 22 December 2026 (`docs/perf/real-*.json`); the median, and the
+range between brackets.
+
+| | Start | Now | |
+|---|---:|---:|---|
+| One user, tok/s | 29.7 (26.2 to 29.8) | **41.0** (40.1 to 41.1) | 1.4 times faster |
+| The same, correcting a text | 30.1 | **150.9** | 5 times faster |
+| First word, next question of a chat | 632 ms (589 to 834) | **155 ms** (147 to 157) | 4 times sooner |
+| Every place taken, tok/s in all | 84 (39 to 94), 6 places | 86 (71 to 90), 8 places | no clear gain |
+| First word, short question | **129 ms** (129 to 159) | 205 ms (176 to 219) | slower |
+| First word, 500 words to read | **982 ms** (940 to 1,331) | 1,583 ms (1,583 to 1,596) | slower |
+
+The gains are smaller than in the simulation, and two figures get worse. In these runs the plan gives the Pi six layers, against two
+to four before, and the Pi is the slow one of the two. With only two devices there is one possible line, so most of what the planner does for a
+larger network has nothing to choose from.
+
 ## What these figures do not say
 
-- The devices are simulated from two real chips. The real ones (a MacBook Air, a Raspberry Pi 5, an iPhone 15, over the
-  internet) have served the model together, but have not been measured with these optimizations yet.
+- The table above comes from devices simulated from two real chips. Two real ones are measured below; the iPhone is not yet.
 - One model, the smallest of its family. A larger one spends more time computing and less on the network, so speculation
   and batching keep their gains, and int8 on the wire counts less.
 - The durations were measured with short texts in memory: with thousands of words, each pass is a little slower.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# BLIN on the public Bittensor testnet (subnet 733), from the owner's Mac: the validator, which also asks its own
+# BLIN on the public Bittensor testnet (subnet 733), from a Mac or a Raspberry Pi: the validator, which also asks its own
 # questions, and a public address for the apps and the test clients.
 #   scripts/testnet.sh up         start everything, print the dashboard and the public address
-#   scripts/testnet.sh local      three clients on this Mac, on its slow cores: a line of devices when nobody else is there
+#   scripts/testnet.sh local      three clients on this computer, on its slow cores: a line of devices when nobody else is there
 #   scripts/testnet.sh pi         start the test client on a Raspberry Pi over SSH (PI=user@host)
 #   scripts/testnet.sh day        a day in the life of a network, after `up` and `local`: a device leaves for an hour, a cheater
 #                                 comes, the validator restarts. history.jsonl keeps a line a minute, day.log what was done
@@ -11,12 +11,16 @@
 #   scripts/testnet.sh down       stop everything, and the Pi's client if PI is set
 # Once before: brew install cloudflared && uv run python -m blin.devices
 # Settings: PI_MIB: memory the Pi lends (small on purpose, so that the devices need each other). HOUR: seconds in an hour of `day`.
+#   PYTHON: the Python to use where uv is not installed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 me=$PWD/scripts/testnet.sh
 export BLIN_NETWORK=test BLIN_NETUID=733 BT_WALLET_PATH="$HOME/.bittensor/wallets"
 port=8766 run=.localnet/testnet  # the simulation may be running on 8765
 mkdir -p "$run"
+python=(uv run python); [ -z "${PYTHON:-}" ] || python=("$PYTHON")
+# a Pi has four cores in all, and threads that wait keep theirs busy: one for each device there
+if [ "$(uname)" = Darwin ]; then slow=(taskpolicy -c background) here="MacBook Air"; else slow=(nice -n 5) here="Raspberry Pi 5"; fi
 start() {  # start NAME COMMAND...: in the background, with its log and its pid, unless it runs already
   local name=$1; shift
   ! kill -0 "$(cat "$run/$name.pid" 2>/dev/null)" 2>/dev/null || return 0
@@ -30,7 +34,7 @@ stop() {
   done
 }
 validator() {
-  start validator uv run python -m blin.validator --wallet blin-owner --port "$port" --sponsor blin-devices --public-url "$(url)"
+  start validator "${python[@]}" -m blin.validator --wallet blin-owner --port "$port" --sponsor blin-devices --public-url "$(url)"
   until curl -sf "http://localhost:$port/api/identity" >/dev/null; do kill -0 "$(cat "$run/validator.pid")" || { tail "$run/validator.log"; exit 1; }; sleep 1; done
 }
 tunnel() {  # no account needed; the address is new each time, the miners and the app read it on chain
@@ -48,7 +52,7 @@ case "${1:-}" in
     tunnel
     validator
     start keep "$me" keep
-    start history uv run python scripts/testnet_log.py "http://localhost:$port" "$run/history.jsonl"
+    start history "${python[@]}" scripts/testnet_log.py "http://localhost:$port" "$run/history.jsonl"
     ! command -v caffeinate >/dev/null || start awake caffeinate -is  # a Mac with its lid open does not fall asleep
     echo "Dashboard: http://localhost:$port"
     echo "This Mac joins with the BLIN app, or in a terminal: uv run blin"
@@ -62,8 +66,9 @@ case "${1:-}" in
     done;;
   local)  # none can hold the model alone, any two can: one may leave
     for n in 1 2 3; do
-      BLIN_HOME="$PWD/$run/client-$n" start "client-$n" taskpolicy -c background \
-        uv run python -m blin.client --plain --cpu --threads "$n" --memory $((900 + 100 * n)) --name "MacBook Air, $n of its cores"
+      BLIN_HOME="$PWD/$run/client-$n" start "client-$n" "${slow[@]}" "${python[@]}" -m blin.client \
+        --plain --cpu --threads "$([ "$(uname)" = Darwin ] && echo "$n" || echo 1)" --memory $((900 + 100 * n)) \
+        --name "$([ "$(uname)" = Darwin ] && echo "$here, $n of its cores" || echo "$here, core $n")"
     done
     echo "Their logs: $run/client-1.log, 2 and 3";;
   pi)
@@ -79,8 +84,8 @@ case "${1:-}" in
     after 4 "a device leaves"; "$me" stop client-2
     after 1 "it comes back"; "$me" local
     after 3 "a cheater joins: honest for an hour, then it makes its work up"
-    start cheater taskpolicy -c background uv run python -m blin.miner --wallet blin-devices --hotkey pi --label cheater \
-      --cpu --threads 2 --mem-mib 1100 --cheat "${HOUR:-3600}"
+    start cheater "${slow[@]}" "${python[@]}" -m blin.miner --wallet blin-devices --hotkey pi --label cheater \
+      --cpu --threads "$([ "$(uname)" = Darwin ] && echo 2 || echo 1)" --mem-mib 1100 --cheat "${HOUR:-3600}"
     after 4 "the cheater is unplugged"; "$me" stop cheater
     after 2 "the validator restarts"; "$me" restart
     after 10 "the day ends"
