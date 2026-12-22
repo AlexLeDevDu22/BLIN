@@ -156,6 +156,7 @@ class Validator:
         self.audit_pool = ThreadPoolExecutor(max_workers=1)
         self.ref_lock = asyncio.Lock()  # audits and whole-model comparisons share the reference shards
         self.scores: dict[str, Score] = {}
+        self.seen, self.seen_at = {}, 0.0  # the state last given to devices
         self.uids: dict[str, int] = {}
         self.incentive: dict[int, float] = {}
         self.onchain: dict[int, float] = {}
@@ -1000,8 +1001,13 @@ class Validator:
             return {"hotkey": self.hotkey, "netuid": self.netuid, "model": self.a.model, "quant": self.a.quant}
 
         @app.get("/api/state")
-        async def state(request: Request):  # on the event loop: a thread would read what requests are writing
-            return self.snapshot(self.operator(request))
+        async def state(request: Request, me: str | None = None):  # on the event loop: a thread would read what requests are writing
+            if me is None:
+                return self.snapshot(self.operator(request))
+            # a device asks for what concerns it: thousands may ask, each every few seconds
+            if time.time() - self.seen_at > 1:
+                self.seen, self.seen_at = {**self.snapshot(), "requests": list(self.requests)}, time.time()
+            return common.around(self.seen, me)
 
         @app.websocket("/api/live")
         async def live(ws: WebSocket, every: float = 1.0):  # a phone on a mobile network takes fewer states

@@ -1,6 +1,6 @@
 [project]
 name = "blin"
-version = "0.2.0"  # raise it with every change to the client: the installed ones update when it does
+version = "0.3.0"  # raise it with every change to the client: the installed ones update when it does
 description = "BLIN: a Bittensor subnet that runs open-source LLMs split by layers across everyday devices"
 requires-python = ">=3.12"
 dependencies = [

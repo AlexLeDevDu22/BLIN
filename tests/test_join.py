@@ -91,6 +91,7 @@ for path, body in (("testing", {"on": False}), ("pause", {"on": True}), ("lines"
 os.environ["BLIN_HOME"] = tempfile.mkdtemp()
 from blin import client as terminal
 
+EMPTY = {"devices": [], "lines": [], "requests": [], "stats": {"tok_s": 0}}
 at, joined, served, pause = iter(("ws://gone/ws", "ws://old/ws", "ws://new/ws")), [], [], asyncio.sleep
 
 
@@ -110,7 +111,7 @@ async def serve(url, *_, **k):
 
 
 terminal.find_validator, terminal.serve, terminal.join, terminal.download = find, serve, join, lambda *a: None
-terminal.get, terminal.capabilities = lambda url: {"model": "m", "quant": "q", "devices": [], "n_layer": 1}, lambda *a: {}
+terminal.get, terminal.capabilities = lambda url: {"model": "m", "quant": "q", **EMPTY, "n_layer": 1}, lambda *a: {}
 terminal.asyncio = Namespace(**{**vars(asyncio), "sleep": lambda s: pause(0)})
 try:
     asyncio.run(terminal.run(Namespace(plain=True, name="Test", memory=512, cpu=True, threads=1, validator=None), terminal.View(True, "Test")))
@@ -123,17 +124,41 @@ from rich.spinner import Spinner
 view = terminal.View(False, "Test")
 view.me, view.console, view.spinner = "me", Console(file=open(os.devnull, "w"), width=80), Spinner("dots")
 view.say("Connecting")
-view.follow({"n_layer": 24, "lines": [], "devices": [{"name": "Mac", "device": "M5", "uid": 1, "hotkey": "me", "role": "offline",
+view.follow({**EMPTY, "n_layer": 24, "devices": [{"name": "Mac", "device": "M5", "uid": 1, "hotkey": "me", "role": "offline",
              "score": 0, "audits_ok": 3, "audits_failed": 0, "banned": False, "weight": None, "incentive": None}]})
 view.console.print(view.panel())
 assert view.title == "Connecting"
 assert "this is a demo" in "".join(getattr(r, "plain", "") for r in view.panel().renderable.renderables), "the notice shows while it connects"
 gone = {"name": "Mac", "uid": 1, "hotkey": "me", "role": "failed", "layers": None, "audits_ok": 3, "earned": 5}
-view.follow({"n_layer": 24, "lines": [], "devices": [{**gone, "wait_s": 61}]})
+view.follow({**EMPTY, "n_layer": 24, "devices": [{**gone, "wait_s": 61}]})
 assert view.title == "Waiting 2 min for a place"
 view.console.print(view.panel())
-view.follow({"n_layer": 24, "lines": [], "devices": [gone]})  # a validator older than the client
+view.follow({**EMPTY, "n_layer": 24, "devices": [gone]})  # a validator older than the client
 assert view.title == "Waiting for a new place"
+
+# three thousand devices, thirty on a line: the client gets and shows only what concerns it, nothing of what users ask, and
+# no word of others can command the terminal
+K, crowd = 30, 3000
+devices = [{"name": f"server {i}", "uid": i, "hotkey": f"h{i}", "role": "serve", "layers": [2 * (i % K), 2 * (i % K) + 2], "busy": 1,
+            "audits_ok": 9, "earned": 100 * i, "probation": 0, "busy_share": .8, "pay_share": i / crowd ** 2} for i in range(crowd)]
+lines = [[{"uid": i, "l0": devices[i]["layers"][0], "l1": devices[i]["layers"][1]} for i in range(j, j + K)] for j in range(0, crowd, K)]
+asked = [{"id": i, "kind": kind, "prompt": f"{kind} \x1b[31mprompt", "status": "running", "tokens": 5, "text": "so far " * 900, "chain": chain}
+         for i, (kind, chain) in enumerate((("user", range(K)), ("validation", range(K)), ("other", range(K, 2 * K)), ("later", None)))]
+whole = {"n_layer": 2 * K, "devices": devices, "lines": lines, "requests": [{**r, "chain": r["chain"] and list(r["chain"])} for r in asked], "stats": {"tok_s": 1}}
+part = terminal.around(whole, "h14")
+assert len(json.dumps(part)) < 20_000 and part["total"] == {"devices": crowd, "lines": 100, "rank": crowd - 14}
+assert "user" not in "".join(r["prompt"] for r in part["requests"]) and terminal.around(part, "h14") is part
+view.me, view.holder = "h14", terminal.Counting("llama", 1, 0)
+view.holder.passes.extend([(time.monotonic() - 1, 50, 4.0), (time.monotonic(), 50, 6.0)])
+assert view.holder.pace()[:2] == (10, 5)
+for state, size in ((whole, (100, 40)), (part, (80, 24))):
+    view.follow(state)
+    view.console = Console(width=size[0], height=size[1])
+    with view.console.capture() as shown:
+        view.console.print(view.panel())
+    shown = shown.get()
+    assert len(shown.splitlines()) <= size[1] and "server 14 (you)" in shown and "devices before" in shown, shown
+    assert "A user's question" in shown and "user \x1b" not in shown and "\x1b[31m" not in shown and "server 29" not in shown, shown
 
 # a client updates only when a higher version is published
 latest = Path(tempfile.mkdtemp()) / "pyproject.toml"

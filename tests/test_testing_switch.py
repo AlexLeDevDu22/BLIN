@@ -60,6 +60,15 @@ v.router, v.a, v.event = router, Namespace(demo=True, lab=None, model="m"), lamb
 v.manual, v.paused, v.broken, v.replan = None, False, False, asyncio.Event()
 client = TestClient(v.app())
 
+# a device asks for what concerns it: the network's state is made once a second at most, however many ask
+made = []
+v.seen, v.seen_at, v.requests = {}, 0.0, [{"id": 1, "kind": "validation", "prompt": "p", "text": "t", "tokens": 1, "status": "done", "chain": [2]}]
+v.snapshot = lambda *a: made.append(a) or {"devices": [{"uid": 2, "hotkey": "hk", "role": "serve"}], "lines": [[{"uid": 2, "l0": 0, "l1": 24}]],
+                                           "requests": [], "stats": {}, "n_layer": 24, "events": ["not for a device"]}
+mine = [client.get("/api/state?me=hk").json() for _ in range(5)][0]
+assert len(made) == 1 and mine["total"] == {"devices": 1, "lines": 1, "rank": 1} and mine["requests"][0]["prompt"] == "p" and "events" not in mine
+assert client.get("/api/state?me=nobody").json()["devices"] == [] and "events" in client.get("/api/state").json()
+
 # lines composed by hand: refused when a device is unknown or on two lines, dropped when tests come back on
 router.workers = []
 assert client.post("/api/lines", json={"lines": [[1], [1]]}).status_code == 409 and v.manual is None

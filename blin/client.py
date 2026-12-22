@@ -28,6 +28,7 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+from collections import deque
 from pathlib import Path
 
 os.environ.setdefault("BLIN_NETWORK", "test")  # the client only ever joins BLIN's test subnet
@@ -36,6 +37,7 @@ os.environ.setdefault("BLIN_NETUID", "733")
 import bittensor as bt  # noqa: E402
 from bittensor.sp_core import Keypair  # noqa: E402
 
+from blin.common import around  # noqa: E402
 from blin.engines import gguf_path  # noqa: E402
 from blin.miner import find_validator, handshake  # noqa: E402
 from blin.worker import Holder, capabilities, device_name, device_resources, serve  # noqa: E402
@@ -47,6 +49,7 @@ LATEST = "https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/pyproject.to
 INSTALLED = ROOT / ".git" / "blin-version"  # written by scripts/install.sh when it is done; a developer's copy has none
 AGENT = {"User-Agent": f"blin-client/{VERSION}"}
 COLORS = ["#2FC4AE", "#C9DA62", "#4FC3F7", "#FF9A5A", "#A98BF5", "#6CCB6A", "#F07FB0", "#5C82F5"]  # by uid, as the dashboard
+TITLE, GREY = "bold #F4EBDA", "#7F8EA6"
 
 
 def identity() -> Keypair:
@@ -65,6 +68,11 @@ def default_name() -> str:
     return "Raspberry Pi" if "Raspberry" in hw else "Mac" if platform.system() == "Darwin" else "Linux PC"
 
 
+def clean(text: str) -> str:
+    """Words that come from others, on one line, without what a terminal would obey."""
+    return "".join(c for c in " ".join(str(text).split()) if c.isprintable())
+
+
 def get(url: str) -> dict:
     return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=15))
 
@@ -72,6 +80,10 @@ def get(url: str) -> dict:
 class Counting(Holder):
     """The worker's shard, plus what the view shows: tokens computed and the layers being loaded."""
     tokens, loading = 0, None
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.passes = deque(maxlen=20_000)  # (when, tokens, ms) of the last minute
 
     def load(self, model, quant, l0, l1, *rest):
         self.loading = l0 is not None
@@ -81,8 +93,22 @@ class Counting(Holder):
             self.loading = False
 
     def forward(self, frames):
-        self.tokens += sum(h["n"] for h, _ in frames)
-        return super().forward(frames)
+        n, t0 = sum(h["n"] for h, _ in frames), time.monotonic()
+        out = super().forward(frames)
+        now = time.monotonic()
+        self.tokens += n
+        self.passes.append((now, n, (now - t0) * 1000))
+        return out
+
+    def pace(self) -> tuple[float, float, str]:
+        """Tokens per second and ms per pass over the last 10 s, and the last minute as small bars of 3 s."""
+        now, sums = time.monotonic(), [0] * 20
+        passes = [p for p in list(self.passes) if now - p[0] < 60]
+        for t, n, _ in passes:
+            sums[19 - int((now - t) / 3)] += n
+        recent = [p for p in passes if now - p[0] < 10]
+        bars = "".join("▁▂▃▄▅▆▇█"[min(7, 8 * v // (max(sums) + 1))] for v in sums) if passes else ""
+        return sum(n for _, n, _ in recent) / 10, sum(ms for *_, ms in recent) / max(len(recent), 1), bars
 
 
 class View:
@@ -93,6 +119,7 @@ class View:
         self.holder: Counting | None = None
         self.said, self.said_at = None, 0.0
         self.live = self.spinner = self.console = None
+        self.earned: deque = deque()  # (when, points) over the last 5 minutes
         self.placed = False  # the network has given it its place once: the notice makes room for the numbers
 
     def open(self, console):
@@ -118,12 +145,22 @@ class View:
 
     def totals(self) -> str:
         d = self.mine()
-        return f" ({self.holder.tokens:,} tokens computed, {d['audits_ok']} audits passed)" if d and self.holder else ""
+        return (f" ({self.holder.tokens:,} tokens computed, {self.holder.pace()[0]:,.0f} tokens/s, {d['audits_ok']:,} audits passed, "
+                f"{d['earned']:,} test points)" if d and self.holder else "")
+
+    def rate(self) -> float:
+        """Test points per minute, over the last 5 minutes."""
+        (t0, a), (t1, b) = (self.earned[0], self.earned[-1]) if self.earned else ((0, 0), (0, 0))
+        return max(b - a, 0) / (t1 - t0) * 60 if t1 - t0 > 5 else 0.0
 
     def follow(self, state: dict):
         """The network's state, as the validator publishes it: says what this device does now."""
-        self.state = state
+        self.state = state = around(state, self.me)
         d = self.mine()
+        if d:
+            self.earned.append((time.monotonic(), d["earned"]))
+            while self.earned[-1][0] - self.earned[0][0] > 300:
+                self.earned.popleft()
         model = state.get("model_name", "the model")
         if d is None or (self.holder and self.holder.loading):
             return
@@ -165,58 +202,94 @@ class View:
         from rich.table import Table
         from rich.text import Text
 
+        tall = self.console.height >= 36  # a small terminal gets no blank lines and fewer questions
+        gap = [Text("")] if tall else []
         head = Table.grid(expand=True)
         head.add_column()
         head.add_column(justify="right")
-        head.add_row(Text.assemble(("BLIN", "bold #F4EBDA"), (f"  {VERSION}", "#7F8EA6")), Text.assemble((" Test version. Points have no value. ", "#EDBE4F on #2A2412")))
-        rows = [head, Text(""), Text(f"My {self.name}", style="bold #F4EBDA"), self.status(), Text(self.text, style="#9AA8BE")]
+        head.add_row(Text.assemble(("BLIN", "bold #F4EBDA"), (f"  {VERSION}", GREY)), Text(" Test version. Points have no value. ", "#EDBE4F on #2A2412"))
+        rows = [head, *gap, Text(f"My {self.name}", style=TITLE), self.status(), Text(self.text, style="#9AA8BE")]
         s, d = self.state, self.mine()
         if not self.placed:
             rows += [Text(""), Text(NOTICE.strip("\n"), style="#9AA8BE")]
-        elif s:
-            n = s["n_layer"]
-            if d and d.get("layers"):
-                a, b = d["layers"]
-                bar = Text()
-                for i in range(n):
-                    bar.append("▮", style=COLORS[d["uid"] % 8] if a <= i < b else "#2C4162")
-                rows += [Text(""), bar + Text(f"  layers {a + 1}–{b} of {n}", style="#9AA8BE")]
-            stats = Table.grid(padding=(0, 3))
-            for _ in range(3):
-                stats.add_column()
-            stats.add_row(Text("Tokens computed", style="#9AA8BE"), Text("Audits passed", style="#9AA8BE"), Text("Test points", style="#9AA8BE"))
-            stats.add_row(Text(f"{self.holder.tokens if self.holder else 0:,}", style="bold"),
-                          Text(f"{d['audits_ok'] if d else 0}", style="bold #5DD39E"), Text(f"{d['earned'] if d else 0:,}", style="bold #EDBE4F"))
-            rows += [Text(""), stats, Text(""), self.network(s)]
-        rows += [Text(""), Text("Ctrl+C leaves the network.", style="#7F8EA6")]
-        return Panel(Group(*rows), border_style="#2C4162", padding=(1, 2), width=min(78, self.console.width))
+        elif s and d:
+            if d.get("layers"):
+                rows += [self.layers(d["uid"], *d["layers"], s["n_layer"], 48)]
+            rows += [*gap, self.work(s, min(max(self.console.height - 22, 1), 5)), *gap, self.mining(s, d), *gap, self.line(s, d, 5 if tall else 3)]
+        rows += [*gap, Text("Ctrl+C leaves the network.", style=GREY)]
+        return Panel(Group(*rows), border_style="#2C4162", padding=(int(tall), 2), width=min(100, self.console.width))
 
-    def network(self, s: dict):
+    @staticmethod
+    def layers(uid: int, a: int, b: int, n: int, width: int):
+        """Where its layers are in the model, in at most `width` signs however many layers there are."""
+        from rich.text import Text
+        cells = min(n, width)
+        return Text.assemble(*(("▮", COLORS[uid % 8] if a < (i + 1) * n / cells and b > i * n / cells else "#2C4162") for i in range(cells)),
+                             (f"  layers {a + 1}–{b} of {n}", "#9AA8BE"))
+
+    def work(self, s: dict, most: int):
+        """What it computes at this moment: its speed over the last minute, and the questions."""
         from rich.console import Group
         from rich.table import Table
         from rich.text import Text
 
-        by_uid = {d["uid"]: d for d in s["devices"]}
-        lines = s.get("lines") or []
-        t = Table.grid(padding=(0, 2))
-        t.add_column()
-        t.add_column()
-        t.add_column()
-        count = sum(len(line) for line in lines)
-        title = Text.assemble(("The network, live   ", "bold #F4EBDA"), (
-            f"{count} device{'s' * (count != 1)} run {s.get('model_name', 'one model')} together" if count else
-            "no line yet: it waits for enough memory", "#9AA8BE"))
-        n = s["n_layer"]
-        for line in lines:
-            for part in line:
-                d = by_uid.get(part["uid"], {})
-                bar = Text()
-                for i in range(n):
-                    bar.append("▮", style=COLORS[part["uid"] % 8] if part["l0"] <= i < part["l1"] else "#1A2638")
-                you = " (you)" if d.get("hotkey") == self.me else ""
-                t.add_row(Text(f"{d.get('name', '?')}{you}", style="bold" if you else ""), bar,
-                          Text(f"{part['l0'] + 1}–{part['l1']}", style="#9AA8BE"))
+        speed, ms, bars = self.holder.pace() if self.holder else (0, 0, "")
+        title = Text.assemble(("What it computes   ", TITLE), (f"{speed:,.0f} tokens/s", "bold"), (f", {ms:.0f} ms for each pass  " if ms else "  ", "#9AA8BE"),
+                              (bars, "#2FC4AE"))
+        t = Table.grid(padding=(0, 2), expand=True)
+        t.add_column(ratio=2, no_wrap=True, overflow="ellipsis")
+        t.add_column(ratio=3, no_wrap=True, overflow="ellipsis")
+        t.add_column(justify="right", no_wrap=True)
+        asked = [r for r in s["requests"] if r["status"] == "running"]
+        for r in asked[:most]:
+            # a question of a user is not for the eyes of who computes it
+            user, said = r["kind"] == "user", clean(r.get("text", ""))
+            t.add_row(Text("A user's question" if user else clean(r["prompt"])),
+                      Text("" if user else said if len(said) < 40 else "…" + said[-38:], style="#9AA8BE"), Text(f"{r['tokens']} tokens", style=GREY))
+        if not asked:
+            t.add_row(Text("No question at this moment.", style="#9AA8BE"))
+        elif len(asked) > most:
+            t.add_row(Text(f"and {len(asked) - most} more", style=GREY))
         return Group(title, t)
+
+    def mining(self, s: dict, d: dict):
+        from rich.console import Group
+        from rich.table import Table
+        from rich.text import Text
+
+        t, share = Table.grid(padding=(0, 3)), d.get("pay_share") or 0
+        facts = [("Test points", f"{d['earned']:,}", "#EDBE4F"), ("Per min", f"{self.rate():,.0f}", "#EDBE4F"),
+                 ("Share", f"unpaid, {d['probation']} to go" if d.get("probation") else f"{share:.{1 if share >= 0.01 else 3}%}", ""),
+                 ("Rank", f"{s['total']['rank']:,} of {s['total']['devices']:,}", ""),
+                 ("Audits", f"{d['audits_ok']:,}", "#5DD39E"), ("Busy", f"{d.get('busy_share') or 0:.0%}", ""),
+                 ("Tokens", f"{self.holder.tokens if self.holder else 0:,}", "")]
+        for part in (facts[:4], facts[4:]):
+            t.add_row(*(Text.assemble((f"{k}  ", "#9AA8BE"), (v, f"bold {c}")) for k, v, c in part))
+        return Group(Text("Mining", style=TITLE), t)
+
+    def line(self, s: dict, d: dict, most: int):
+        """The network in one line, and the devices next to this one: never the thousands of others."""
+        from rich.console import Group
+        from rich.table import Table
+        from rich.text import Text
+
+        total, by = s["total"], {x["uid"]: x for x in s["devices"]}
+        many = lambda n, what: f"{n:,} {what}{'s' * (n != 1)}"
+        title = Text.assemble(("The network   ", TITLE), (f"{many(total['devices'], 'device')} in {many(total['lines'], 'line')}, "
+                              f"{s['stats']['tok_s']:,.0f} tokens/s", "#9AA8BE"))
+        t = Table.grid(padding=(0, 2))
+        line = s["lines"][0] if s["lines"] else []
+        at = next((i for i, p in enumerate(line) if p["uid"] == d["uid"]), 0)
+        first = max(0, min(at - most // 2, len(line) - most))
+        if first:
+            t.add_row(Text(f"{many(first, 'device')} before", style=GREY))
+        for p in line[first:first + most]:
+            you = p["uid"] == d["uid"]
+            t.add_row(Text(clean(by.get(p["uid"], {}).get("name", "?"))[:28] + " (you)" * you, style="bold" if you else ""),
+                      self.layers(p["uid"], p["l0"], p["l1"], s["n_layer"], 24))
+        if (after := len(line) - first - most) > 0:
+            t.add_row(Text(f"{many(after, 'device')} after", style=GREY))
+        return Group(title, *([t] if line else []))
 
 
 NOTICE = """
@@ -259,7 +332,7 @@ async def run(a, view: View):
                 chain = False
                 base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
                 await asyncio.to_thread(join, base, me, validator, view)
-                return url, validator, base, await asyncio.to_thread(get, f"{base}/api/state")
+                return url, validator, base, await asyncio.to_thread(get, f"{base}/api/state?me={me.ss58_address}")
             except Exception as e:
                 if not view.plain:  # the reason, for client.log
                     print(f"no network: {type(e).__name__}: {e}", flush=True)
@@ -281,12 +354,13 @@ async def run(a, view: View):
     def poll():
         while True:
             try:
-                view.follow(get(f"{base}/api/state"))
+                view.follow(get(f"{base}/api/state?me={me.ss58_address}"))
             except (OSError, ValueError):
                 if view.state:  # said once: what comes next is said by reach()
                     view.state = None
                     view.say("Connection lost", "The network stopped answering. This computer tries to come back.")
-            time.sleep(3)
+            # shortcut: each device asks for its state, less often in a large network; push the changes past 10,000 devices
+            time.sleep(min(3 + (view.state or {"total": {"devices": 0}})["total"]["devices"] / 200, 30))
     threading.Thread(target=poll, daemon=True).start()
     view.say("Connecting", "The validator checks this computer's key, then measures it.")
 

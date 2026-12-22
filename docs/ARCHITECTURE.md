@@ -87,9 +87,9 @@ is not: its line is planned again, and the answers in progress go on elsewhere (
 The same code builds a native Mac app (target `BLINMac`, Apple silicon): a wide window with the device on the left and the network or Ask on the right. It names itself after the chip. Every app and client opens with a notice: this is a demo on the test subnet, its questions are generated, it is not stable yet, and there is nothing to earn. Linux and
 macOS computers have a terminal client, `blin` ([blin/client.py](../blin/client.py)), that joins the same way:
 its own ed25519 key in `~/.config/blin`, a place asked with `/api/join`, no wallet. It downloads the model
-file before it connects (the validator does not wait for a download), then serves as a miner and shows what
-the app shows: its state, its layers, tokens computed, audits passed, test points, and the lines of the
-network. `blin --plain` prints the same as log lines, for a Raspberry Pi over SSH.
+file before it connects (the validator does not wait for a download), then serves as a miner and shows
+what it computes: the questions of the moment, its speed over the last minute, its rewards and rank, and its neighbours on
+its line. It asks for `/api/state?me=HOTKEY`, about 10 kB however many devices there are; what users ask is left out. `blin --plain` prints the same as log lines, for a Raspberry Pi over SSH.
 
 ## 4. The validator is the router (star topology) — *proven*
 

@@ -47,3 +47,23 @@ def local_ip() -> str:
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.connect(("10.255.255.255", 1))  # no packet is sent; just picks the outgoing interface
         return s.getsockname()[0]
+
+
+def around(state: dict, hotkey: str) -> dict:
+    """What concerns one device in the state of the network: itself, its line, the questions they work on, and totals for the
+    rest. As short with thousands of devices as with three. Applied by the validator, or by the client if the validator is older."""
+    if "total" in state:
+        return state
+    online = [d for d in state["devices"] if d["role"] != "offline"]
+    me = next((d for d in online if d["hotkey"] == hotkey), None)
+    uid = me["uid"] if me else None
+    line = next((line for line in state["lines"] if any(p["uid"] == uid for p in line)), []) if me else []
+    near = {uid, *(p["uid"] for p in line)}
+    mine = sorted((r for r in state["requests"] if me and uid in (r.get("chain") or [])), key=lambda r: r["status"] != "running")
+    return {**{k: state[k] for k in ("block", "model", "model_name", "quant", "n_layer", "stats") if k in state},
+            "devices": [d for d in online if d["uid"] in near] if me else [], "lines": [line] if line else [], 
+            # a question of a user is not for the eyes of who computes it
+            "requests": [{**{k: r[k] for k in ("id", "kind", "status", "tokens", "chain")}, "prompt": "" if r["kind"] == "user" else r["prompt"][:200],
+                          "text": "" if r["kind"] == "user" else r["text"][-200:]} for r in mine[:8]],
+            "total": {"devices": len(online), "lines": len(state["lines"]),
+                      "rank": 1 + sum((d.get("pay_share") or 0) > (me.get("pay_share") or 0) for d in online) if me else None}}
