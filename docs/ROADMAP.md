@@ -205,7 +205,7 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 ---
 
 ### Étape 0 — Démarrage (14–15 déc.) — **validée le 14 déc.** — niveau par défaut : **Medium**
-- [x] Vérifier qu'on est bien inscrits sur HackQuest — *toi* *(14 déc. : inscrit. Contenu du Checkpoint #1 non vérifié)*
+- [x] Vérifier qu'on est bien inscrits sur HackQuest — *toi* *(14 déc. : inscrit. Le Checkpoint #1, fermé le 9 déc., a été envoyé en retard le 22 déc. avec `docs/PROPOSAL.md` ; son acceptation reste à confirmer par les organisateurs)*
 - [x] Installer Docker Desktop, Python 3.12, `bittensor` v11 (qui inclut maintenant `btcli`) via `uv` — *Medium*
 - [x] Créer les portefeuilles **de dev localnet** (owner, validateur, 2 mineurs, sans mot de passe, dans `.localnet/wallets`) — *Medium*
 - [x] Créer la coldkey **testnet** « blin-owner » **avec mot de passe**, sur ton Mac, toi-même (voir §6.6) — *toi* *(14 déc. : `5EZmEzuLou53Baaz7QRNnfcaVUYLxLWEcVdNfWEbDHnyNTPU`)*
