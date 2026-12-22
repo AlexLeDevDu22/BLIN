@@ -11,11 +11,13 @@ This is the test version: the points it earns have no value.
 
 import argparse
 import asyncio
+import contextlib
 import glob
 import json
 import os
 import platform
 import re
+import signal
 import sys
 import threading
 import time
@@ -81,6 +83,17 @@ class View:
         self.plain, self.name, self.title, self.text, self.state, self.me = plain, name, "", "", None, None
         self.holder: Counting | None = None
         self.said, self.said_at = None, 0.0
+        self.live = self.spinner = self.console = None
+
+    def open(self, console):
+        """Takes the whole terminal, and gives it back as it was."""
+        from rich.live import Live
+        from rich.spinner import Spinner
+
+        self.console, self.spinner = console, Spinner("dots", style="#EDBE4F")
+        self.live = Live(get_renderable=self.panel, console=console, screen=True, refresh_per_second=10,
+                         redirect_stdout=False, redirect_stderr=False)
+        self.live.start()
 
     def say(self, title: str, text: str = ""):
         self.title, self.text = title, text
@@ -115,6 +128,17 @@ class View:
         elif role in ("failed", "banned"):
             self.say("Left out for now", "It failed a check or a request. The validator measures it again soon.")
 
+    def status(self):
+        """The title, with a sign that moves while there is something to wait for."""
+        from rich.text import Text
+
+        if self.title.startswith(("Ready", "Working")):
+            return Text.assemble(("● ", "#5DD39E"), (self.title, "bold"))
+        if self.title.startswith("Left out"):
+            return Text.assemble(("● ", "#FF6363"), (self.title, "bold"))
+        self.spinner.update(text=Text(self.title, style="bold"))
+        return self.spinner
+
     def panel(self):
         from rich.console import Group
         from rich.panel import Panel
@@ -125,8 +149,7 @@ class View:
         head.add_column()
         head.add_column(justify="right")
         head.add_row(Text("BLIN", style="bold #F4EBDA"), Text.assemble((" Test version. Points have no value. ", "#EDBE4F on #2A2412")))
-        rows = [head, Text(""), Text(f"My {self.name}", style="bold #F4EBDA"), Text(self.title, style="bold"),
-                Text(self.text, style="#9AA8BE")]
+        rows = [head, Text(""), Text(f"My {self.name}", style="bold #F4EBDA"), self.status(), Text(self.text, style="#9AA8BE")]
         s, d = self.state, None
         if s:
             d = next((d for d in s["devices"] if d["hotkey"] == self.me), None)
@@ -144,8 +167,8 @@ class View:
             stats.add_row(Text(f"{self.holder.tokens if self.holder else 0:,}", style="bold"),
                           Text(f"{d['audits_ok'] if d else 0}", style="bold #5DD39E"), Text(f"{d['earned'] if d else 0:,}", style="bold #EDBE4F"))
             rows += [Text(""), stats, Text(""), self.network(s)]
-        rows += [Text(""), Text("Ctrl+C leaves the network.", style="#5C6B84")]
-        return Panel(Group(*rows), border_style="#2C4162", padding=(1, 2), width=78)
+        rows += [Text(""), Text("Ctrl+C leaves the network.", style="#7F8EA6")]
+        return Panel(Group(*rows), border_style="#2C4162", padding=(1, 2), width=min(78, self.console.width))
 
     def network(self, s: dict):
         from rich.console import Group
@@ -177,77 +200,91 @@ class View:
 
 NOTICE = """
   BLIN - this is a demo
-  A way to try BLIN and to show how it works, before the real subnet.
+  A way to try BLIN and to see how it works, before the real subnet.
 
-  - On the test network: this computer joins BLIN's test subnet (733) on Bittensor's test network,
-    not the real one.
-  - Questions made by the network: the questions it answers are generated automatically, to test it.
-  - Not stable yet: the test subnet can slow down, stop or restart at any time.
-  - Nothing to earn: mining here earns no reward. Test points have no value and cannot be exchanged.
+  - On the test network: this computer joins BLIN's test subnet (733)
+    on Bittensor's test network, not the real one.
+  - Questions made by the network: the questions it answers are
+    generated automatically, to test it.
+  - Not stable yet: the test subnet can slow down, stop or restart
+    at any time.
+  - Nothing to earn: mining here earns no reward. Test points have
+    no value and cannot be exchanged.
 """
 
 
-async def run(a):
-    print(NOTICE, flush=True)
-    if not a.plain and sys.stdin.isatty():
-        await asyncio.to_thread(input, "  Press Enter to join, or Ctrl+C to quit. ")
-    me = identity()
-    view = View(a.plain, a.name or default_name())
-    view.me = me.ss58_address
-    view.say("Looking for the validator", f"On BLIN's test subnet {os.environ['BLIN_NETUID']}, this computer is {me.ss58_address}.")
+OFFLINE = ("BLIN's network is offline", "No validator is running, so there is nothing to compute yet. This computer is fine: "
+                                       "leave this open, it joins by itself when the network is back.")
 
-    async def reach() -> tuple[str, str, str]:
-        """Finds the validator, whose address on chain may have changed, and asks it for a place."""
+
+def why(e: Exception, chain: bool) -> tuple[str, str]:
+    """What to say when the network cannot be reached. chain: it is Bittensor's chain that did not answer, not the validator."""
+    if chain and not isinstance(e, LookupError):
+        return "Bittensor's test network does not answer", "Check this computer's internet connection. It tries again every 10 seconds."
+    return OFFLINE
+
+
+def welcome(console):
+    """The notice, on a screen of its own: it is gone once the user has read it."""
+    from rich.panel import Panel
+    with console.screen(hide_cursor=False):
+        console.print(Panel(NOTICE.strip("\n"), border_style="#EDBE4F", padding=(1, 1), width=min(78, console.width)))
+        console.input("\n  Press [bold]Enter[/] to join, or [bold]Ctrl+C[/] to quit. ")
+
+
+async def run(a, view: View):
+    me = identity()
+    view.me = me.ss58_address
+    view.say("Looking for the network", f"On BLIN's test subnet {os.environ['BLIN_NETUID']}, this computer is {me.ss58_address}.")
+
+    async def reach() -> tuple[str, str, str, dict]:
+        """Finds the validator, whose address on chain may have changed, asks it for a place, and reads the network's state."""
         while True:
+            chain = True
             try:
                 url, validator = await find_validator(int(os.environ["BLIN_NETUID"]), a.validator)
+                chain = False
                 base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
                 await asyncio.to_thread(join, base, me, validator, view)
-                return url, validator, base
+                return url, validator, base, await asyncio.to_thread(get, f"{base}/api/state")
             except Exception as e:
-                view.say("Waiting for a validator", str(e))
+                if not view.plain:  # the reason, for client.log
+                    print(f"no network: {type(e).__name__}: {e}", flush=True)
+                view.say(*why(e, chain and not a.validator))
                 await asyncio.sleep(10)
 
-    live = None
-    if not a.plain:
-        from rich.live import Live
-        live = Live(get_renderable=view.panel, refresh_per_second=4)  # the worker's log lines print above it
-        live.__enter__()
+    url, validator, base, state = await reach()
+    model, quant = state["model"], state["quant"]
+    await asyncio.to_thread(download, model, quant, view)
 
-    try:
-        url, validator, base = await reach()
-        state = await asyncio.to_thread(get, f"{base}/api/state")
-        model, quant = state["model"], state["quant"]
-        await asyncio.to_thread(download, model, quant, view)
+    cpus = device_resources()[0]
+    gpu = platform.system() == "Darwin" and platform.machine() == "arm64" and not a.cpu
+    holder = Counting("llama", a.threads or max(1, round(cpus)), 99 if gpu else 0)
+    view.holder = holder
+    hello = capabilities(view.name, a.memory)
+    if not gpu:
+        hello["gpu"] = None
 
-        cpus = device_resources()[0]
-        gpu = platform.system() == "Darwin" and platform.machine() == "arm64" and not a.cpu
-        holder = Counting("llama", a.threads or max(1, round(cpus)), 99 if gpu else 0)
-        view.holder = holder
-        hello = capabilities(view.name, a.memory)
-        if not gpu:
-            hello["gpu"] = None
-
-        def poll():
-            while True:
-                try:
-                    view.follow(get(f"{base}/api/state"))
-                except (OSError, ValueError):
-                    pass
-                time.sleep(3)
-        threading.Thread(target=poll, daemon=True).start()
-        view.say("Connecting", "The validator checks this computer's key, then measures it.")
-
+    def poll():
         while True:
             try:
-                await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3)
-            except Exception as e:
-                view.say("Connection lost", f"{type(e).__name__}: {e}. Trying again.")
-                await asyncio.sleep(5)
-                url, validator, base = await reach()
-    finally:
-        if live:
-            live.__exit__(None, None, None)
+                view.follow(get(f"{base}/api/state"))
+            except (OSError, ValueError):
+                if view.state:  # said once: what comes next is said by reach()
+                    view.state = None
+                    view.say("Connection lost", "The network stopped answering. This computer tries to come back.")
+            time.sleep(3)
+    threading.Thread(target=poll, daemon=True).start()
+    view.say("Connecting", "The validator checks this computer's key, then measures it.")
+
+    while True:
+        try:
+            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3)
+        except Exception as e:
+            print(f"connection lost: {type(e).__name__}: {e}", flush=True)
+            view.say("Connection lost", "This computer tries to come back.")
+            await asyncio.sleep(5)
+            url, validator, base, _ = await reach()
 
 
 def join(base: str, me: Keypair, validator: str, view: View):
@@ -299,10 +336,41 @@ def main():
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU of a Mac")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: all cores)")
     ap.add_argument("--validator", help="wss://HOST/ws, to skip looking the validator up on chain")
-    try:
-        asyncio.run(run(ap.parse_args()))
-    except KeyboardInterrupt:
-        print("Left the network. Run blin again to come back.")
+    a = ap.parse_args()
+    from rich.console import Console
+    out = sys.stdout
+    console = Console(file=out)  # not the current sys.stdout: the log lines go elsewhere
+    a.plain = a.plain or not console.is_terminal
+    view = View(a.plain, a.name or default_name())
+
+    def leave(*_):
+        """At once, whatever the threads wait for (a download, the network): the validator sees the connection close."""
+        try:
+            if view.live:
+                view.live.stop()
+            elif not a.plain:
+                console.set_alt_screen(False)
+            os.write(out.fileno(), b"\nLeft the network. Run blin again to come back.\n")
+        finally:
+            os._exit(0)
+    if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:  # ignored under nohup
+        signal.signal(signal.SIGINT, leave)
+
+    if a.plain:
+        print(NOTICE, flush=True)
+        return asyncio.run(run(a, view))
+    if sys.stdin.isatty():
+        try:
+            welcome(console)
+        except EOFError:
+            leave()
+    HOME.mkdir(parents=True, exist_ok=True)
+    with open(HOME / "client.log", "w", buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+        view.open(console)
+        try:
+            asyncio.run(run(a, view))
+        finally:
+            view.live.stop()
 
 
 if __name__ == "__main__":

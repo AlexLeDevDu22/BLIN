@@ -65,7 +65,7 @@ main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; min-hei
 .lane.short .more { margin-top: 6px; }
 .lane .ans .new { color: var(--ivory); animation: land .7s ease-out; }
 @keyframes land { from { color: #fff; text-shadow: 0 0 14px var(--gold), 0 0 4px #fff; } }
-.lane .ans.live::after { content: ""; display: inline-block; width: .5em; height: 1em; margin-left: 3px; vertical-align: -.14em; background: var(--ivory); animation: blink 1s steps(2) infinite; }
+.lane .ans.live:empty::after, .ans.live > p:last-child::after, .ans.live > :is(ul, ol):last-child > li:last-child:not(:has(ul, ol))::after { content: ""; display: inline-block; width: .5em; height: 1em; margin-left: 3px; vertical-align: -.14em; background: var(--ivory); animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .lane .fade { animation: fade .5s ease-out; }
 @keyframes fade { from { opacity: 0; } }
@@ -162,9 +162,17 @@ footer b { color: var(--muted); font-weight: 600; }
 .lab .row .go { background: var(--ivory); border-color: var(--ivory); color: var(--ink); font-size: 16px; padding: 9px 22px; }
 .lab .row .go:hover { background: #fff; } .lab button:disabled { opacity: .45; cursor: default; }
 .lab .risk { color: var(--fail); margin-left: auto; }
-.answer { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.5; max-height: 38vh; overflow: auto; }
-.answer.typing::after { content: ""; display: inline-block; width: .5em; height: 1em; background: var(--gold); vertical-align: -.12em; margin-left: 2px; animation: blink 1s steps(2) infinite; }
-.answer pre, .ans pre { white-space: pre-wrap; margin: 6px 0; font-size: .86em; } .answer code, .ans code { font-size: .92em; }
+.answer { overflow-wrap: anywhere; font-size: 16px; line-height: 1.5; max-height: 38vh; overflow: auto; }
+.answer.typing:empty::after, .answer.typing > p:last-child::after, .answer.typing > :is(ul, ol):last-child > li:last-child:not(:has(ul, ol))::after { content: ""; display: inline-block; width: .5em; height: 1em; background: var(--gold); vertical-align: -.12em; margin-left: 2px; animation: blink 1s steps(2) infinite; }
+.answer pre, .ans pre { white-space: pre-wrap; margin: 6px 0; font-size: .86em; } .answer code, .ans code { font-size: .92em; background: #FFFFFF14; padding: .08em .32em; border-radius: 4px; }
+.answer pre, .ans pre { background: #FFFFFF0D; padding: 8px 11px; border-radius: 7px; }
+:is(.answer, .ans) > * + * { margin-top: .55em; }
+:is(.answer, .ans) :is(ul, ol) { list-style: revert; padding-left: 1.4em; } :is(.answer, .ans) li + li { margin-top: .15em; }
+:is(.answer, .ans) h5 { margin-bottom: 0; font: 700 1.12em/1.25 var(--sign); color: var(--ivory); }
+:is(.answer, .ans) blockquote { margin-left: 0; padding-left: .8em; border-left: 3px solid var(--rule-2); color: var(--muted); }
+:is(.answer, .ans) hr { border: 0; border-top: 1px solid var(--rule-2); }
+:is(.answer, .ans) table { border-collapse: collapse; font-size: .92em; } :is(.answer, .ans) :is(th, td) { padding: .25em .7em; border: 1px solid var(--rule-2); text-align: left; }
+:is(.answer, .ans) a { color: var(--gold); }
 .meta, .note, .same { color: var(--muted); font-size: 14px; } .meta { margin-top: 6px; } .meta span { display: block; color: var(--gold); } .same { color: var(--pass); } .note.bad { color: var(--fail); } .note:empty { display: none; }
 #ref-col { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--rule-2); } h4 { font-size: 16px; margin-bottom: 4px; }
 .rigs { display: grid; gap: 2px; }

@@ -1,7 +1,6 @@
 "use strict";
 // The display: what the validator streams (its state every second, and every token, check and event).
 const $ = (id) => document.getElementById(id);
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const num = (v, d = 0) => v == null || !isFinite(v) ? "–" : Number(v).toLocaleString("en", {maximumFractionDigits: d, minimumFractionDigits: d});
 const pct = (v) => v == null ? "–" : `${num(v * 100, v < 0.1 ? 1 : 0)}%`;
 const size = (mib) => mib >= 1000 ? `${num(mib / 1024, 1)} GB` : `${num(mib)} MB`;
@@ -33,11 +32,6 @@ function kindOf(name) {
   return "chip";
 }
 const glyph = (name, uid) => `<svg viewBox="-12 -11 24 22" style="--c:${color(uid)}" aria-hidden="true"><path d="${GLYPHS[kindOf(name)]}"/></svg>`;
-function md(text) {  // the little Markdown a model writes
-  return esc(text)
-    .replace(/```[\w-]*\n?([\s\S]*?)(```|$)/g, (_, code) => `<pre>${code}</pre>`)
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>").replace(/^#{1,4} +/gm, "").replace(/\*\*/g, "");
-}
 
 // ---------------------------------------------------------------- the lines: question, glass, answer
 const stage = new Stage($("glass"), $("light"), $("stage"));
@@ -135,9 +129,9 @@ function tick() {  // which question each line shows, and the others it works on
 setInterval(tick, 200);
 function focus(l, r) { l.focus = r?.id ?? null; l.hold = performance.now() + 1400; write(l, r); }
 function write(l, r, last = "") {
-  const t = r?.text ?? "", head = last && t.endsWith(last) && !/[*`#]/.test(last) ? t.slice(0, -last.length) : t;
-  l.ans.innerHTML = head === t ? md(t) : `${md(head)}<span class="new">${esc(last)}</span>`;
-  l.ans.style.whiteSpace = "pre-wrap";
+  const t = md(r?.text ?? ""), end = t.match(/(?:<\/[a-z0-9]+>)*$/)[0], body = t.slice(0, t.length - end.length), word = esc(last.trim());
+  // the word that just came lights up, inside the paragraph or the list it belongs to
+  l.ans.innerHTML = word && body.endsWith(word) ? `${body.slice(0, -word.length)}<span class="new">${word}</span>${end}` : t;
   const over = l.ans.scrollHeight > l.ans.clientHeight + 4;
   l.ans.classList.toggle("full", over);
   if (over) l.ans.scrollTop = l.ans.scrollHeight;
@@ -305,18 +299,18 @@ function renderPay() {
   $("flows").setAttribute("viewBox", `0 0 ${W} ${H}`);
   if (!give) return html($("flows"), "");
   const bar = clamp(H * 0.2, 26, 36), y0 = 22, y1 = H - 22 - bar, gap = 3, room = W - gap * (list.length - 1);
-  let a = 0, b = 0, out = `<text x="0" y="14">Computing power each device gives</text><text x="0" y="${H - 4}">${get ? "Rewards each device gets" : "Rewards start once a device has passed three checks"}</text>`;
+  let a = 0, b = 0, out = `<text x="0" y="14">Computing power each device has</text><text x="0" y="${H - 4}">${get ? "Rewards each device gets, for the layers it computed" : "Rewards start once a device has passed three checks"}</text>`;
   for (const d of list) {
     const w0 = d.compute_share / give * room, w1 = get ? d.pay_share / get * room : 0, c = color(d.uid), m = (y0 + bar + y1) / 2;
     const label = (x, w, y, v) => { const full = `${d.name} ${pct(v)}`, t = w > full.length * 8.2 + 14 ? full : w > 44 ? pct(v) : ""; return t ? `<text class="name" x="${x + w / 2}" y="${y + bar / 2 + 5}" text-anchor="middle">${esc(t)}</text>` : ""; };
-    out += `<g><title>${esc(d.name)}: ${pct(d.compute_share / give)} of the computing power, ${pct(get ? d.pay_share / get : 0)} of the rewards</title>`;
+    out += `<g><title>${esc(d.name)}: ${pct(d.compute_share / give)} of the computing power, ${pct(get ? d.pay_share / get : 0)} of the rewards, busy ${pct(d.busy_share)} of the time</title>`;
     if (w1 > 0.5) out += `<path d="M${a} ${y0 + bar}C${a} ${m} ${b} ${m} ${b} ${y1}H${b + w1}C${b + w1} ${m} ${a + w0} ${m} ${a + w0} ${y0 + bar}Z" fill="${c}" opacity=".2"/><rect x="${b}" y="${y1}" width="${w1}" height="${bar}" rx="3" fill="${c}"/>${label(b, w1, y1, d.pay_share / get)}`;
     out += `<rect x="${a}" y="${y0}" width="${w0}" height="${bar}" rx="3" fill="${c}"/>${label(a, w0, y0, d.compute_share / give)}</g>`;
     a += w0 + gap; b += w1 ? w1 + gap : 0;
   }
   if (!get) out += `<rect x=".5" y="${y1}" width="${W - 1}" height="${bar}" rx="3" fill="none" stroke="#2C4162" stroke-dasharray="4 5"/>`;
   html($("flows"), out);
-  $("pay-table").textContent = list.map((d) => `${d.name}: ${pct(d.compute_share)} of the power, ${pct(d.pay_share)} of the rewards`).join("; ");
+  $("pay-table").textContent = list.map((d) => `${d.name}: ${pct(d.compute_share)} of the power, ${pct(d.pay_share)} of the rewards, busy ${pct(d.busy_share)} of the time`).join("; ");
 }
 
 // ---------------------------------------------------------------- one device, up close
