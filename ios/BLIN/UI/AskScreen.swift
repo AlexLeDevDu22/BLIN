@@ -28,7 +28,7 @@ struct AskScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Several devices will write the answer together, one word at a time. The model of this test is small: it can be wrong.").font(.text(17)).foregroundStyle(Color.muted)
             ForEach(ideas, id: \.self) { idea in
-                Button { send(idea) } label: { Text(idea).font(.sign(19)).foregroundStyle(Color.ivory).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).overlay(alignment: .bottom) { Rectangle().fill(Color.rule).frame(height: 1) } }.buttonStyle(.plain)
+                Button { send(idea) } label: { Text(idea).font(.sign(19)).foregroundStyle(Color.ivory).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading).overlay(alignment: .bottom) { Rectangle().fill(Color.rule).frame(height: 1) }.contentShape(.rect) }.buttonStyle(.plain)
             }
         }
     }

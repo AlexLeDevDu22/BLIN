@@ -38,7 +38,7 @@ struct NetworkScreen: View {
                 Text("one of many").font(.text(14, .footnote)).foregroundStyle(Color.muted)
                 Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.muted)
             }
-            .padding(.horizontal, 16).frame(minHeight: 44).overlay { Capsule().strokeBorder(Color.rule) }
+            .padding(.horizontal, 16).frame(minHeight: 44).overlay { Capsule().strokeBorder(Color.rule) }.contentShape(.capsule)
         }
         .buttonStyle(.plain).padding(.top, 16)
         if feed.lines.isEmpty {
