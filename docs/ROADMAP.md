@@ -11,10 +11,10 @@
 |---|---|
 | Track visée | **Track 1 — Build a Subnet** (11 000 $ : 7k / 2k / 1k + incubation Bitstarter) |
 | Livrable obligatoire Track 1 | **Subnet live sur le testnet Bittensor + son NetUID**, repo GitHub open-source, vidéo démo, pitch court (deck ou texte avec go-to-market) |
-| Checkpoint #2 « Working Prototype » | **13 → 22 déc. 2026, 15:59 UTC+8 (= 22 déc. 08:59 heure de Paris)** — ouvre aujourd'hui |
+| Checkpoint #2 « Working Prototype » | **13 → 22 déc. 2026, 23:59 UTC+8 (= 16:59 Paris)** — **soumis le 22 déc. à 08:39** (formulaire Typeform) |
 | Pause | 22 déc. → 3 janv. |
-| Phase finale | 3 → 11 janv. |
-| **Soumission finale** | **12 janv. 2027, 15:59 UTC+8 (= 08:59 Paris)**. Les règles mentionnent aussi 23:59 UTC+8 : on vise la plus tôt. |
+| Phase finale | 3 → 18 janv. |
+| **Soumission finale** | **19 janv. 2027, 23:59 UTC+8 (= 16:59 Paris)**, relu sur HackQuest le 22 déc. (la date était le 12 janv.). Les dates internes du plan ne bougent pas : la semaine gagnée est de la marge. |
 | Résultats | 16 janv. 2027 |
 
 **Grille de notation Track 1 (c'est elle qui doit guider nos priorités) :**
@@ -254,12 +254,12 @@ Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride,
 - [x] Mineur BLIN : charge sa tranche, répond aux `Forward` — *Extra* → `blin/miner.py`, trouve le validateur sur la chaîne, se reconnecte seul
 - [x] Validateur v0 : assigne les tranches, construit une chaîne, génère du texte, note simplement (débit + exactitude), écrit les poids — *Extra* → mieux que v0 : mesure lui-même chaque appareil, découpe le modèle en « lignes », contrôle par rejeu, paie le travail vérifié, écrit les poids au rythme permis par la chaîne (`blin/validator.py`, `planner.py`, `audit.py`)
 - [x] Le tout sur le localnet, avec tests automatiques — *Extra* → `tests/test_subnet.py` (de bout en bout sur la simulation Docker : réponse juste à plusieurs mineurs, appareil débranché, tricheur), plus `test_audit`, `test_planner`, `test_reference` *(15 déc. : tous passent)*
-- [ ] Vidéo courte et captures, soumission du Checkpoint #2 — *Medium*
+- [x] Vidéo courte et captures, soumission du Checkpoint #2 — *Medium* *(22 déc. : film de 4 min 04, [en ligne](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2))*
 
 **✅ Pour valider l'étape 2**
 - [x] Sur le localnet, une requête traverse plusieurs mineurs et produit du texte correct. *(14 déc. : ligne old-laptop → raspberry-pi → phone, même réponse mot pour mot que le modèle entier sur le validateur)*
 - [x] Un mineur coupé ou lent voit son score baisser, et les poids sur la chaîne le reflètent. *(15 déc. : laptop débranché en pleine réponse → requête finie sur une autre ligne, poids sur la chaîne 0,382 → 0,206)*
-- [ ] Le Checkpoint #2 est soumis sur HackQuest.
+- [x] Le Checkpoint #2 est soumis. *(22 déc. : page de confirmation du formulaire, capture gardée)*
 - [x] Q1 et Q2 sont dans le journal des décisions.
 
 ---
@@ -373,7 +373,7 @@ Faite en dernier, quand tout le reste est figé : elle montre le vrai produit fi
 
 ---
 
-### Étape 7 — Soumettre le projet (10–11 janv.) → **avant le 12 janv. 08:59 (Paris)** — niveau par défaut : **Medium**
+### Étape 7 — Soumettre le projet (10–11 janv.) → **limite : 19 janv. 16:59 (Paris)** — niveau par défaut : **Medium**
 - [ ] **Revue finale** (code, README, deck, vidéo, cohérence code ↔ mécanisme) — *Ultracode*
 - [ ] Check-list de soumission du §6.9 entièrement cochée — *Medium*
 - [ ] Validateur et appareils actifs sur le testnet jusqu'à la fin du jugement (16 janv.) — *Medium*
