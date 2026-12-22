@@ -2,7 +2,7 @@
 
 **BLIN pays for verified useful work, and each device earns its own speed.** It does not pay for
 what a miner says about itself, how small or large its hardware is, or how long it has been around.
-A Raspberry Pi earns what it computes, not what the big machines leave over. All of it is implemented, in
+A machine that holds a tenth of a giant model earns what it computes, no more and no less. All of it is implemented, in
 `blin/validator.py`, `blin/router.py`, `blin/audit.py` and `blin/planner.py`, and each attack we know of has an
 automatic test (§5).
 

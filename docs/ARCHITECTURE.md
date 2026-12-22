@@ -1,15 +1,16 @@
 # BLIN architecture
 
-**BLIN (Bittensor Lightweight Intelligence Network)** runs open-source LLMs split by layers across
-whatever devices people already own: laptops, single-board computers, old desktops, and later
-phones and browsers. Each device holds the layers it can afford and runs them with the fastest
-runtime for its hardware; validators route requests through chains of miners and pay them for
-correct, fast work.
+**BLIN (Bittensor Lightweight Intelligence Network)** runs the largest open-source LLMs split by layers
+across thousands of machines that could not hold them alone: GPU workstations, large desktops, AI mini
+PCs, and any smaller machine that wants to help. Each one holds the layers it can afford and runs them
+with the fastest runtime for its hardware; validators route requests through chains of miners and pay
+them for correct, fast work. [GIANTS.md](GIANTS.md) sizes the goal; what is measured below was measured on
+a small model and on the few machines we own.
 
 Inference subnets today (Chutes SN64, Targon SN4) need datacenter GPUs. IOTA (SN9) splits a model
 across miners, but for *training*. Petals, exo, prima.cpp and distributed-llama split inference
 across machines, but with a single runtime, on trusted networks, without incentives. BLIN brings
-layer-split inference to Bittensor and opens it to every device.
+layer-split inference to Bittensor and opens it to every machine.
 
 Each claim below is marked **proven** (measured, numbers in [MEASURES.md](MEASURES.md)) or
 **designed** (specified, scheduled in the [roadmap](ROADMAP.md)).

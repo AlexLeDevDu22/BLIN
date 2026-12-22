@@ -56,7 +56,7 @@ Jury : Bitstarter, General Tensor, Yuma Group, et des fondateurs des subnets 114
 | **Chutes (SN64)** | Le subnet d'inférence le plus utilisé : « serverless » pour modèles open source, gros fournisseur sur OpenRouter (des dizaines de milliards de tokens/jour revendiqués). Mineurs = clusters GPU (Kubernetes). | Le modèle commercial (API compatible OpenAI, présence sur OpenRouter). **C'est très probablement le subnet auquel tu pensais.** |
 | **Targon (SN4, Manifold Labs)** | Inférence vérifiable + marché de GPU, orienté entreprise. | L'importance de la **vérification** (prouver que le mineur a bien fait tourner le bon modèle). |
 | **IOTA (SN9, Macrocosmos)** | **Entraînement** d'un LLM découpé en couches entre mineurs hétérogènes (pipeline parallèle), avec **compression des activations jusqu'à 128×**. | Le précédent le plus proche de notre architecture, mais pour l'entraînement. Preuve que le découpage en couches entre mineurs Bittensor marche. |
-| **Engy (SN53)** | Revendique Kimi K3 (2,8 T paramètres) servi sur 80 RTX 5090 grand public, avec vérification cryptographique. | **Concurrent le plus proche.** Mais cible des GPU gaming à 2 000 $. **BLIN vise la marche du dessous** : CPU, Raspberry Pi, vieux portables, Mac M-series, téléphones. À étudier de près (repo `hanlinai/engy`). |
+| **Engy (SN53)** | Dit avoir servi Kimi K3 (2,8 T paramètres) à 20 tok/s sur 80 RTX 5090 : 10 serveurs de 8 cartes, reliés en Ethernet 25 Gb/s. Contrôle par empreintes (TOPLOC). | **Concurrent direct depuis la nouvelle directive.** Chez eux, chaque mineur porte le modèle entier avec ses propres cartes. **Chez BLIN, chacun apporte une seule machine et des inconnus se partagent le modèle par internet.** Repo `hanlinai/engy`. |
 
 Constat général : les subnets d'inférence populaires sont devenus un marché de **matériel professionnel**. C'est exactement l'angle de BLIN.
 
@@ -81,7 +81,7 @@ Constat général : les subnets d'inférence populaires sont devenus un marché 
 ### 3.1 Le principe
 Un LLM est une pile de **couches** identiques (24 pour un petit modèle, 80 pour un 70B). Le texte entre en haut, traverse chaque couche, et ressort sous forme de prédiction du token suivant. Entre deux couches circule un vecteur de nombres : l'**activation**.
 
-BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation au nœud B qui fait 7 à 12, etc. Chaque nœud n'a besoin de stocker **que ses couches** : un Raspberry Pi de 8 Go peut tenir une tranche d'un modèle qui en demande 40.
+BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation au nœud B qui fait 7 à 12, etc. Chaque nœud n'a besoin de stocker **que ses couches** : une carte de 96 Go peut tenir une tranche d'un modèle qui en demande 1 561.
 
 ### 3.2 La physique du problème (à connaître par cœur pour le pitch, c'est là qu'un jury technique attaque)
 - **Pour générer UN token, il faut traverser TOUTE la chaîne.** Avec 8 nœuds et 30 ms de ping entre chacun, c'est ~250 ms de réseau par token, avant même le calcul. **La latence d'une conversation est donc mauvaise par nature.**
@@ -141,8 +141,8 @@ Un Pi qui tombe au milieu d'une phrase ne doit pas tuer la requête. Approche Pe
 - API **compatible OpenAI** exposée par les validateurs, comme Chutes.
 - Positionnement : inférence **par lots / asynchrone moins chère** et **la plus décentralisée de Bittensor** (nombre de nœuds, diversité géographique, résistance à la censure).
 - Qui paie : agents IA en tâche de fond, pipelines de données, résumés en masse, autres subnets qui ont besoin de tokens pas chers.
-- Côté offre : le milliard d'appareils inutilisés. « Ton vieux portable mine du TAO. »
-- Go-to-market : testnet → communauté de mineurs « maker » (Pi, homelab) → intégration OpenRouter → mainnet.
+- Côté offre : les stations de travail et les cartes graphiques puissantes qui dorment. « Ta machine ne peut pas porter la plus grande IA du monde. À quelques-unes, si. »
+- Go-to-market : testnet → propriétaires de grosses machines (stations GPU, homelab) → intégration OpenRouter → mainnet.
 
 ---
 
@@ -347,9 +347,25 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 
 ---
 
+### Étape 4 bis — Les géants (dès le 23 déc.) — niveau par défaut : **Max**
+**Nouvelle directive d'Alex (22 déc.) :** BLIN, c'est des milliers de grosses machines qui font tourner à plusieurs les plus grandes IA ouvertes du monde. Le Mac, le Pi et l'iPhone ne sont que notre banc d'essai : on ne les montre plus.
+- [x] Choisir les géants et calculer ce qu'il faut pour les porter — *Max* → `docs/GIANTS.md` et `site/public/giants.js`, vérifiés par `tests/test_site.py` *(22 déc. : Kimi K3.1 Pro = 4 stations de 512 Go ou 19 cartes de 96 Go ; calcul, pas mesure)*
+- [ ] F1 — La coupe par couches sur un MoE, au bit près comme sur le petit modèle — *Max* → d'abord un petit MoE (**téléchargement à faire valider par Alex**)
+- [ ] La coupe sur les architectures DeepSeek V4 et Kimi K3.1 — *Max* → notre version de llama.cpp les connaît, notre patch pas encore ; se teste avec un modèle minuscule aux poids tirés au hasard, sans rien télécharger
+- [ ] Le moteur sur cartes NVIDIA (CUDA), et les seuils des contrôles recalibrés pour elles et pour les MoE — *Max*
+- [ ] A7 — Routage direct entre machines (les états ne passent plus par le validateur) — *Max* → les chiffres de `GIANTS.md` le supposent
+- [ ] B1 — Brouillon par un petit modèle entraîné pour le géant (DSpark, DFlash2 : déjà publiés pour Kimi K3.1) — *Max*
+- [ ] F4 — Menu de modèles par région — *Max*
+- [ ] **La preuve : un modèle qu'aucune machine de la ligne ne peut porter** — *Max* → DeepSeek V4 Flash (160 Go) sur 2 ou 3 cartes de 96 Go louées dans des lieux différents (**location à faire valider par Alex**)
+
+**✅ Pour valider l'étape 4 bis**
+- [ ] Ce modèle répond sur le testnet, contrôles compris, et sa vitesse mesurée est comparée au calcul de `GIANTS.md`.
+
+---
+
 ### Étape 5 — Les supports de présentation (8–9 janv.) — niveau par défaut : **Extra**
 - [x] Tableau de bord de démo — *Extra* → `blin/static/index.html`, servi par le validateur. *Avancé pour le Checkpoint #2.*
-- [x] Site de présentation avec simulateur — *Extra* → **https://blin.garinio.com** *(22 déc., avancé à la demande d'Alex : six réseaux au choix, de 3 à 488 appareils, estimés par le vrai planificateur sur horloge virtuelle et annoncés comme estimations ; le reste de la page ne cite que des mesures, vérifié par `tests/test_site.py` ; mise à jour par `site/deploy.sh`. À relire après l'étape 4 : le mécanisme aura changé)*
+- [x] Site de présentation avec simulateur — *Extra* → **https://blin.garinio.com** *(22 déc. : refait de zéro selon la nouvelle directive : un monde en 3D à parcourir et à toucher, les géants, presque pas de texte ; chiffres vérifiés par `tests/test_site.py`, mise à jour par `site/deploy.sh`. Le film y reviendra quand il sera refait)*
 - [ ] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max*
 - [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
@@ -364,7 +380,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 Faite en dernier, quand tout le reste est figé : elle montre le vrai produit final.
 - [ ] Scénario technique (3–5 min) : le réseau, une question qui traverse la ligne, panne et reprise, tricheur détecté, poids sur la chaîne, NetUID — *Max*
 - [ ] **La courbe d'amélioration** : on part de la performance de départ, puis chaque optimisation s'ajoute avec son nom technique (MTP, prompt lookup, int8, chunked prefill, batching…) et son gain mesuré — *Extra*
-- [ ] **Un réseau énorme** : image ou animation d'un réseau de très nombreux appareils sur une carte du monde, annoncée comme une simulation, pour que les gens voient autre chose que 6 appareils — *Extra*
+- [ ] **Les géants d'abord** : des milliers de grosses machines, les plus grandes IA ouvertes, la preuve de l'étape 4 bis. Ni Mac, ni Pi, ni iPhone à l'image ; calculs et simulations annoncés comme tels — *Extra*
 - [ ] Les technologies derrière BLIN, nommées (Petals, Helix, SpecExec, Sarathi, TOPLOC…) — *Medium*
 - [ ] Tournage, montage, voix, son, relecture — *Extra*
 
@@ -413,15 +429,11 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 - [ ] Passage sur mainnet : coût, budget, règles d'inscription sans identités gratuites — *Max*
 
 **8.5 Les optimisations à plus long terme**
-- [ ] A7 — Routage direct entre appareils (les états ne passent plus par le validateur) — *Max*
 - [ ] A8 — Groupes locaux : tensor parallèle dans une maison, pipeline entre maisons — *Max*
 - [ ] C3 — Prompt calculé par un appareil riche en calcul, état envoyé aux autres — *Max*
 - [ ] D3 — Cache KV en 2 bits pour les longs contextes — *Max*
 - [ ] G3 — Réplication de l'état d'une session (reprise sans recalcul) — *Max*
 - [ ] G4 — Étage doublé quand un appareil prend du retard — *Max*
-- [ ] B1 — Brouillon par un petit modèle de la famille (Qwen3.5-0.8B) pour les gros modèles — *Max* → **n'a de sens qu'avec un plus gros modèle** (le 0.8B est le plus petit de sa famille) : avec F1 *(22 déc. : reporté, il faut un plus gros modèle ; les optimisations ne dépendent pas du modèle)*
-- [ ] F4 — Menu de modèles par région — *Max* → il faut au moins deux modèles : après F1 *(22 déc. : reporté avec F1)*
-- [ ] F1 — Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (MoE) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE — *Max* → **attend l'accord d'Alex pour télécharger** (Qwen3.5-4B 3 Go, puis 35B-A3B 17,5 Go) *(22 déc. : reporté, le 35B ne tient pas dans les 16 Go du Mac ; le 4B suffira pour une démo)*
 - [ ] C5 — Le meilleur moteur par puce et par phase — *Extra* → fait pour le client Python (MLX sur Mac, llama.cpp sur CPU) ; MLX dans l'appli Mac et iPhone : pas fait *(22 déc. : reporté, MLX dans les applis est un gros chantier ; le client Python a déjà le meilleur moteur par puce)*
 
 **✅ Pour valider l'étape 8**
@@ -508,6 +520,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | 22 déc. | Réponses connues par cœur (nos questions sont publiques) | **Un plafond de paie** : une ligne n'est jamais payée pour plus de passages que ses appareils n'ont prouvé pouvoir en calculer, sur l'horloge du validateur. Les appareils honnêtes n'y perdent rien (100 % de leur travail payé, sur la démo et dans une région simulée de 100 appareils). | **Garder nos questions secrètes** : le code est public. **Ne payer qu'une fois une question identique** : il suffit de changer un chiffre. |
 | 22 déc. | Quatre défenses prévues, abandonnées après examen | Contrôle d'une ligne entière, longues questions de validation, coût de la tête mesuré par appareil, questions identiques payées une fois par heure : aucune n'apporte quelque chose de plus que ce qui existe (raisons dans `docs/INCENTIVE.md` §5). | Les coder parce qu'elles étaient dans le plan : du code en plus, aucune triche en moins. |
 | 22 déc. | Point d'entrée des clients | **Le format de l'API d'OpenAI**, que la plupart des programmes parlent déjà, avec une limite par adresse (8 réponses à la fois, 12 000 tokens puis 50 par seconde). Ce que le réseau ne sait pas faire est refusé avec la raison. | **Notre propre format** : il faudrait écrire un client pour chaque langage. **Des clés d'API** : une clé gratuite ne limite personne ; elles viendront avec les clients payants. |
+| 22 déc. | **Nouvelle directive** (Alex) | **Viser les plus grandes IA ouvertes, portées à plusieurs par des milliers de grosses machines.** Site refait, documents réorientés, étape 4 bis créée. | **Le réseau des petits appareils** (Pi, téléphones, vieux portables) : gardé comme banc d'essai et toujours accepté, mais ce n'est plus le message. |
 
 ### 6.9 Check-lists testnet et soumission (reprises du dépôt « master repo » du Track 1)
 
@@ -537,7 +550,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | Différences numériques entre architectures qui font échouer la vérification | **Mesuré à l'étape 1** : identique au bit près sur un même type d'appareil ; 1,2 % d'écart entre puces différentes (99–99,7 % de tokens identiques). Tolérance calibrée sur ces chiffres. |
 | Le patch llama.cpp ne marche pas sur le modèle MoE de la démo | Tester `qwen35moe` dès le début de l'étape 3 ; repli : démo avec un modèle dense plus petit. |
 | RAM du Mac insuffisante pour beaucoup de mineurs | Petits modèles pour la simulation, poids partagés en lecture (mmap). |
-| Engy (SN53) perçu comme « la même chose » | Se démarquer clairement : nous ciblons les appareils **sans GPU** et la décentralisation maximale. |
+| Engy (SN53) perçu comme « la même chose » | Le dire nous-mêmes : eux, une grappe par mineur ; nous, une machine par mineur. Reconnaître qu'ils servent déjà de gros modèles, et réussir la preuve de l'étape 4 bis. |
 
 ---
 

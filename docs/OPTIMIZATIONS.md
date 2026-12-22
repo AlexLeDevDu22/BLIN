@@ -1,6 +1,6 @@
 # BLIN optimizations: the catalogue and the orchestrator
 
-Every way BLIN makes open models run well on a crowd of small devices linked by the internet: what
+Every way BLIN makes large open models run well on a crowd of machines linked by the internet: what
 each one does, what it gains, how to build it, and its state. It is the reference for the code, the
 roadmap (`docs/ROADMAP.md`, stage 3) and the pitch. Started 18 December 2026; [SPLITTING.md](SPLITTING.md)
 has the first comparison (pipeline, tensor, experts, speculation) in detail.
@@ -202,10 +202,11 @@ planner · C4 · A9, A10, audits and users at scale. Next, by gain on the intern
 ## 5. Context
 
 Most Bittensor inference subnets have each miner run a whole model on professional GPUs (Chutes,
-SN64). IOTA (SN9) splits a model by layers across miners, for training. Engy (SN53) claims a 2.8T model
-served on 80 consumer RTX 5090s (`docs/ROADMAP.md` §2.1): the closest competitor, aimed at $2,000 gaming
-GPUs. BLIN aims one step below (phones, Pis, laptops, Macs), which is why the network term and model
-choice dominate this catalogue. Outside Bittensor, Petals (pipeline over the internet), exo and
+SN64). IOTA (SN9) splits a model by layers across miners, for training. [Engy (SN53)](https://github.com/hanlinai/engy) is the
+closest competitor: its miners serve a whole model from their own GPUs, and its team
+[says](https://www.tao.media/is-engy-the-breakout-subnet-bittensor-has-been-waiting-for/) that it ran Kimi K3 at 20 tokens per
+second on ten servers of eight RTX 5090s joined by 25 Gb/s Ethernet. In BLIN nobody needs the whole cluster: strangers bring one
+machine each and share the model over the internet, which is why the network term dominates this catalogue. Outside Bittensor, Petals (pipeline over the internet), exo and
 distributed-llama (local clusters), prima.cpp (home clusters, ILP scheduler, ICLR 2026) and Parallax
 (decentralized GPUs) are the closest; none pays devices for verified work.
 

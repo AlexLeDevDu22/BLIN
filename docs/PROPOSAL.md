@@ -5,14 +5,20 @@ checkpoint had closed: it therefore says what already works, and what is still t
 
 ## 1. The problem and the solution
 
-A large open model does not fit in the devices people own, so inference runs in data centers, on Bittensor too: the
-inference subnets of today ask their miners for data-center GPUs. Meanwhile laptops, phones and small computers sit idle.
+The best open models have outgrown the machines that people own. Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,561 GB; a
+powerful graphics card holds 96. Everybody may download these models, and almost nobody can run them: they answer from a few data
+centers. Meanwhile thousands of powerful machines (GPU workstations, 512 GB desktops, AI mini PCs) run medium models, or nothing.
 
-**BLIN (Bittensor Lightweight Intelligence Network) splits an open-source model by layers across those devices.** Each
-one loads only the layers its memory allows; a few of them form a *line* that holds the whole model and answers together
-over the internet. Miners are paid for the work a validator has checked, not for the hardware they declare.
+**BLIN (Bittensor Lightweight Intelligence Network) splits a giant open model by layers across those machines.** Each one
+loads only the layers its memory allows; a few of them form a *line* that holds the whole model and answers together over the
+internet: 4 workstations of 512 GB for Kimi K3.1 Pro, or 19 GPUs of 96 GB. Thousands of machines make thousands of lines. Miners are
+paid for the work a validator has checked, not for the hardware they declare.
 
-The commodity is verified inference of open models. It suits work where cost and throughput matter more than the last
+With 10,000 machines, BLIN would keep 1,147 copies of Kimi K3.1 Pro awake, answer 15,400 people at once and write 5.7 billion tokens
+a day. This is a calculation: [GIANTS.md](GIANTS.md) gives the formula and its limits. What runs today is the method, on a small
+model.
+
+The commodity is verified inference of the largest open models. It suits work where cost and throughput matter more than the last
 millisecond: correcting, extracting, classifying, agents in the background. There is no paying customer yet.
 
 ## 2. Technical architecture
@@ -25,7 +31,7 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Planner | Gives each device the layers it computes in the same time as the others, from measured speeds and memory | works |
 | Speculation | The model's own MTP head and prompt lookup draft several tokens, the line checks them in one pass | works |
 | Regions | One relay per region of 500 devices at most | one region runs, many are simulated |
-| Bigger models | The same cut on models that no single device can hold; only Qwen3.5-0.8B has run so far | planned |
+| Giant models | The same cut on models that no machine of the line can hold. Our engine's base already knows Kimi K3.1, DeepSeek V4 and GLM 5; only Qwen3.5-0.8B has run so far | next |
 
 ### The path of a token
 
@@ -84,8 +90,8 @@ prefill, continuous batching, conversation cache. Details: [ARCHITECTURE.md](ARC
 
 ## 3. Bittensor integration
 
-- **Subnet.** BLIN is registered on the Bittensor testnet, NetUID **733**. A MacBook Air, a Raspberry Pi 5 and an
-  iPhone 15 have served one model together there.
+- **Subnet.** BLIN is registered on the Bittensor testnet, NetUID **733**. Machines of different makes, on
+  different networks, serve one model together there.
 - **Miners** are hotkeys that hold layers. The test clients make their own key, and the validator registers it.
 - **Validators** publish their address on chain, signed by their hotkey. They send requests, record every activation, and
   recompute on their own CPU a request drawn at random among each miner's work.
@@ -95,8 +101,12 @@ prefill, continuous batching, conversation cache. Details: [ARCHITECTURE.md](ARC
   miner; pay is linear, so splitting one machine into several identities brings nothing. In our Docker simulation the
   cheating miner is caught and its weight falls to 0. We list 28 attacks: 27 have a defence with an automatic test, and one
   (copying the weights of another validator) is an accepted limit.
-- **Why Bittensor.** The supply is thousands of devices that nobody controls. It takes an open market that pays strangers
+- **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers
   for work that can be verified, which is what a subnet is.
+
+- **Closest competitor.** Miners of [Engy, subnet 53](https://github.com/hanlinai/engy), serve a whole model from their own GPUs: a
+  trillion-parameter model takes a cluster per miner. In BLIN a miner brings one machine, and strangers share the model.
+  Engy already serves large models and we do not yet; its machines, side by side, also answer one person faster.
 
 Known limits: one validator plans the network today, and a subnet has 256 places, so a larger network needs pools of
 devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).
@@ -106,8 +116,8 @@ devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCE
 | When | What |
 |---|---|
 | Done, 14–22 December | Layer-split engine, validator, miners, audits, planner, Docker simulation, testnet subnet 733, iPhone, Mac and Linux clients, nine measured optimizations, final incentive mechanism with an automatic test for each defence, OpenAI-compatible API |
-| Until early January | The optimizations measured again on the real devices of the testnet; 24 hours there with moving weights |
+| Until early January | **The giants**: the cut on mixtures of experts, then a model that no machine of the line can hold, on rented GPUs far from one another. 24 hours on the testnet with moving weights |
 | 8–19 January | Installation tested by someone outside the project, pitch deck, final video, submission |
-| After | Bigger models, several validators, one relay per region, pools beyond 256 places, privacy of the prompts, external review, then mainnet |
+| After | Trillion-parameter models in service, direct links between machines, several validators, one relay per region, pools beyond 256 places, privacy of the prompts, external review, then mainnet |
 
 The detailed plan, with its decisions, is in [ROADMAP.md](ROADMAP.md) (in French).

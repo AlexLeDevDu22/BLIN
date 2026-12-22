@@ -3,7 +3,8 @@
 BLIN splits a model by layers (pipeline). Other ways exist: tensor parallelism, expert parallelism
 for mixture-of-experts (MoE) models, speculative decoding on top. This page compares them with
 BLIN's measurements and a cost model ([scripts/split_cost.py](../scripts/split_cost.py)), and says
-which to use when. Written on 18 December 2026.
+which to use when. Written on 18 December 2026, with the small devices of our tests; [GIANTS.md](GIANTS.md) applies the
+same physics to big machines and to the largest open models.
 
 ## What a generated token costs
 

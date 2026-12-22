@@ -1,29 +1,51 @@
 # BLIN — Bittensor Lightweight Intelligence Network
 
-A Bittensor subnet that runs open-source LLMs split layer by layer across the devices people already
-own: old laptops, Raspberry Pis, phones, and bigger machines too. Each device holds the layers its
-memory allows. The validator measures every device, cuts the model into **lines** of devices, routes
-requests through them, replays a sample of each miner's work to catch cheaters, and pays verified work
-on chain. Built for the 2026 Bittensor Global Hackathon (Track 1: Build a Subnet).
+**The largest open AIs in the world, run by thousands of machines.**
 
-**[blin.garinio.com](https://blin.garinio.com)**: the project in one page, the film, and a simulator of six networks.
+The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,561 GB. BLIN is
+a Bittensor subnet that cuts such a model by layers. Machines that run medium models alone today (GPU workstations, 512 GB
+desktops, AI mini PCs) each hold a part of it, and a few of them answer together over the internet. Any machine can join, large
+or small: it earns for the layers it computes, once the work has been checked. Built for the 2026 Bittensor Global Hackathon
+(Track 1: Build a Subnet).
 
-**Where it stands.** The subnet runs end to end: hotkey-authenticated miners, measured planning, balanced
-lines whose devices work on several requests at once, audits by replay, pay released only after a check,
-weights on chain, an API compatible with OpenAI's, a live dashboard, and a Docker simulation of six devices. Each of the
-27 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5). No device of the six can hold the
-model alone; the planner gives every one of them its share of work, and pays the four small ones 41 % for 41 %
-of the computing power. On Bittensor's testnet it is **subnet 733**, where a MacBook Air, a Raspberry Pi 5 and
-an iPhone 15 have served the same model together; anyone can join with the test clients below.
+[![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
 
-## Fast, on slow devices
+**[blin.garinio.com](https://blin.garinio.com)**: the idea in one minute, in 3D. Wake a giant yourself.
+
+## The goal
+
+| Open model | Parameters | Size | Machines that hold it together |
+|---|---|---|---|
+| Kimi K3.1 Pro | 2.78 trillion | 1,561 GB | 4 workstations of 512 GB, or 19 GPUs of 96 GB |
+| DeepSeek V4 Pro | 1.6 trillion | 865 GB | 2 workstations of 512 GB, or 11 GPUs of 96 GB |
+| GLM 5.3 | 753 billion | 756 GB | 2 workstations of 512 GB, or 9 GPUs of 96 GB |
+
+With 10,000 machines, the network would keep 1,147 copies of Kimi K3.1 Pro awake, answer 15,400 people at once and write 5.7
+billion tokens a day. This is a calculation, with its formula and its limits: [docs/GIANTS.md](docs/GIANTS.md).
+
+## Where it stands
+
+**The method runs; the giants come next.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
+(Qwen3.5-0.8B) on the machines we own, which is enough to prove each part of the method:
+
+- machines join with their key, are measured, and receive the layers they can hold and compute in time;
+- several answers cross a line at once, and an answer goes on when a machine disappears;
+- the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
+- each of the 27 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
+- programs use it through an API compatible with OpenAI's.
+
+The next stage is a model that no machine of the line could hold. The engine we build on (llama.cpp) already knows the
+architectures of the three giants; our cut must learn them.
+
+## Every wait counts
 
 ![What each optimization brings, from the start to the last one](docs/perf/curve.jpg)
 
-Same six simulated devices, before and after: one user went from 9.5 to 27 tokens per second, the whole network from 56
-to 147, the first word of a long question from 4.1 s to 0.9 s. Speculation with the model's own MTP head, prompt lookup,
-int8 hidden states, chunked prefill, continuous batching, a conversation cache and the planner each have their measured
-gain, and what did not work is written too: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Between two machines, the internet takes longer than the computing. Nine optimizations hide it: on the same simulated line, a user
+gets 2.8 times more words per second, the whole network makes 2.6 times more, and the first word of a long question comes 4.7
+times sooner. Speculation with the model's own MTP head, prompt lookup, int8 hidden states, chunked prefill, continuous batching, a
+conversation cache and the planner each have their measured gain, and what did not work is written too:
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Made for a very large network
 
@@ -39,6 +61,7 @@ device checked about once a minute); the Earth is 2,097 of them. The regions are
 | | |
 |---|---|
 | [PROPOSAL.md](docs/PROPOSAL.md) | the project in short: solution, architecture, what we build on, Bittensor, roadmap |
+| [GIANTS.md](docs/GIANTS.md) | the largest open models: machines needed, what a network gives, the formula |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why |
 | [INCENTIVE.md](docs/INCENTIVE.md) | what is paid, every attack we know, and its defence |
 | [PERFORMANCE.md](docs/PERFORMANCE.md) | what each optimization brings, measured one by one |
@@ -49,15 +72,15 @@ device checked about once a minute); the Earth is 2,097 of them. The regions are
 
 ## Join the test network
 
-Lend a computer or a phone to BLIN's test subnet (733). No wallet, no password, no account: each client makes
+Lend a machine to BLIN's test subnet (733). No wallet, no password, no account: each client makes
 its own key and the validator registers it on the subnet. **Test version: the points have no value.**
 
-- **Linux (a PC, a Raspberry Pi) or macOS, in a terminal**:
+- **Linux or macOS, in a terminal**:
 
   ```bash
   curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh
   blin              # a live view: what your computer runs, its audits, the whole line of devices
-  blin --plain      # plain log lines, for a server or a Raspberry Pi over SSH
+  blin --plain      # plain log lines, for a server
   ```
 
   It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB).
@@ -116,7 +139,7 @@ frees its memory without closing its container. A network without work does the 
 Lab works through a container that controls Docker ([blin/lab.py](blin/lab.py)), so the dashboard only
 listens on this machine.
 
-## Real devices
+## Real machines
 
 ```bash
 uv sync                                  # Python 3.12, Bittensor SDK v11
