@@ -16,6 +16,14 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="cities.json" as="fetch" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="world.js">
+<link rel="modulepreload" href="land.js">
+<link rel="modulepreload" href="giants.js">
+<link rel="modulepreload" href="stops.js">
+<link rel="modulepreload" href="streams.js">
+<link rel="modulepreload" href="fly.js">
+<link rel="modulepreload" href="break.js">
+<link rel="modulepreload" href="chain.js">
 <script src="site.js" type="module"></script>
 </head>
 <body>
@@ -25,7 +33,7 @@
 
 <header>
   <a class="brand" href="#top"><img src="icon.svg" alt="" width="36" height="36">BLIN</a>
-  <nav><a href="#install">Install</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></nav>
+  <nav><a href="blin.mp4" data-film>Film</a><a href="#install">Install</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></nav>
 </header>
 
 <main id="top">
@@ -33,12 +41,14 @@
 <section data-scene="hero"><div class="pin">
   <h1><span>The largest AIs on Earth. </span><span>Run by thousands of machines.</span></h1>
   <p>A few of them share one giant model, and answer together.</p>
-  <p class="actions"><a class="button" href="#wake">Wake a giant</a><a class="button quiet" href="#how">See how</a></p>
+  <p class="actions"><a class="button" href="#wake">Wake a giant</a><a class="button quiet" href="blin.mp4" data-film>Watch the film</a></p>
 </div></section>
 
 <section data-scene="giant" id="how"><div class="pin">
-  <h2>2.78 trillion parameters.</h2>
-  <p>Kimi K3.1 Pro, the largest open AI we know of. It weighs 1,561&nbsp;GB. A powerful graphics card holds 96.</p>
+  <div class="turn"><h2>2.78 trillion parameters.</h2>
+    <p>Kimi K3.1 Pro, the largest open AI we know of. Count them, one each second: it takes you <b>88,000 years</b>.</p></div>
+  <div class="turn"><h2>A graphics card holds this much.</h2>
+    <p>5 layers out of 93. Alone, it can do nothing with them.</p></div>
 </div></section>
 
 <section data-scene="cut"><div class="pin">
@@ -64,8 +74,14 @@
 
 <section data-scene="break"><div class="pin">
   <h2>Try to break it.</h2>
-  <p class="actions"><button class="button" id="unplug">Unplug a machine</button><button class="button" id="lie">Make one lie</button></p>
-  <p id="broken" role="status">Or touch one of them.</p>
+  <p id="broken" role="status">It is writing for someone. <b>Slash the machines</b>, or tap one to make it lie.</p>
+  <p id="reply" aria-hidden="true"></p>
+  <dl>
+    <div><dt>machines lost</dt><dd id="lost">0</dd></div>
+    <div><dt>liars caught</dt><dd id="liars">0</dd></div>
+    <div><dt>words written</dt><dd id="words">0</dd></div>
+  </dl>
+  <p class="actions"><button class="button quiet" id="unplug">Unplug one</button><button class="button quiet" id="lie">Make one lie</button></p>
 </div></section>
 
 <section data-scene="wake" id="wake"><div class="pin">
@@ -105,11 +121,13 @@
     <div><dt>to catch a cheater</dt><dd>25 s</dd></div>
     <div><dt>to replace a lost machine</dt><dd>12 s</dd></div>
   </dl>
+  <p id="chain" hidden>Live from the test chain: block <b id="block"></b>. <span id="pay"></span></p>
 </div></section>
 
 <section data-scene="join" id="install"><div class="pin">
   <h2>Bring a machine.</h2>
   <p>It earns for every layer it computes, once the work is checked. This first version runs on the testnet: its points have no value.</p>
+  <p id="near" hidden>Are you near <b id="city"></b>? Your machine would share a giant with its neighbours. <small>Guessed from your time zone, sent to nobody.</small></p>
   <div class="get">
     <div><h3>Linux, or a Mac terminal</h3>
       <div class="copy"><code id="command" tabindex="0">curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh</code><button class="button" id="copy" aria-live="polite">Copy</button></div>
@@ -122,5 +140,7 @@
 </div></section>
 
 </main>
+<canvas id="blade" aria-hidden="true" width="1" height="1"></canvas>
+<dialog id="film" aria-label="The film"><video id="movie" controls playsinline preload="none" poster="share.jpg"></video><form method="dialog"><button class="button quiet">Close</button></form></dialog>
 </body>
 </html>

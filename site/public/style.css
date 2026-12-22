@@ -9,10 +9,11 @@
 [hidden] { display: none !important; }
 html { background: var(--deep); }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-body { color: var(--text); font: 500 clamp(18px, 1.5vw, 23px)/1.45 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+body { color: var(--text); font: 500 clamp(18px, 1.5vw, 23px)/1.45 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; touch-action: pan-y pinch-zoom; }
+body.game { cursor: crosshair; user-select: none; -webkit-user-select: none; }
 h1, h2, h3, b, dd, .brand, .button, .answer { font-family: var(--sign); font-weight: 700; }
 h1, h2 { color: var(--ivory); text-wrap: balance; letter-spacing: -.01em; }
-h1 span { display: block; }
+h1 > span { display: block; } .w { display: inline-block; }
 h1 { font-size: clamp(46px, min(6.9vw, 12.4vh), 124px); line-height: .98; max-width: 9.4em; }
 h2 { font-size: clamp(44px, min(6.4vw, 12vh), 116px); line-height: 1; max-width: 8.4em; }
 a { color: var(--gold); text-underline-offset: .2em; text-decoration-thickness: 1px; }
@@ -25,6 +26,9 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #labels span { opacity: 0; position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 clamp(14px, 1.15vw, 18px)/1 var(--sign); color: var(--text); text-shadow: 0 1px 10px var(--deep), 0 0 3px var(--deep); will-change: transform; }
 
+#labels .gold { color: var(--gold); font-size: clamp(17px, 1.5vw, 24px); }
+#blade { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+
 header { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 20px var(--side); pointer-events: none; }
 header a { pointer-events: auto; color: var(--ivory); text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 26px; letter-spacing: .05em; }
@@ -36,15 +40,16 @@ main { position: relative; z-index: 1; pointer-events: none; }
 main a, main button, main input { pointer-events: auto; }
 section { height: 200svh; }
 section[data-scene="hero"], section[data-scene="join"] { height: 100svh; }
-section[data-scene="line"] { height: 660svh; }
+section[data-scene="giant"] { height: 330svh; } section[data-scene="line"] { height: 660svh; } section[data-scene="break"] { height: 230svh; }
 section[data-scene="cut"], section[data-scene="proof"] { height: 170svh; }
 .pin { position: sticky; top: 0; height: 100svh; padding: 96px var(--side) clamp(28px, 7vh, 76px); display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: clamp(16px, 2.6vh, 28px); }
+.live .pin { position: fixed; inset: 0 0 auto; }  /* the words fly, they do not scroll (fly.js) */
 .pin > p:not(.actions), .turn > p { max-width: 23em; text-wrap: pretty; text-shadow: 0 1px 14px var(--deep); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .button { display: inline-block; padding: 15px 28px 14px; border-radius: 12px; background: var(--gold); color: var(--ink); font-size: clamp(19px, 1.5vw, 23px); line-height: 1.2; text-decoration: none; transition: background .15s, transform .15s; }
 .button:hover { background: #F8D683; } .button:active { transform: scale(.97); }
-.button.quiet, #lie { background: #13233A; color: var(--ivory); box-shadow: inset 0 0 0 2px #3A5478; }
-.button.quiet:hover, #lie:hover { background: #1C3353; }
+.button.quiet { background: #13233A; color: var(--ivory); box-shadow: inset 0 0 0 2px #3A5478; }
+.button.quiet:hover { background: #1C3353; }
 
 .turn { position: absolute; left: var(--side); right: var(--side); bottom: clamp(28px, 7vh, 76px); display: grid; gap: clamp(16px, 2.6vh, 28px); }
 .answer { font-size: clamp(30px, 3.4vw, 56px); line-height: 1.1; color: var(--ivory); }
@@ -57,8 +62,21 @@ section[data-scene="line"] h2 { font-size: clamp(40px, min(5vw, 10vh), 88px); }
 #stops b { display: block; font-size: clamp(30px, 3.2vw, 54px); line-height: 1.08; color: var(--ivory); }
 #stops canvas { display: block; width: 100%; height: clamp(96px, 17vh, 150px); margin: 16px 0 12px; }
 #stops p { text-wrap: pretty; text-shadow: 0 1px 14px var(--deep); }
+.pin p b { color: var(--ivory); }
 #broken { min-height: 2.9em; }
-#broken b { color: var(--ivory); }
+.pin > #reply { max-width: 30em; height: 4.2em; overflow: hidden; display: flex; flex-wrap: wrap; align-content: flex-end; font: 700 clamp(22px, 2.1vw, 34px)/1.4 var(--sign); color: var(--ivory); mask: linear-gradient(transparent, #000 45%); }
+#reply span { white-space: pre; animation: word .3s; } #reply .wrong { color: var(--red); text-decoration: line-through; }
+@keyframes word { from { color: var(--gold); opacity: 0; } }
+section[data-scene="break"] dd { font-size: clamp(28px, 2.6vw, 44px); }
+@media (min-width: 801px) {  /* the machines above, what they write on the left, the score on the right */
+  section[data-scene="break"] .pin { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: end; justify-content: stretch; gap: 14px clamp(28px, 4vw, 72px); }
+  section[data-scene="break"] :is(h2, #broken, #reply) { grid-column: 1; } section[data-scene="break"] dl { grid-area: 1 / 2; align-self: end; } section[data-scene="break"] .actions { grid-area: 2 / 2 / 4; align-self: start; padding-top: 10px; }
+  section[data-scene="break"] .pin::before { background: linear-gradient(0deg, #060C16E0 20%, transparent 58%); }
+  section[data-scene="break"] h2 { font-size: clamp(40px, min(5vw, 10vh), 88px); max-width: none; }
+}
+small { display: block; font-size: 15px; color: var(--muted); }
+#film { margin: auto; padding: 0; border: 0; background: none; width: min(94vw, 150vh, 1400px); max-width: none; max-height: none; } #film::backdrop { background: #03070DEB; }
+#film video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: #000; } #film form { margin-top: 14px; text-align: right; }
 
 .giants { display: flex; flex-wrap: wrap; gap: 6px clamp(18px, 2.4vw, 40px); }
 .giants button { padding: 8px 0; text-align: left; color: var(--muted); border-bottom: 3px solid transparent; }
@@ -114,6 +132,6 @@ footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }
 /* no WebGL: a picture of the giant in place of the world */
 .still body { background: var(--deep) url(giant.jpg) 72% 50% / cover fixed; }
 .still #world, .still #labels, .still #stops canvas { display: none; }
-.still section { height: auto; } .still .pin { position: relative; height: auto; min-height: 100svh; }
+.still section { height: auto; } .still section[data-scene="break"] { display: none; } .still .pin { position: relative; height: auto; min-height: 100svh; }
 .still .turn, .still #stops, .still #stops li { position: static; opacity: 1 !important; transform: none; width: auto; height: auto; }
 .still #stops { display: grid; gap: 22px; max-width: 34em; } .still #stops b { font-size: 26px; } .still #word { color: var(--gold) !important; }

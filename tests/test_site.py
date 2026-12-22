@@ -8,7 +8,8 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = (ROOT / "site/public/index.html").read_text().replace("&nbsp;", " ")
+SITE = ROOT / "site/public"
+PAGE = (SITE / "index.html").read_text().replace("&nbsp;", " ")
 GIANTS = (ROOT / "docs/GIANTS.md").read_text()
 MEASURES = (ROOT / "docs/MEASURES.md").read_text()
 M = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"""
@@ -42,7 +43,9 @@ def rounded(v, digits=3):
 
 def test_page():
     kimi, net = M["kimi"], M["kimi"]["net"][2]
-    assert f"weighs {kimi['size']:,} GB" in PAGE and f"needs <b>{kimi['size']:,} GB</b>" in PAGE and "2.78 trillion" in PAGE and kimi["params"] == 2780e9
+    assert f"needs <b>{kimi['size']:,} GB</b>" in PAGE and "2.78 trillion" in PAGE and kimi["params"] == 2780e9
+    assert f"{round(kimi['params'] / 31557600, -3):,.0f} years" in PAGE  # to count them, one each second
+    assert f"{FITS['gpu']} layers out of {kimi['layers']}" in PAGE and f"if (id.z < {FITS['gpu']}.)" in (SITE / "world.js").read_text()  # what one graphics card holds
     for key, value in {"tokens": f"{net['all'] * 86400 / 1e9:.1f} billion", "people": rounded(net["people"]), "copies": f"{net['lines']:,}"}.items():
         assert f'id="{key}">{value}<' in PAGE, (key, value)
     for said in (f"{kimi['width']:,} numbers", f"{kimi['chosen'][0]} experts out of {kimi['chosen'][1]}", f"{kimi['one']:.0f} GB read",
@@ -54,6 +57,39 @@ def test_page():
     assert command in (ROOT / "README.md").read_text() and command in (ROOT / "scripts/install.sh").read_text()
     assert "caught 25 s later" in MEASURES and "<dt>to catch a cheater</dt><dd>25 s</dd>" in PAGE
     assert "gets layers again | 12 s" in MEASURES and "<dt>to replace a lost machine</dt><dd>12 s</dd>" in PAGE
+    game = (SITE / "break.js").read_text()
+    assert "Banned, and paid nothing. On our testnet: 25 seconds." in game and "The answer goes on. On our testnet: 12 seconds." in game
+    for name in re.findall(r'(?:from |href=)"(?:\./)?([a-z]+\.js)"', PAGE + (SITE / "site.js").read_text()):
+        assert (SITE / name).exists() and f'href="{name}"' in PAGE, f"{name} is not loaded with the page"
+
+
+def test_game():
+    """Three machines are slashed, then one lies: all are replaced, and the answer never loses nor repeats a word."""
+    out = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"""
+const pen = new Proxy({{}}, {{get: () => () => {{}}, set: () => true}}), made = {{}}, on = {{}}, said = [];
+Object.assign(globalThis, {{innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, addEventListener: (k, f) => {{ on[k] = f; }},
+  document: {{createElement: () => ({{}}), getElementById: (id) => made[id] ??= {{getContext: () => pen, append: (s) => said.push(s), childElementCount: 0}}}}}});
+const {{TEXT, game}} = await import("{SITE}/break.js");
+const g = game({{world: {{part: new Float32Array(64)}}, kinds: Array(7).fill("gpu"), boxes: () => [...Array(7).keys()].map((i) => [i * 100, 0, i * 100 + 80, 100]), open: () => true, calm: true}});
+const play = (s) => {{ for (let t = 0; t < s; t += 1 / 60) g.step(1 / 60, true); }}, at = (x) => ({{button: 0, clientX: x, clientY: 50, target: {{}}}});
+const lost = () => g.down.flatMap((d, i) => d ? [i] : []), out = {{}};
+play(2); on.pointerdown(at(190)); on.pointermove(at(300)); on.pointermove(at(470)); on.pointerup(at(470));
+out.slashed = lost(); const n = said.length; play(1.5); out.waited = said.length === n; play(4); out.back = lost(); out.went = said.length > n;
+on.pointerdown(at(540)); on.pointerup(at(540)); out.liar = g.wrongFrom() + "," + lost(); play(9); out.after = lost();
+out.score = ["lost", "liars"].map((k) => made[k].textContent); out.wrong = said.filter((s) => s.className).length;
+out.right = said.filter((s) => !s.className).every((s, i) => s.textContent === TEXT[i % TEXT.length] + " ");
+console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
+    assert out.pop("wrong") > 3
+    assert out == {"slashed": [2, 3, 4], "waited": True, "back": [], "went": True, "liar": "-1,5", "after": [], "score": ["3", "1"], "right": True}, out
+
+
+def test_place():
+    """The time zones and the key of the chain."""
+    zones = json.loads((SITE / "zones.json").read_text())
+    assert len(zones) > 400 and all(-90 <= z[0] <= 90 and -180 <= z[1] <= 180 for z in zones.values())
+    assert zones["Europe/Paris"] == [48.9, 2.3] and zones["Asia/Calcutta"][2] == "Kolkata"
+    netuid = re.search(r"TESTNET_NETUID = (\d+)", (ROOT / "blin/common.py").read_text())[1]
+    assert re.search(r'KEY = "0x[0-9a-f]{64}(\w+)"', (SITE / "chain.js").read_text())[1] == int(netuid).to_bytes(2, "little").hex()
 
 
 def test_land():
@@ -84,6 +120,6 @@ def test_giants_doc():
 
 
 if __name__ == "__main__":
-    for test in (test_model, test_page, test_land, test_giants_doc):
+    for test in (test_model, test_page, test_game, test_place, test_land, test_giants_doc):
         test()
         print("ok", test.__name__)

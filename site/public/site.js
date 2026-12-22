@@ -1,7 +1,11 @@
 // The page: the scroll moves the camera through one world (world.js), and the visitor acts on it.
 import {MACHINES, MODELS, fits, network, share, size} from "./giants.js";
-import {FLOORS, GOLD, HIGH, KIND, RISE, World, clamp, lerp, rnd, road, rope, smooth} from "./world.js";
+import {FLOORS, GOLD, HIGH, KIND, RISE, World, clamp, lerp, rnd, road, smooth} from "./world.js";
 import {drawings} from "./stops.js";
+import {streams} from "./streams.js";
+import {flight} from "./fly.js";
+import {game} from "./break.js";
+import {follow} from "./chain.js";
 
 const $ = (id) => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CREW = ["studio", "gpu", "studio", "gaming", "mini", "studio", "gpu"];  // the machines of the story
@@ -10,7 +14,7 @@ const sections = [...document.querySelectorAll("section")], names = sections.map
 const at = (name) => names.indexOf(name);
 const SCENE = {hero: "ring", giant: "tower", cut: "slices", line: "line", break: "line", wake: "wake", world: "globe", proof: "globe", join: "globe"};
 
-let world, wide = true, spots = [], y = scrollY, stage = 0, local = {}, born = 0;
+let world, wide = true, spots = [], y = scrollY, stage = 0, local = {}, born = 0, you, current, broken, play = {flow: 0, shake: 0, scan: []};
 
 // ---- where the camera is in each scene; u: how far the visitor has scrolled in it
 const spot = [...Array(N).keys()].map((i) => road(i, N)), tall = LAYERS.map((n) => 0.9 + n * RISE);
@@ -24,8 +28,12 @@ function path(s) {  // the way of a word: up the face of a machine, then over to
 const END = 0.8;  // the part of the scene in which the word travels; then come the words of everybody else
 const lead = (u) => { const v = clamp(u / END) * N, i = Math.floor(v), f = v - i; return i + (f < 0.7 ? f / 0.7 * 0.5 : 0.5 + (f - 0.7) / 0.3 * 0.5); };  // slow inside a machine, fast between two
 const CAMERA = {
-  hero: () => wide ? {eye: [-15, 4.2, 74], to: [0, 21, 0], fov: 0.68, shift: [0.42, 0.06]} : {eye: [-12, 5, 104], to: [0, 25, 0], fov: 0.74, shift: [0, 0.36]},
-  giant: (u) => wide ? {eye: [lerp(-15, -8, u), 2.2, lerp(25, 21, u)], to: [0, lerp(15, 21, u), 0], fov: 0.95, shift: [0.42, -0.05]} : {eye: [-15, 2, lerp(34, 29, u)], to: [0, 18, 0], fov: 1.05, shift: [0.1, 0.24]},
+  hero: () => wide ? {eye: [-15, 4.2, 74], to: [0, 21, 0], fov: 0.68, shift: [0.42, 0.06]} : {eye: [-14, 7, 122], to: [0, 23, 0], fov: 0.74, shift: [0, 0.44]},
+  giant: (u) => {  // at its foot, then far enough to see how little one graphics card holds
+    const k = smooth(clamp((u - 0.4) / 0.24)), v = clamp(u / 0.4), a = wide ? {eye: [lerp(-15, -9, v), 2.2, lerp(25, 21, v)], to: [0, lerp(15, 21, v), 0], shift: [0.42, -0.05]} : {eye: [-15, 2, lerp(34, 29, v)], to: [0, 18, 0], shift: [0.1, 0.24]};
+    const b = wide ? {eye: [-20, 7, 33], to: [0, 12.5, 0], shift: [0.4, 0]} : {eye: [-24, 9, 52], to: [0, 14, 0], shift: [0, 0.34]}, mix = (key) => a[key].map((x, i) => lerp(x, b[key][i], k));
+    return {eye: mix("eye"), to: mix("to"), shift: mix("shift"), fov: 0.95};
+  },
   cut: (u) => wide ? {eye: [lerp(-48, -32, u), 34, lerp(80, 88, u)], to: [0, 24.5, 0], fov: 0.62, shift: [0.3, -0.02]} : {eye: [-46, 38, 112], to: [0, 23, 0], fov: 0.74, shift: [-0.2, 0.26]},
   line: (u) => {
     const p = path(Math.min(lead(u), N - 0.5)), k = smooth(clamp((u - END - 0.02) / 0.14)), d = wide ? 1 : 1.75;
@@ -33,18 +41,24 @@ const CAMERA = {
     const far = wide ? {eye: [-6, 30, 74], to: [0, 0, 0]} : {eye: [-16, 52, 92], to: [0, 0, 0]};
     return {eye: near.eye.map((v, i) => lerp(v, far.eye[i], k)), to: near.to.map((v, i) => lerp(v, far.to[i], k)), fov: 0.72, shift: wide ? [lerp(-0.06, 0, k), lerp(0.16, 0.24, k)] : [0, lerp(0.6, 0.34, k)], thick: lerp(0.0058, 0.0036, k)};
   },
-  break: () => wide ? {eye: [0, 30, 72], to: [0, 0, 0], fov: 0.72, shift: [0, 0.26], thick: 0.0036} : {eye: [0, 42, 68], to: [0, 2, 0], fov: 0.8, shift: [0, 0.4], thick: 0.0045},
+  break: () => wide ? {eye: [0, 19, 67 * Math.max(1, 1.7 * innerHeight / innerWidth)], to: [0, 3.5, 0], fov: 0.8, shift: [0, 0.42], thick: 0.0034} : {eye: [-52, 44, 62], to: [1, 0, -1], fov: 0.74, shift: [0, 0.46], thick: 0.0034},  // on a phone, the line goes away from the visitor
   wake: () => wide ? {eye: [30, 15, 58], to: [0, 16.6, 0], fov: 0.66, shift: [0.42, 0]} : {eye: [34, 22, 96], to: [0, 17, 0], fov: 0.74, shift: [0, 0.42]},
   world: () => wide ? {eye: [0, 25, 60], to: [0, 17, 0], fov: 0.66, shift: [0.52, 0.04]} : {eye: [0, 25, 82], to: [0, 17, 0], fov: 0.72, shift: [0, 0.44]},
   proof: () => wide ? {eye: [0, 25, 40], to: [0, 17, 0], fov: 0.66, shift: [0.62, -0.1]} : {eye: [0, 25, 74], to: [0, 17, 0], fov: 0.72, shift: [0, 0.5]},
-  join: () => wide ? {eye: [0, 25, 44], to: [0, 17, 0], fov: 0.66, shift: [0.72, -0.42]} : {eye: [0, 25, 74], to: [0, 17, 0], fov: 0.72, shift: [0, 0.78]},
+  join: () => {  // over the place where the visitor is
+    const lat = you ? Math.asin(you.p[1]) : 0.7, far = wide ? 33 : 40, to = [0, 17 + 15 * Math.sin(lat), 15 * Math.cos(lat)];
+    return {eye: [0, to[1] + Math.sin(lat * 0.7) * far, to[2] + Math.cos(lat * 0.7) * far], to, fov: 0.66, shift: wide ? [0.5, 0.12] : [0, 0.66]};
+  },
 };
+// between two scenes the camera does not slide, it flies: [how far it leaves the straight way, how much it leans]
+const SWOOP = {giant: [[20, 12, -6], 0.2], cut: [[-10, -14, 8], -0.14], line: [[10, -4, -8], 0.18], break: [[0, -8, 6], -0.07], wake: [[-20, -10, -20], -0.2], world: [[10, 22, 20], 0.16], proof: [[-9, 2, 0], -0.08], join: [[9, -3, 0], 0.08]};
 function camera() {
-  const i = Math.floor(stage), k = smooth(stage - i), a = CAMERA[names[i]](local[names[i]] ?? 0), b = names[i + 1] ? CAMERA[names[i + 1]](0) : a;
+  const i = Math.floor(stage), f = stage - i, k = smooth(f), a = CAMERA[names[i]](local[names[i]] ?? 0), b = names[i + 1] ? CAMERA[names[i + 1]](0) : a;
   const c = Object.fromEntries(["eye", "to", "shift"].map((key) => [key, a[key].map((v, j) => lerp(v, b[key][j], k))]));
-  const t = calm ? 0 : world.time;
-  c.eye[0] += Math.sin(t * 0.17) * 1.6; c.eye[1] = Math.max(1.4, c.eye[1] + Math.sin(t * 0.23) * 0.5);
-  return {...c, fov: lerp(a.fov, b.fov, k), thick: lerp(a.thick ?? 0.0058, b.thick ?? 0.0058, k)};
+  const t = calm ? 0 : world.time, [off, lean] = SWOOP[names[i + 1]] ?? [[0, 0, 0], 0], mid = calm ? 0 : Math.sin(f * Math.PI) ** 2, shake = calm ? 0 : play.shake;
+  c.eye = c.eye.map((v, j) => v + off[j] * mid * (wide ? 1 : 0.6)); c.eye[0] += Math.sin(t * 0.17) * 1.6 + Math.sin(t * 71) * shake * 0.5;
+  c.eye[1] = Math.max(1.4, c.eye[1] + Math.sin(t * 0.23) * 0.5 + Math.sin(t * 93) * shake * 0.4);
+  return {...c, roll: lean * mid, fov: lerp(a.fov, b.fov, k) + mid * 0.22, thick: lerp(a.thick ?? 0.0058, b.thick ?? 0.0058, k)};
 }
 
 // ---- light that moves
@@ -52,32 +66,24 @@ function comet(s, size, color, a) {
   for (let i = 0; i < 9; i++) if (s - i * 0.028 > 0) world.spark(path(s - i * 0.028), size * (1 - i * 0.09), color, a * (1 - i / 9) ** 1.6);
 }
 function lineLights(k) {
-  const u = local.line ?? 0, s = lead(u), t = world.time, crowd = names[Math.floor(stage)] === "line" ? smooth(clamp((u - END - 0.02) / 0.1)) : stage > at("line") ? 1 : 0;
-  const glow = Array(N).fill(0);
-  for (let i = 0; i < N - 1; i++) for (let j = 0; j < 10; j++) world.wire(path(i + 0.5 + j / 20), path(i + 0.5 + (j + 1) / 20), KIND[CREW[i]], 0.75 * k);
+  const u = local.line ?? 0, s = lead(u), crowd = names[Math.floor(stage)] === "line" ? smooth(clamp((u - END - 0.02) / 0.1)) : stage > at("line") ? 1 : 0;
+  const glow = Array(N).fill(0), liar = broken.wrongFrom();
+  const lost = (i) => Boolean(broken.down[i]) && !broken.down[i].lies;
+  for (let i = 0; i < N - 1; i++) for (let j = 0; j < 10; j++) world.wire(path(i + 0.5 + j / 20), path(i + 0.5 + (j + 1) / 20), KIND[CREW[i]], (lost(i) || lost(i + 1) ? 0.1 : 0.75) * k);
   if (s < N && crowd < 1) { comet(Math.max(0.02, s), 2.3, GOLD, k); glow[Math.min(N - 1, Math.floor(s))] = s % 1 < 0.56 ? 0.75 : 0.2; }
   if (crowd) for (let i = 0; i < 26; i++) {
-    const w = (t * 1.5 + i * N / 26) % N, j = Math.floor(w);
-    if (hurt[j] && hurt[j].down > 0.4 || j > 0 && hurt[j - 1] && hurt[j - 1].down > 0.4 && w % 1 < 0.3) continue;  // nothing goes through a machine that is down
-    comet(w, i % 5 ? 1.9 : 2.6, i % 5 ? IVORY : GOLD, k * crowd * 0.8); if (w % 1 < 0.5) glow[j] = Math.min(0.55, glow[j] + 0.3 * crowd);
+    const w = (play.flow + i * N / 26) % N, j = Math.floor(w); if (lost(j)) continue;  // nothing goes through a machine that is lost
+    comet(w, i % 5 ? 1.9 : 2.6, liar >= 0 && w > liar + 0.3 ? RED : i % 5 ? IVORY : GOLD, k * crowd * 0.8); if (w % 1 < 0.5) glow[j] = Math.min(0.55, glow[j] + 0.3 * crowd);
   }
   for (let i = 0; i < N; i++) {
-    const h = hurt[i], w = world.part, o = i * 4;
-    w[o] = lerp(w[o], glow[i], 0.16);
-    w[o + 1] = h ? -h.down * (tall[i] + 1) : 0; w[o + 2] = h ? h.bad : 0; w[o + 3] = h ? 1 - h.down * 0.75 : 1;
+    const [x, z] = spot[i], d = broken.down[i];
+    world.part[i * 4] = lerp(world.part[i * 4], glow[i], 0.16);
+    for (let b = 0; b < 40 * (play.scan[i] ?? 0); b++) world.spark([x, b * 0.75, z], 3.4, IVORY, 0.4 * k);  // the network checks it
+    if (lost(i) && d.t < 0.8) for (let j = 0; j < 44; j++) {  // it has just been lost
+      const a = d.t / 0.8, g = rnd(j * 3.3 + i) * 6.283, r = 3 + (1 - (1 - a) ** 3) * (5 + 12 * rnd(j * 1.7));
+      world.spark([x + Math.cos(g) * r, tall[i] * rnd(j * 5.1) + a * (1 - a) * 16 * rnd(j * 2.2), z + Math.sin(g) * r], 1.7, j % 3 ? KIND[CREW[i]] : IVORY, k * (1 - a));
+    }
   }
-}
-const threads = [...Array(innerWidth < 800 ? 46 : 84).keys()].map((i) => ({a: rnd(i * 6.1) * 6.283, b: 4.1 + rnd(i * 2.9) * 1.6, x: rnd(i * 8.3) * 6.283, r: 9 + rnd(i * 3.7) ** 0.7 * 46, kind: Object.values(KIND)[Math.floor(rnd(i * 3.1) * 4)]}));
-function ringLights(k) {  // machines everywhere on the plain hold the ring, each by its own thread
-  const t = world.time;
-  threads.forEach((h, i) => {
-    const foot = [Math.cos(h.x) * h.r, 0.1, Math.sin(h.x) * h.r], top = rope(h.a, h.b, 2.9, t), up = [lerp(foot[0], top[0], 0.12), top[1] * 0.62, lerp(foot[2], top[2], 0.12)];
-    const on = (f) => foot.map((v, j) => (1 - f) ** 2 * v + 2 * f * (1 - f) * up[j] + f * f * top[j]);
-    let old = foot; for (let j = 1; j <= 14; j++) { const now = on(j / 14); world.wire(old, now, h.kind, 0.34 * k * (0.25 + 0.75 * (j - 1) / 14), 0.34 * k * (0.25 + 0.75 * j / 14)); old = now; }
-    const head = (t * (0.16 + rnd(i * 4.7) * 0.12) + rnd(i * 9.1)) % 1.25;
-    for (let j = 0; j < 7; j++) { const f = head - j * 0.012; if (f > 0 && f < 1) world.spark(on(f), 1.5 - j * 0.15, j ? h.kind : IVORY, k * (1 - j / 7)); }
-    world.spark(foot, 1.6, h.kind, 0.5 * k); if (head > 1) world.spark(top, 3.4, h.kind, k * (1.25 - head) * 3);
-  });
 }
 function townLights(k, many) {  // the machines of the plain send their work to the tower, along the streets
   const t = world.time;
@@ -104,33 +110,40 @@ function globeLights(k) {
   }
 }
 
-// ---- break it: a machine is lost or lies, and another one takes its layers
-const hurt = {};  // machine: {bad, down}, moved by its own clock
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-async function move(h, key, to, ms) { const from = h[key], t = performance.now(); for (let k = 0; k < 1;) { k = clamp((performance.now() - t) / ms); h[key] = lerp(from, to, smooth(k)); await wait(16); } }
-async function harm(i, lies) {
-  if (hurt[i]) return;
-  const h = hurt[i] = {bad: 0, down: 0, beam: 0}, say = (html) => { $("broken").innerHTML = html; };
-  if (lies) {
-    say("It sends false results…"); await move(h, "bad", 0.55, 500); await wait(700);
-    say("The network computes a part of its work again…"); await move(h, "beam", 1, 900); await wait(300);
-    h.bad = 1; say("<b>Caught.</b> Banned, and its pay falls to zero."); await wait(700); h.beam = 0;
-  } else { say("<b>Unplugged.</b>"); await move(h, "bad", 1, 200); }
-  await move(h, "down", 1, 700); await wait(500);
-  h.bad = 0; await move(h, "down", 0, 900);
-  say(lies ? "<b>Caught, and replaced.</b> 25 seconds on our testnet." : "<b>Another machine has its layers.</b> 12 seconds on our testnet.");
-  delete hurt[i];
+// ---- your machine, on the globe: the time zone of the browser says about where; nothing is sent
+async function findYou() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, place = (await (await fetch("zones.json")).json())[zone]; if (!place) return;
+  const [lat, lon] = place.slice(0, 2).map((v) => v * Math.PI / 180), p = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), others = [];
+  for (const q of world.points.slice(0, 2500).sort((a, b) => far(a, p) - far(b, p))) if ([p, ...others].every((o) => far(o, q) > 0.125) && others.push(q) === 6) break;
+  const east = [Math.sin(lon), 0, Math.cos(lon)].map((v) => -v), way = (q) => Math.atan2(q[1] - p[1], q.reduce((s, v, i) => s + (v - p[i]) * east[i], 0)); others.sort((a, b) => way(a) - way(b));  // a line that goes round, and does not cross itself
+  you = {p, others, turn: Math.atan2(-p[0], p[2])};
+  $("city").textContent = place[2] ?? zone.split("/").at(-1).replaceAll("_", " "); $("near").hidden = false; fly.measure();
 }
-const middle = () => { const free = [...Array(N).keys()].filter((i) => !hurt[i] && (wide || Math.abs(i - 5) < 2)); return free[Math.floor(Math.random() * free.length)]; };
-$("unplug").onclick = () => { const i = middle(); if (i !== undefined) harm(i, false); };
-$("lie").onclick = () => { const i = middle(); if (i !== undefined) harm(i, true); };
-const breaking = () => stage > at("break") - 0.3 && stage < at("break") + 0.4;
-function under(x, y) {  // the machine under the finger
-  let best = -1, least = 70;
-  for (let i = 0; i < N; i++) for (const h of [1, tall[i] / 2, tall[i]]) { const p = world.project([spot[i][0], h, spot[i][1]]), d = p ? Math.hypot(p[0] - x, p[1] - y) : 1e9; if (d < least) { least = d; best = i; } }
-  return best;
+function yourLights(k) {
+  const t = world.time, R = world.R * 1.01, line = [you.p, ...you.others];
+  for (let i = 0; i < line.length; i++) {
+    const a = line[i], b = line[(i + 1) % line.length], mid = a.map((v, j) => v + b[j]), l = Math.hypot(...mid), p = world.spun(a, R), q = world.spun(b, R), m = world.spun(mid.map((v) => v / l), world.R * (1.03 + 0.35 * Math.hypot(...a.map((v, j) => v - b[j]))));
+    const on = (f) => p.map((v, j) => (1 - f) ** 2 * v + 2 * f * (1 - f) * m[j] + f * f * q[j]);
+    for (let j = 0; j < 12; j++) world.wire(on(j / 12), on((j + 1) / 12), GOLD, 1.5 * k);
+    const head = (t * 0.9) % line.length - i; for (let j = 0; j < 8; j++) { const f = head - j * 0.05; if (f > 0 && f < 1) world.spark(on(f), 1.5 - j * 0.13, j ? GOLD : IVORY, k * (1 - j / 8)); }
+    world.spark(p, i ? 1.3 : 2.2, i ? IVORY : GOLD, k);
+  }
+  const [x, y, z] = you.p, h = Math.hypot(x, z), e = [-z / h, 0, x / h], n = [-x * y / h, h, -z * y / h];
+  for (let c = 0; c < 2; c++) {  // rings that grow around you
+    const f = (t * 0.45 + c / 2) % 1, on = (a) => world.spun(you.p.map((v, j) => v + (e[j] * Math.cos(a) + n[j] * Math.sin(a)) * f * 0.11), R);
+    for (let j = 0; j < 32; j++) world.wire(on(j / 32 * 6.2832), on((j + 1) / 32 * 6.2832), GOLD, 1.4 * k * (1 - f));
+  }
 }
-addEventListener("click", (e) => { if (world && breaking() && !e.target.closest("a, button, input")) { const i = under(e.clientX, e.clientY); if (i >= 0) harm(i, false); } });
+
+// ---- break it: the game (break.js)
+const breaking = () => Boolean(world) && stage > at("break") - 0.25 && stage < at("break") + 0.25;
+function boxes() {  // where each machine is on the screen
+  return spot.map(([x, z], i) => {
+    const p = [-3, 3].flatMap((a) => [-3, 3].flatMap((b) => [0, tall[i]].map((h) => world.project([x + a, h, z + b])))); if (p.includes(null)) return null;
+    const xs = p.map((v) => v[0]), ys = p.map((v) => v[1]); const m = wide ? 4 : 12; return [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m];
+  });
+}
 
 // ---- wake a giant: the visitor picks the machines
 let model = MODELS.kimi, crew = [], awake = false, filling = 0, bursts = [];
@@ -199,12 +212,12 @@ function grow(dt) {  // the first time, the network grows by itself
 
 // ---- names of the machines, on their part of the model
 const tags = CREW.map((m) => { const s = document.createElement("span"); s.textContent = MACHINES[m].name; $("labels").append(s); return s; });
+const gold = (text) => { const s = document.createElement("span"); s.className = "gold"; s.textContent = text; $("labels").append(s); return s; }, oneCard = gold("One 96 GB graphics card"), here = gold("You");
+const card = () => names[Math.floor(stage)] === "giant" ? smooth(clamp((local.giant - 0.5) / 0.12)) * (1 - clamp((stage - at("giant")) * 4)) : 0;
 function labels() {
-  const k = clamp(1 - Math.abs(stage - at("cut")) * 3.2);
-  tags.forEach((s, i) => {
-    const p = k && world.project([5.4, (base[i] + LAYERS[i] / 2) * RISE + i * 2.3, 3]);
-    s.style.opacity = p ? k : 0; if (p) s.style.transform = `translate(${p[0] + 14}px, ${p[1] - 8}px)`;
-  });
+  const k = clamp(1 - Math.abs(stage - at("cut")) * 3.2), put = (s, k, at, x, y) => { const p = k && world.project(at); s.style.opacity = p ? k : 0; if (p) s.style.transform = `translate(${p[0] + x}px, ${p[1] + y}px)`; };
+  tags.forEach((s, i) => put(s, k, [5.4, (base[i] + LAYERS[i] / 2) * RISE + i * 2.3, 3], 14, -8));
+  wide ? put(oneCard, card(), [4.4, 2.5 * RISE, 4.4], 16, -12) : put(oneCard, card(), [-4.2, 5 * RISE, 4.2], 6, -26); put(here, you ? clamp((stage - at("join") + 0.3) * 4) : 0, you ? world.spun(you.p, world.R * 1.01) : null, 14, -34);
 }
 
 // ---- what the word meets in each machine
@@ -220,6 +233,25 @@ function showStops() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); draw[now](g, w, h, calm ? 1.9 : world.time - since + 0.2);
 }
 
+// ---- the film
+$("film").addEventListener("click", (e) => { if (e.target === $("film")) $("film").close(); });
+$("film").addEventListener("close", () => $("movie").pause());
+for (const a of document.querySelectorAll("[data-film]")) a.onclick = (e) => {
+  e.preventDefault(); const v = $("movie"); v.src ||= innerWidth < 800 ? "blin-phone.mp4" : "blin.mp4"; $("film").showModal(); v.play().catch(() => {});
+};
+
+// ---- the chain, live
+let asked = false;
+function live() {
+  if (asked || stage < at("world")) return;
+  asked = true;
+  follow((block, ago) => {
+    const m = Math.round(ago / 60); $("block").textContent = block.toLocaleString("en");
+    $("pay").textContent = m < 120 ? `The pay was last written ${m < 2 ? "a moment" : `${m} minutes`} ago.` : "";
+    if ($("chain").hidden) { $("chain").hidden = false; fly.measure(); }
+  });
+}
+
 // ---- install
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("command").textContent); $("copy").textContent = "Copied"; }
@@ -228,49 +260,61 @@ $("copy").onclick = async () => {
 };
 
 // ---- one loop
-function measure() { wide = innerWidth > 800 && innerWidth > innerHeight; spots = sections.map((s) => [s.offsetTop, s.offsetHeight]); }
+const fly = flight(sections.map((s) => s.querySelector(".pin")));
+const TURN = {giant: [0.4, 0.56], line: [END + 0.02, END + 0.12]};  // the scenes with two texts: when the second takes the place of the first
+function measure() { wide = innerWidth > 800 && innerWidth > innerHeight; spots = sections.map((s) => [s.offsetTop, s.offsetHeight]); fly.measure(); }
+function where({scene, turn}) {  // -1: this text is still far ahead, 0: here, 1: gone
+  let x = (stage - scene) * (calm ? 1 : 1.9); const two = TURN[names[scene]];
+  if (two && x > -1 && x < 1) { const f = (local[names[scene]] - two[0]) / (two[1] - two[0]); x = turn ? Math.max(x, 0) + clamp((f - 0.4) / 0.6) - 1 : x < 0 ? x : Math.max(x, clamp(f / 0.6)); }
+  return calm ? Math.round(clamp(x, -1, 1)) : x;
+}
 function scrolled() {
   const v = innerHeight; let i = spots.findIndex(([a, h]) => y < a + h); if (i < 0) i = spots.length - 1;
   const [a, h] = spots[i]; stage = Math.min(spots.length - 1, i + clamp((y - (a + h - v)) / v));
   spots.forEach(([b, l], j) => { local[names[j]] = clamp((y - b) / Math.max(1, l - v)); });
   const u = names[i] === "line" ? local.line : i > at("line") ? 1 : 0, word = u >= END - 0.02;
   $("word").style.color = word ? "" : "transparent"; $("word").style.borderColor = word ? "transparent" : "";
-  const swap = smooth(clamp((u - END - 0.05) / 0.05));
-  $("one").style.opacity = 1 - swap; $("many").style.opacity = swap; $("one").inert = swap > 0.5; $("many").inert = swap <= 0.5;
 }
-let last = 0, slow = 0.016;
+let last = 0, slow = 0.016, rush = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
   if (now > 6000) slow = lerp(slow, dt, 0.008); if (slow > 0.026 && world.sharp > 0.5) { world.sharp -= 0.17; slow = 0.016; }  // a slow graphics card gets fewer pixels
-  if (!document.hidden) {
-    y = calm || Math.abs(scrollY - y) > innerHeight * 3 ? scrollY : lerp(y, scrollY, 1 - Math.exp(-dt * 9));
-    scrolled(); grow(dt);
-    world.time += calm ? 0 : dt; world.turn += calm ? 0 : dt * 0.07; world.fade = Math.min(1, world.fade + dt * 1.2); born = Math.min(1, born + dt / 2.6);
-    world.lit = lerp(world.lit, stage < at("world") + 0.5 ? clamp((range.value - 1.6) / 3.4, 0.03, 1) ** 1.6 : 0.8, 0.06);
+  if (!document.hidden && !$("film").open) {
+    const before = y; y = calm || Math.abs(scrollY - y) > innerHeight * 3 ? scrollY : lerp(y, scrollY, 1 - Math.exp(-dt * 7));
+    scrolled(); grow(dt); live(); play = broken.step(dt, breaking());
+    rush = calm ? 0 : lerp(rush, clamp(Math.abs(y - before) / dt / innerHeight / 2.2) * Math.sin((stage % 1) * Math.PI), 0.2);
+    world.time += calm ? 0 : dt; world.fade = Math.min(1, world.fade + dt * 1.2); born = Math.min(1, born + dt / 2.6);
+    world.lit = lerp(world.lit, stage < at("world") + 0.5 ? clamp((range.value - 1.6) / 3.4, 0.03, 1) ** 1.6 : stage < at("join") - 0.5 ? 0.8 : 0.16, 0.06);
+    const home = you ? smooth(clamp(stage - at("proof"))) : 0, turn = home && ((you.turn - world.turn) % 6.2832 + 9.4248) % 6.2832 - 3.1416;  // the globe shows where you are
+    world.turn += calm ? turn * home : dt * 0.07 * (1 - home) + turn * home * (1 - Math.exp(-dt * 3));
     const i = Math.floor(stage), k = stage - i, from = SCENE[names[i]], to = SCENE[names[i + 1]] ?? from;
     world.sparks.length = world.wires.length = 0;
     const part = (name) => (SCENE[names[i]] === name ? 1 - (from === to ? 0 : clamp(k * 2.5)) : to === name ? clamp(k * 2.5 - 1.5) : 0);
     const onLine = part("line"), onGlobe = part("globe"), onWake = part("wake");
     if (onLine) lineLights(onLine); if (onGlobe) globeLights(onGlobe); if (onWake) { wakeLights(onWake); if (awake) townLights(onWake, 90); }
-    const onTower = part("tower"), onRing = part("ring"); if (onTower) townLights(onTower, 110); if (onRing) ringLights(onRing * clamp(born * 3 - 2));
-    for (const [j, h] of Object.entries(hurt)) if (h.beam && onLine) for (let b = 0; b < 26; b++) world.spark([spot[j][0], tall[j] + b * 0.9 * h.beam, spot[j][1]], 2.2, IVORY, 0.35 * h.beam * onLine);
+    const onTower = part("tower"), onRing = part("ring"); if (onTower) townLights(onTower, 110); if (onRing) current(onRing * clamp(born * 3 - 2)); if (onGlobe && home) yourLights(onGlobe * home);
     const ball = from === "globe" ? 1 : to === "globe" ? smooth(clamp(k * 1.6 - 0.5)) : 0, cam = camera();
     const intro = born < 1 && stage < 1 && !calm;
     world.warm = names[i] === "wake" ? lerp(world.warm, awake ? 2.2 : 0.5, 0.05) : lerp(world.warm, 1, 0.05);
-    world.draw({from: intro ? "scatter" : from, to: intro ? "ring" : to, k: intro ? born : k, cam, tint: onLine, floor: 1 - ball, ball, lift: from === "tower" && to === "slices" ? 2 : 9, thick: ball ? lerp(cam.thick, 0.001, ball) : cam.thick});
+    world.draw({from: intro ? "scatter" : from, to: intro ? "ring" : to, k: intro ? born : k, cam, tint: onLine, floor: 1 - ball, ball, lift: from === to ? 0 : to === "slices" ? 2 : 9, order: intro || to === "slices" || to === "globe" ? -1 : 1, card: card(), rush, thick: ball ? lerp(cam.thick, 0.001, ball) : cam.thick});
+    fly.move(where, [(cam.shift[0] / 2 + 0.5) * innerWidth, (0.5 - cam.shift[1] / 2) * innerHeight]); document.body.classList.toggle("game", breaking());
     labels(); showStops();
   }
   requestAnimationFrame(frame);
 }
-addEventListener("pointermove", (e) => { document.body.style.cursor = world && breaking() && under(e.clientX, e.clientY) >= 0 ? "pointer" : ""; });
 addEventListener("resize", measure);
 
 measure(); scrolled(); showCrew(); showNetwork();
 try {
   const cities = await (await fetch("cities.json")).json();
   world = new World($("world"), {parts: LAYERS, kinds: CREW, cities, small: innerWidth < 800});
-  if (scrollY > innerHeight) born = 1;
-  showCrew(); $("world").addEventListener("webglcontextlost", () => document.documentElement.classList.add("still"));
+  current = streams(world, innerWidth < 800); broken = game({world, kinds: CREW, boxes, open: breaking, calm});
+  document.documentElement.classList.add("live"); measure(); if (scrollY > innerHeight) born = 1; if (!touched) { range.value = 2; showNetwork(); } findYou().catch(() => {});
+  showCrew(); $("world").addEventListener("webglcontextlost", still);
   requestAnimationFrame(frame);
-  window.blin = {world};  // for the pictures of the page
-} catch (e) { console.warn(e); document.documentElement.classList.add("still"); $("many").inert = false; }
+  window.blin = {world, CAMERA, boxes};  // for the pictures of the page
+} catch (e) { console.warn(e); still(); }
+function still() {  // no 3D: the words one after the other, over a picture
+  document.documentElement.classList.remove("live"); document.documentElement.classList.add("still");
+  document.querySelectorAll(".pin, .pin *").forEach((e) => { e.style.transform = e.style.opacity = e.style.visibility = ""; });
+}

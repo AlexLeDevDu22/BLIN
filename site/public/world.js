@@ -15,8 +15,9 @@ const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return 
 const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-function view(eye, to) {
-  const z = norm([eye[0] - to[0], eye[1] - to[1], eye[2] - to[2]]), x = norm(cross([0, 1, 0], z)), y = cross(z, x);
+function view(eye, to, roll) {
+  const z = norm([eye[0] - to[0], eye[1] - to[1], eye[2] - to[2]]), a = norm(cross([0, 1, 0], z)), b = cross(z, a), c = Math.cos(roll), s = Math.sin(roll);
+  const x = a.map((v, i) => v * c + b[i] * s), y = b.map((v, i) => v * c - a[i] * s);
   return [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1];
 }
 function times(a, b) {
@@ -29,8 +30,13 @@ function lens(fov, aspect, near, far, sx, sy) {  // sx, sy: where the middle of 
   return [f / aspect, 0, 0, 0, 0, f, 0, 0, -sx, -sy, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
 }
 
-// The ring over the machines: a rope of 8 strands. A block of it is (angle round the ring, angle round the rope, distance).
-const RING = 25, TWIST = 5, STRANDS = 8, MIDDLE = 25, TILT = 1.02, SPIN = 0.035, ROLL = 0.09;
+// The ring over the machines: a rope of 8 strands, that turns one way, as the current that the machines feed. A block of it is (angle round the ring, angle round the rope, distance).
+const RING = 25, TWIST = 5, STRANDS = 8, MIDDLE = 25, TILT = 1.02, SPIN = -0.04, ROLL = -0.05;
+/** Where a stream enters the ring, at this angle, and the way the current goes there. */
+export function mouth(th) {
+  const c = Math.cos(TILT), s = Math.sin(TILT), r = RING + 2.9, z = Math.sin(th) * r, w = -Math.cos(th);
+  return {at: [Math.cos(th) * r, MIDDLE - z * s, z * c], way: [Math.sin(th), -w * s, w * c]};
+}
 export function rope(a, b, d, time) {  // the same as rope() below, for the lights
   const th = a + time * SPIN, ph = b + a * TWIST + time * ROLL, x = Math.cos(th) * (RING + d * Math.cos(ph)), y = d * Math.sin(ph), z = Math.sin(th) * (RING + d * Math.cos(ph)), c = Math.cos(TILT), s = Math.sin(TILT);
   return [x, y * c - z * s + MIDDLE, y * s + z * c];
@@ -47,8 +53,9 @@ const BLOCK = [HEAD + `
 layout(location=0) in vec3 p; layout(location=1) in vec3 n;
 layout(location=2) in vec3 a; layout(location=3) in vec3 sa; layout(location=4) in vec4 ca;
 layout(location=5) in vec3 b; layout(location=6) in vec3 sb; layout(location=7) in vec4 cb;
-layout(location=8) in vec3 id;  // a number of its own, its part of the model (-1: a machine), its floor
-uniform mat4 M; uniform float k, lift, time, lit, turn, tint, mirror; uniform vec3 globe; uniform vec2 ring; uniform vec4 part[16];
+layout(location=8) in vec3 id;  // a number of its own, its part of the model (-1: a machine; -2, -3...: the foot of a part), its floor
+uniform mat4 M; uniform float k, lift, time, lit, turn, tint, mirror, order, card; uniform vec3 globe; uniform vec2 ring;
+uniform vec4 part[16], heart[16];  // part: its light, burst (0 to 1.5), lies, comes (1 to 0). heart: its middle
 out vec3 q, half_, nn, wn, wp; out vec4 col; out float seed, bad; flat out float model;
 // a place, with the way up and the way along of a block that stands there
 void place(vec3 v, float g, float r, out vec3 at, out vec3 up, out vec3 along) {
@@ -63,15 +70,28 @@ void place(vec3 v, float g, float r, out vec3 at, out vec3 up, out vec3 along) {
     at = T * at + vec3(0., ${MIDDLE}., 0.); up = T * up; along = T * along; }
 }
 void main() {
-  float t = clamp(k * 1.7 - id.x * .7, 0., 1.); t = t * t * (3. - 2. * t);
+  // order: the layers move one after the other, from the first (1) or from the last (-1); 0: all together
+  bool one = order != 0. && id.y >= 0.; float turn_ = (order > 0. ? id.z / 93. : 1. - id.z / 93.) + id.x * .06;
+  float t = clamp(one ? k * 2.3 - turn_ * 1.226 : k * 1.7 - id.x * .7, 0., 1.); t = t * t * (3. - 2. * t);
   vec3 pa, ua, la, pb, ub, lb; place(a, globe.x, ring.x, pa, ua, la); place(b, globe.y, ring.y, pb, ub, lb);
   vec3 at = mix(pa, pb, t), s = mix(sa, sb, t), Y = normalize(mix(ua, ub, t) + 1e-4), X = mix(la, lb, t); X = normalize(X - Y * dot(X, Y) + 1e-4); vec3 Z = cross(X, Y);
   col = mix(ca, cb, t); seed = id.x; bad = 0.; model = id.y;
-  float mid = sin(t * 3.14159);
-  at.y += mid * lift * (.35 + id.x); at.xz += mid * lift * .4 * vec2(sin(id.x * 60.), cos(id.x * 60.));
+  float mid = sin(t * 3.14159) * (id.y < 0. ? max(globe.x, globe.y) : 1.);  // the machines leave the floor only for the globe
+  at.y += mid * lift * (.35 + id.x); at.xz += mid * lift * (one ? .08 : .4) * vec2(sin(id.x * 60.), cos(id.x * 60.));
   if (id.y >= 0.) {  // the work goes through the layers, one after the other
-    float wave = max(0., 1. - abs(fract(id.z / 93. - time * .09) - .5) * 9.); col.a += wave * wave * .9 * (1. - tint);
-    if (tint > 0.) { vec4 w = part[int(id.y)]; at.y += w.y * tint; s *= mix(1., w.w, tint); col.a += w.x * tint; bad = w.z * tint; } }
+    float wave = max(0., 1. - abs(fract(id.z / 93. + time * (mix(ring.x, ring.y, t) > .5 ? .09 : -.09)) - .5) * 9.); col.a += wave * wave * .9 * (1. - tint);
+    if (id.z < 5.) col = mix(col, vec4(1., .72, .25, .9), card); else col.rgb *= 1. - .6 * card;  // what one graphics card holds
+    if (tint > 0.) {
+      vec4 w = part[int(id.y)]; col.a += w.x * tint; bad = w.z * tint;
+      float B = min(w.y, 1.) * tint, r1 = fract(id.x * 31.), r2 = fract(id.x * 57.), C = clamp(w.w * 1.7 - r2 * .7, 0., 1.) * tint;
+      if (B > 0.) {  // it bursts, and its layers fall on the floor
+        vec2 away = normalize(at.xz - heart[int(id.y)].xz + (vec2(r1, r2) - .5) * 5.);
+        at.xz += away * B * (2.5 + 13. * r1); at.y = at.y * (1. - B * B) + 4. * B * (1. - B) * (2. + 9. * r2) + .14 * B * B;
+        Y = normalize(Y + X * sin(r1 * 40.) * B * (1. - B) * 5.); X = normalize(X - Y * dot(X, Y)); Z = cross(X, Y);
+        s *= 1. - clamp((w.y - 1.) * 2., 0., 1.); col.rgb *= 1. - .5 * B; bad *= 1. - B; }
+      if (C > 0.) at += vec3((r1 - .5) * 26., 5. + 9. * r2, -75.) * C * C;  // the layers of the next machine come from the horizon
+    } }
+  else if (id.y < -1.5 && tint > 0.) { vec4 w = part[int(-id.y - 1.5)]; at.y -= 1.8 * max(min(w.y, 1.), w.w) * tint; }
   float g = mix(globe.x, globe.y, t);  // how much this block belongs to the globe
   if (g > 0.) { float on = step(id.x, lit); s *= mix(vec3(1.), mix(vec3(.6, .3, .6), vec3(1.), on), g); at += Y * s.y * .5 * g; col = mix(col, vec4(mix(vec3(.16, .23, .34), col.rgb, on), mix(.0, col.a, on)), g); }
   half_ = s * .5; q = p * s; nn = n; mat3 B = mat3(X, Y, Z); wn = B * n; wp = at + B * q;
@@ -108,9 +128,9 @@ void main() {
 }`];
 const SKY = [HEAD + `
 layout(location=0) in vec2 p; out vec2 u; void main() { u = p; gl_Position = vec4(p, 1., 1.); }`, HEAD + `
-in vec2 u; uniform vec3 fog, high; uniform vec2 at; uniform float aspect, ball, time; out vec4 o;
+in vec2 u; uniform vec3 fog, high; uniform vec2 at; uniform float aspect, ball, time, roll; out vec4 o;
 void main() {
-  vec2 d = (u - at) * vec2(aspect, 1.); float up = max(u.y - at.y, 0.);
+  vec2 d = (u - at) * vec2(aspect, 1.); d = vec2(d.x * cos(roll) - d.y * sin(roll), d.x * sin(roll) + d.y * cos(roll)); float up = max(d.y, 0.);
   vec3 plain = mix(high, fog, exp(-up * 1.9)) + vec3(.10, .055, .02) * exp(-up * 7.) * (1. - exp(-up * 30.)) * exp(-d.x * d.x * .5);
   vec3 c = mix(plain, mix(high * .7, fog * .8, exp(-dot(d, d) * .8)), ball);
   for (int i = 0; i < 2; i++) {
@@ -159,8 +179,11 @@ const BLUR = [HEAD + PASS, HEAD + `
 in vec2 u; uniform sampler2D t; uniform vec2 d; uniform float cut; out vec4 o;
 void main() { vec3 c = vec3(0.); float s = 0.; for (int i = -6; i <= 6; i++) { float w = exp(-float(i * i) / 14.); c += max(texture(t, u + d * float(i)).rgb - cut, 0.) * w; s += w; } o = vec4(c / s, 1.); }`];
 const LAST = [HEAD + PASS, HEAD + `
-in vec2 u; uniform sampler2D t, b, b2; uniform float fade; out vec4 o;
-void main() { vec3 c = texture(t, u).rgb + texture(b, u).rgb * .55 + texture(b2, u).rgb * .75; float m = max(max(c.r, c.g), c.b) + 1e-4, to = 1. - exp(-m * 1.22);
+in vec2 u; uniform sampler2D t, b, b2; uniform float fade, rush; uniform vec2 to_; out vec4 o;
+void main() {
+  vec3 c = texture(t, u).rgb;
+  if (rush > .01) { vec2 d = (u - to_) * rush * .16; c *= .22; for (int i = 1; i < 9; i++) c += texture(t, u - d * float(i) / 8.).rgb * .0975; }  // speed
+  c += texture(b, u).rgb * .55 + texture(b2, u).rgb * .75; float m = max(max(c.r, c.g), c.b) + 1e-4, to = 1. - exp(-m * 1.22);
   c = mix(c * to / m, vec3(to), smoothstep(1.6, 6., m) * .6); vec2 d = u - .5; c *= 1. - dot(d, d) * .5;
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5) - .5; o = vec4((c + n * .014) * fade, 1.); }`];
 
@@ -171,8 +194,8 @@ export class World {
   constructor(canvas, {parts, kinds, cities, small}) {
     const gl = this.gl = canvas.getContext("webgl2", {antialias: false, alpha: false, powerPreference: "high-performance"});
     if (!gl) throw new Error("no WebGL 2");
-    Object.assign(this, {canvas, parts, kinds, small, count: TOWER + (small ? 900 : 1900), time: 0, turn: 2.2, lit: 0.2, fade: 0, warm: 1, sharp: 1, sparks: [], wires: [], part: new Float32Array(64)});
-    for (let i = 0; i < 16; i++) this.part[i * 4 + 3] = 1;
+    Object.assign(this, {canvas, parts, kinds, small, count: TOWER + (small ? 900 : 1900), time: 0, turn: 2.2, lit: 0.2, fade: 0, warm: 1, sharp: 1, sparks: [], wires: [], part: new Float32Array(64), heart: new Float32Array(64)});
+    parts.forEach((n, i) => { const [x, z] = road(i, parts.length); this.heart.set([x, 0.9 + n * RISE / 2, z, 0], i * 4); });
     this.programs = Object.fromEntries(Object.entries({BLOCK, FLOOR, SKY, BALL, AIR, SPARK, WIRE, BLUR, LAST}).map(([k, v]) => [k, this.program(...v)]));
     this.sphere(cities);
     this.scenes = {scatter: this.scatter(), ring: this.ring(), tower: this.tower(), slices: this.slices(), line: this.line(), wake: this.tower(), globe: this.globe()};
@@ -202,7 +225,7 @@ export class World {
   ring() {  // one thing made of many: each strand is held by machines of every kind, one after the other
     const long = 2 * Math.PI / (TOWER / STRANDS), kinds = Object.values(KIND);
     return this.make((i, f) => {
-      const s = i % STRANDS, j = Math.floor(i / STRANDS), a = (j + 0.5) * long, held = Math.floor(j / 31 + s * 2.6), loose = rnd(i * 3.3) > 0.94, c = kinds[Math.floor(rnd(held * 5.7 + s * 13) * 4)];
+      const s = i % STRANDS, j = Math.floor(i / STRANDS), a = (j + 0.5) * long, held = Math.floor(j / 31 + s * 2.6), loose = rnd(i * 3.3) > 0.985, c = kinds[Math.floor(rnd(held * 5.7 + s * 13) * 4)];
       return [[a, s / STRANDS * 2 * Math.PI, 2.5 + rnd(held + s * 40) * 0.5 + (loose ? rnd(i) ** 2 * 5 : 0)], loose ? [0.16, 0.16, 0.16] : [long * RING * 1.02, 0.75, 1.5], [...c.map((v, x) => lerp(STEEL[x], v, 0.75)), loose ? 1.2 : 0.02 + (rnd(i * 1.9) > 0.92 ? 0.8 : 0)]];
     }, (i) => this.plain(i));
   }
@@ -302,7 +325,7 @@ export class World {
       box.push(...(sign > 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c]).flat());
     }
     const ids = new Float32Array(this.count * 3);
-    for (let i = 0; i < this.count; i++) { const f = Math.floor(i / 64); ids.set(i < TOWER ? [rnd(i * 1.37), this.partOf(f)[0], f] : [rnd(i * 1.37), -1, 0], i * 3); }
+    for (let i = 0; i < this.count; i++) { const f = Math.floor(i / 64); ids.set(i < TOWER ? [rnd(i * 1.37), this.partOf(f)[0], f] : [rnd(i * 1.37), i - TOWER < this.parts.length ? TOWER - i - 2 : -1, 0], i * 3); }
     const ball = [], N = 48;
     for (let i = 0; i < N; i++) for (let j = 0; j < N * 2; j++) {
       const at = (a, b) => { const t = a / N * Math.PI, f = b / N * Math.PI; return [Math.sin(t) * Math.cos(f), Math.cos(t), Math.sin(t) * Math.sin(f)]; };
@@ -356,18 +379,18 @@ export class World {
   }
 
   /** from, to: names of scenes, k: 0 to 1 between them. cam: {eye, to, fov, shift}. */
-  draw({from, to, k, cam, tint = 0, lift = 9, floor = 1, ball = 0, thick = 0.0058}) {
+  draw({from, to, k, cam, tint = 0, lift = 9, floor = 1, ball = 0, thick = 0.0058, order = 0, card = 0, rush = 0}) {
     this.resize();
     const gl = this.gl, {w, h} = this, fog = [0.045, 0.088, 0.155], high = [0.012, 0.024, 0.048];
     const dx = cam.to[0] - cam.eye[0], dz = cam.to[2] - cam.eye[2], sky = (cam.to[1] - cam.eye[1]) / Math.hypot(dx, dz) / Math.tan(cam.fov / 2);  // the horizon is this far under the middle
-    this.M = times(lens(cam.fov, this.aspect, 1, 600, ...cam.shift), view(cam.eye, cam.to));
+    this.M = times(lens(cam.fov, this.aspect, 1, 600, ...cam.shift), view(cam.eye, cam.to, cam.roll));
     const common = {M: this.M, eye: cam.eye, fog, thick, time: this.time, aspect: this.aspect};
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.targets[0].fb);
     gl.viewport(0, 0, w, h); gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.depthMask(true); gl.disable(gl.BLEND);
     gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
     gl.bindVertexArray(this.plainVao);
     gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.disable(gl.DEPTH_TEST);
-    this.use("SKY", {...common, high, ball, at: [cam.shift[0], cam.shift[1] - (1 - ball) * sky]}); this.attribute(0, this.mesh.quad, 2); gl.disableVertexAttribArray(1); gl.drawArrays(gl.TRIANGLES, 0, 6);
+    this.use("SKY", {...common, high, ball, roll: cam.roll, at: [cam.shift[0], cam.shift[1] - (1 - ball) * sky]}); this.attribute(0, this.mesh.quad, 2); gl.disableVertexAttribArray(1); gl.drawArrays(gl.TRIANGLES, 0, 6);
     gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     const blocks = (mirror) => {
       gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE); gl.cullFace(mirror < 0 ? gl.FRONT : gl.BACK); gl.bindVertexArray(this.vao);
@@ -375,7 +398,7 @@ export class World {
       const [A, B] = [this.buffers[from], this.buffers[to]];
       [[2, A.at, 3], [3, A.size, 3], [4, A.col, 4], [5, B.at, 3], [6, B.size, 3], [7, B.col, 4], [8, this.mesh.ids, 3]].forEach(([i, b, n]) => this.attribute(i, b, n, 0, 0, 1));
       const is = (name) => [from === name ? 1 : 0, to === name ? 1 : 0];
-      this.use("BLOCK", {...common, k, lift, tint, mirror, shade: floor, turn: this.turn, lit: this.lit, globe: [...is("globe"), this.up], ring: is("ring"), part: this.part});
+      this.use("BLOCK", {...common, k, lift, tint, mirror, order, card, heart: this.heart, shade: floor, turn: this.turn, lit: this.lit, globe: [...is("globe"), this.up], ring: is("ring"), part: this.part});
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, this.count);
       gl.cullFace(gl.BACK); gl.bindVertexArray(this.plainVao); gl.enable(gl.BLEND);
     };
@@ -413,7 +436,7 @@ export class World {
     quad("BLUR", two.fb, two.w, two.h, {d: [0, 1.3 / two.h], cut: 0}, [["t", one.tex]]);
     quad("BLUR", three.fb, three.w, three.h, {d: [1.4 / three.w, 0], cut: 0}, [["t", two.tex]]);
     quad("BLUR", four.fb, four.w, four.h, {d: [0, 1.4 / four.h], cut: 0}, [["t", three.tex]]);
-    quad("LAST", null, w, h, {fade: this.fade}, [["t", full.tex], ["b", two.tex], ["b2", four.tex]]);
+    quad("LAST", null, w, h, {fade: this.fade, rush, to_: cam.shift.map((v) => v / 2 + 0.5)}, [["t", full.tex], ["b", two.tex], ["b2", four.tex]]);
   }
   spark(p, size, c, a = 1) { this.sparks.push(...p, size, ...c, a); }
   wire(a, b, c, x, y = x) { this.wires.push(...a, 1, ...c, x, ...b, 1, ...c, y); }
