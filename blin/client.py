@@ -102,14 +102,18 @@ class View:
             self.said, self.said_at = kind, time.monotonic()
             print(f"[{time.strftime('%H:%M:%S')}] {title}{': ' + text if text else ''}{self.totals()}", flush=True)
 
+    def mine(self) -> dict | None:
+        """This device, as the validator sees it. One that left stays listed for a while as offline, without most of its fields."""
+        return next((d for d in self.state["devices"] if d["hotkey"] == self.me and d["role"] != "offline"), None) if self.state else None
+
     def totals(self) -> str:
-        d = next((d for d in self.state["devices"] if d["hotkey"] == self.me), None) if self.state else None
+        d = self.mine()
         return f" ({self.holder.tokens:,} tokens computed, {d['audits_ok']} audits passed)" if d and self.holder else ""
 
     def follow(self, state: dict):
         """The network's state, as the validator publishes it: says what this device does now."""
         self.state = state
-        d = next((d for d in state["devices"] if d["hotkey"] == self.me), None)
+        d = self.mine()
         model = state.get("model_name", "the model")
         if d is None or (self.holder and self.holder.loading):
             return
@@ -150,9 +154,8 @@ class View:
         head.add_column(justify="right")
         head.add_row(Text("BLIN", style="bold #F4EBDA"), Text.assemble((" Test version. Points have no value. ", "#EDBE4F on #2A2412")))
         rows = [head, Text(""), Text(f"My {self.name}", style="bold #F4EBDA"), self.status(), Text(self.text, style="#9AA8BE")]
-        s, d = self.state, None
+        s, d = self.state, self.mine()
         if s:
-            d = next((d for d in s["devices"] if d["hotkey"] == self.me), None)
             n = s["n_layer"]
             if d and d.get("layers"):
                 a, b = d["layers"]

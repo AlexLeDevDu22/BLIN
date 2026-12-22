@@ -117,6 +117,17 @@ try:
 except KeyboardInterrupt:
     pass
 
+# a client that comes back is still listed as offline, without its points: the live view must go on
+from rich.console import Console
+from rich.spinner import Spinner
+view = terminal.View(False, "Test")
+view.me, view.console, view.spinner = "me", Console(file=open(os.devnull, "w"), width=80), Spinner("dots")
+view.say("Connecting")
+view.follow({"n_layer": 24, "lines": [], "devices": [{"name": "Mac", "device": "M5", "uid": 1, "hotkey": "me", "role": "offline",
+             "score": 0, "audits_ok": 3, "audits_failed": 0, "banned": False, "weight": None, "incentive": None}]})
+view.console.print(view.panel())
+assert view.title == "Connecting"
+
 # what this client does with the frames of the validator, several at once, on layers that return zeros
 shard = terminal.Counting("llama", 1, 0)
 shard.engine = Namespace(first=True, run=lambda jobs: [np.zeros((len(j["x"]), 32), np.float32) for j in jobs])
