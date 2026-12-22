@@ -223,6 +223,8 @@ class Validator:
         self.incentive = {n.uid: round(n.incentive, 4) for n in mg}
         self.my_uid, self.owner_uid = self.uids.get(self.hotkey), self.uids.get(mg.owner_hotkey)
         self.onchain = {int(k): round(v, 4) for k, v in rows.get(self.my_uid, {}).items()}
+        if self.weights_block is None and self.onchain:  # it restarts: an epoch lasts as long as before, or the scores forget faster
+            self.weights_block = next(n.last_update for n in mg if n.uid == self.my_uid)
         for hk, s in self.scores.items():
             s.uid = self.uids.get(hk)
         for w in self.router.workers:

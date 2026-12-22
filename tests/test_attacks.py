@@ -348,6 +348,13 @@ async def come_back():
     new = again.score(Device("b", 0, 24))
     assert new == Score() and not again.router.trusted(Device("b", 0, 24))
 
+    async def chain(_):  # it wrote weights 60 blocks ago
+        metagraph = type("Metagraph", (list,), {"block": 1000, "owner_hotkey": "owner"})
+        return metagraph([Namespace(hotkey="me", uid=3, incentive=0.0, last_update=940)]), {3: {5: 1.0}}
+    again.hotkey, again.netuid, again.chain, again.weights_block = "me", 7, chain, None
+    await again.refresh()
+    assert again.weights_block == 940, "short epochs until the chain takes weights again: the scores forget the past in minutes"
+
 
 async def frame():
     """Send the network texts that suit no chip, to get honest devices banned: small errors count on our own questions only.

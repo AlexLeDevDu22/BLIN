@@ -138,7 +138,7 @@ BLIN is subnet **733** on Bittensor's public testnet. Its tokens are worthless, 
 ```bash
 brew install cloudflared                  # the validator's public address, from behind a home router
 uv run python -m blin.devices             # once: a wallet for your devices, registered on the subnet
-scripts/testnet.sh up                     # validator and its public address on chain
+scripts/testnet.sh up                     # validator and its public address on chain, while this Mac stays open
 scripts/testnet.sh local                  # three clients on this Mac, when no other device is there
 PI=user@host scripts/testnet.sh pi        # a Raspberry Pi joins with the test client, from any network
 ```
