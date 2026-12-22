@@ -1,459 +1,408 @@
 "use strict";
-// The edit: every scene, its words, its camera, and what the music should underline. 120 beats a minute:
-// a beat is 0.5 s, a bar is 2 s, and every scene starts on a bar. FOOTAGE comes from build.py.
+// The film: every scene, its words, its camera, and what the music underlines. 120 beats a minute: a beat is 0.5 s, a bar
+// 2 s, and every scene starts on a bar. FOOTAGE, MODELS, REGION and STEPS come from build.py. Every figure shown is
+// measured, or says on screen that it is simulated, calculated or a test.
 
 const SCENES = [], N = 24;
 const scene = (id, d, enter, build) => SCENES.push({id, d, enter, build});
 const CENTER = {x: 0, w: W, align: "center"};
-const IDEA = [["laptop", 11], ["raspberry-pi", 6], ["phone", 7]];
-const group = (i, parts) => { let g = 0, n = parts[0][1]; while (i >= n) n += parts[++g][1]; return g; };
 const all = (list, t) => list.forEach((x) => x.draw(t));
+const line = (i, u = 46, n = N) => (i - (n - 1) / 2) * u;
+const MUTED = "#9DAEC4", PASS = "#5DD39E", FAIL = "#FF6363";
+const KIND = {...C, "old-pc": "#5C82F5"};
 
-class Caption {  // a title and a line at the bottom of the footage
-  constructor(el, title, sub, at, out, opt = {}) {
-    this.at = at; this.out = out;
-    this.a = new Words(el, title, {x: 90, y: sub ? 846 : 892, w: 1740, size: 84, at, out, ...opt});
-    this.b = sub ? new Words(el, sub, {x: 94, y: 950, w: 1740, size: 37, body: true, at: at + 0.35, out: out + 0.05, step: 0.02, dur: 0.4}) : null;
-  }
-  draw(t) { this.a.draw(t); this.b?.draw(t); }
+const title = (el, text, at, out, o = {}) => new Words(el, text, {x: 110, y: 70, w: 1700, size: 82, at, out, step: 0.045, dur: 0.5, ...o});
+const sub = (el, text, at, out, o = {}) => new Words(el, text, {x: 113, y: 172, w: 1720, size: 38, body: true, at, out, step: 0.018, dur: 0.35, color: MUTED, ...o});
+// a box of HTML that slides in at `at`
+function box(el, html, at, out, style = {}, from = [0, 40]) {
+  const e = add(el, "div", "", html, {position: "absolute", ...style}), base = style.transform || "";
+  return {el: e, draw(t) { const k = seg(t, at, 0.6), o = seg(t, out, 0.3, E.in); e.style.opacity = t < at ? 0 : clamp(k * 1.4) * (1 - o); e.style.transform = `${base} translate(${from[0] * (1 - k)}px, ${from[1] * (1 - k)}px)`; }};
 }
-const scrim = (el, caps) => { const s = add(el, "div", "scrim"); return {draw(t) { s.style.opacity = Math.max(...caps.map((c) => hold(t, c.at - 0.2, c.out + 0.1, 0.35))); }}; };
-function tag(el, text, at, out, c = C.gold) {
-  const e = add(el, "div", "tag", text, {"--c": c});
-  return {el: e, draw(t) { const k = hold(t, at, out, 0.5); e.style.opacity = k; e.style.transform = `translateX(${(k - 1) * 80}px)`; }};
-}
-// footage that swoops in from the depth at `at`
-const swoop = (at, side = 1) => [[at, [26, -24 * side, 0.55]], [at + 1.3, [0, 0, 1], E.out]];
-const line = (i, u = 46) => (i - (N - 1) / 2) * u;
+const note = (el, text, at, out) => box(el, text, at, out, {left: 113, bottom: 44, font: "400 25px/1.3 var(--body)", color: MUTED, width: 1700}, [0, 12]);
+const flow = (from, to, t, {every = 0.5, dur = 1, n = 60, start = 0, stop = 1e9, y = 0, z = 0, c = WHITE, size = 190} = {}) => {
+  const out = [];
+  for (let s = 0; s < n; s++) { const st = start + s * every, q = (t - st) / dur; if (st < stop && q > 0 && q < 1) out.push({x: lerp(from, to, q), y, z, c, size, tail: 260, a: Math.min(1, q * 8, (1 - q) * 8)}); }
+  return out;
+};
+function canvas(el) { const c = add(el, "canvas"); c.width = W; c.height = H; return c.getContext("2d"); }
+function dot(g, x, y, d, c, a = 1) { g.globalAlpha = a; g.drawImage(glow(c), x - d / 2, y - d / 2, d, d); g.globalAlpha = 1; }
 
-// ---------------------------------------------------------------- 1. the problem
+// behind figures: the same glass, far away, with words going through
+function backdrop(el, tint = "#5C7196") {
+  const g = new Glass(el); g.el.style.opacity = 0.34;
+  return (t) => { const sp = flow(-2100, 2100, t, {every: 0.5, dur: 2.4, start: -2.4}), pl = [...Array(34).keys()].map((i) => ({x: line(i, 110, 34), h: 760, w: 460, th: 10, c: rgb(tint), a: 0.13})); pl.forEach((p) => p.lit = near(p, sp, 110) * 0.4); g.draw({yaw: 0.95 - t * 0.018, pitch: 0.1, dist: 2500 - t * 18, cy: 640}, pl, sp); };
+}
+
+// ---------------------------------------------------------------- 1. the problem: flying through a giant model
 scene("hook", 10, "cut", (el, cue) => {
-  const g = new Glass(el), where = [["laptop", "laptop.", 2], ["phone", "phone.", 2.5], ["raspberry-pi", "Raspberry Pi.", 3]], say = [
-    new Words(el, "The best open AI models", {...CENTER, y: 450, size: 150, at: 0.2, out: 1.75, step: 0.06}),
-    new Words(el, "don't fit in your", {...CENTER, y: 640, size: 120, at: 1.9, out: 4, step: 0.03, dur: 0.35}),
-    ...where.map(([c, w, at], i) => new Words(el, w, {...CENTER, y: 780, size: 190, at, out: where[i + 1]?.[2] - 0.28 || 4, step: 0.03, dur: 0.3, kind: "slam", color: C[c]})),
-    new Words(el, "They fit in all of them.", {...CENTER, y: 690, size: 150, at: 4.25, out: 5.6, step: 0.04}),
-    new Words(el, "Together.", {...CENTER, y: 130, size: 220, at: 6, out: 8.4, kind: "slam"})];
-  const icons = where.map(([n]) => new Icon(el, n, W / 2, 370, 460, 0.7));
-  where.forEach(([, , t]) => cue(t, "hit", 0.55)); cue(0.1, "drone"); cue(4.25, "tick"); cue(6, "hit", 0.9); cue(6.5, "riser", 3.4); cue(9.2, "whoosh");
-  const order = [...Array(N).keys()].sort((a, b) => noise(a) - noise(b));
+  const g = new Glass(el), say = [
+    new Words(el, "397 billion parameters.", {...CENTER, y: 440, size: 170, at: 0.05, out: 1.75, step: 0.05, dur: 0.35, kind: "slam"}),
+    new Words(el, "400 GB of memory.", {...CENTER, y: 440, size: 190, at: 2, out: 3.75, step: 0.05, dur: 0.35, kind: "slam"}),
+    new Words(el, "It fits in none of your devices.", {...CENTER, y: 720, size: 118, at: 4, out: 5.75, step: 0.04, dur: 0.35}),
+    new Words(el, "So we split it.", {...CENTER, y: 420, size: 230, at: 6, out: 9.5, step: 0.09, dur: 0.4, kind: "slam"})];
+  const kinds = ["phone", "laptop", "raspberry-pi", "gaming-pc"], icons = kinds.map((n) => new Icon(el, n, 0, 0, 260, 0.8)), names = Object.keys(C).slice(0, 6);
+  [0.05, 2, 6].forEach((t, i) => cue(t, "hit", [0.8, 0.8, 1][i])); [4, 4.25, 4.5, 4.75].forEach((t) => cue(t, "tick")); cue(4.6, "riser", 1.4); cue(9.3, "whoosh");
   return (t) => {
     all(say, t);
-    icons.forEach((ic, j) => {
-      const at = where[j][2], end = where[j + 1]?.[2] ?? 9, row = seg(t, 4.1, 0.5), away = seg(t, 5.4, 0.45, E.in), seen = t >= at && (t < end || t >= 4.1) ? 1 : 0;
-      ic.draw({drawn: t < 4 ? seg(t, at, 0.35, E.io) : 1, a: seen * (1 - away), x: lerp(W / 2, 520 + 440 * j, row), y: 370 + away * 130, s: lerp(1, 0.66, row) * (1 - 0.06 * Math.exp(-(t - at) * 6)) * (1 - away * 0.5)});
-    });
-    const fly = seg(t, 8.6, 1.4, E.in), plates = [], sparks = [];
-    for (let i = 0; i < N; i++) {
-      const k = seg(t, 5.4 + order[i] * 0.035, 0.8, E.out), c = rgb(C[IDEA[group(i, IDEA)][0]]);
-      plates.push({x: line(i), y: (1 - k) * (500 * (noise(i + 9) - 0.3)), z: (1 - k) * 1600 * (noise(i + 40) - 0.2), h: 330, w: 240, c, a: clamp(k * 2) * (t > 5.4 ? 1 : 0)});
+    icons.forEach((ic, j) => ic.draw({drawn: seg(t, 4 + j * 0.25, 0.35, E.io), a: t > 4 + j * 0.25 ? 1 - seg(t, 5.7, 0.25, E.in) : 0, x: 420 + j * 360, y: 480}));
+    const burst = seg(t, 6, 3.4, E.soft), plates = [], sparks = [];
+    for (let i = 0; i < 60; i++) {
+      const n1 = noise(i) - 0.5, n2 = noise(i + 70) - 0.5, n3 = noise(i + 140) - 0.5, c = mix(rgb("#7F95B5"), rgb(C[names[i % 6]]), seg(t, 6, 0.5));
+      plates.push({x: line(i, 90, 60) + n1 * 1500 * burst, y: n2 * 2100 * burst, z: n3 * 2600 * burst, h: 720 - 330 * burst, w: 560 - 260 * burst, th: 10, c, a: seg(t, i * 0.004, 0.3) * (t > 4 && t < 6 ? lerp(1, 0.16, seg(t, 3.8, 0.4)) : 0.85), lit: 0.75 * Math.exp(-Math.max(0, t - 6) * 2) * (t > 6 ? 1 : 0)});
     }
-    for (let s = 0; s < 22; s++) { const st = 6.3 + 3 * (1 - (1 - s / 22) ** 1.7), q = (t - st) / 0.9; if (q > 0 && q < 1) sparks.push({x: lerp(-900, 900, q), c: WHITE, size: 190, tail: 260, a: Math.min(1, q * 8, (1 - q) * 8)}); }
-    if (t < 2) sparks.push({x: lerp(-420, 420, t / 2), y: -190, c: WHITE, size: 150, tail: 300 * clamp(t), a: clamp(t * 2) * (1 - seg(t, 1.6, 0.3, E.lin))});
-    plates.forEach((p) => p.lit = near(p, sparks));
-    g.draw({yaw: lerp(t < 2 ? 0 : 0.62 + (t - 5.4) * 0.05, 1.5, fly), pitch: 0.14 * (1 - fly), dist: lerp(t < 2 ? 1500 : 1480, 260, fly), cy: 610, x: lerp(0, -380, fly)}, plates, sparks, {floor: t > 5.4 ? -185 : null});
+    if (t < 6) sparks.push(...flow(-2900, 2900, t, {every: 0.25, dur: 1.3, start: -1.3, size: 260}));
+    plates.forEach((p) => p.lit = Math.max(p.lit, near(p, sparks, 120)));
+    g.el.style.opacity = t < 4 ? 0.5 : t < 6 ? 0.8 : 0.72;
+    g.draw({yaw: keys([[0, 1.32], [2, 1.05], [4, 0.6], [6, 0.52], [10, 0.86]], t), pitch: keys([[0, 0.02], [4, 0.2], [10, 0.1]], t), dist: keys([[0, 900], [2, 1700], [4, 3600], [6, 3000], [9.2, 2300], [10, 900, E.in]], t), x: keys([[0, -1500], [2, -300], [4, 0], [10, 0]], t), cy: 540}, plates, sparks);
   };
 });
 
 // ---------------------------------------------------------------- 2. the name
 scene("title", 6, "flash", (el, cue) => {
   const g = new Glass(el), say = [
-    new Words(el, "B L I N", {...CENTER, y: 250, size: 440, at: 0, step: 0.06, dur: 0.45, kind: "slam", out: 5.7}),
-    new Words(el, "One AI model. Many everyday devices.", {...CENTER, y: 720, size: 84, at: 1, out: 5.7, step: 0.06}),
-    new Words(el, "Bittensor Lightweight Intelligence Network", {...CENTER, y: 838, size: 42, body: true, at: 2, out: 5.7, step: 0.05, color: "#9DAEC4"})];
-  const pill = add(el, "div", "pill", "Subnet 733 on Bittensor testnet", {left: W / 2, top: 934});
-  cue(0, "drop"); cue(1, "tick"); cue(3, "hit", 0.5);
-  const names = Object.keys(C).slice(0, 6);
+    new Words(el, "B L I N", {...CENTER, y: 230, size: 440, at: 0, step: 0.05, dur: 0.4, kind: "slam"}),
+    new Words(el, "A distributed inference engine,", {...CENTER, y: 700, size: 78, at: 0.75, step: 0.05}),
+    new Words(el, "made of the devices people already own.", {...CENTER, y: 790, size: 78, at: 1.25, step: 0.05})];
+  const pill = add(el, "div", "pill", "Bittensor testnet, subnet 733", {left: W / 2, top: 930}), names = Object.keys(C).slice(0, 6);
+  cue(0, "drop"); cue(3, "hit", 0.5);
   return (t) => {
     all(say, t);
-    const k = seg(t, 3, 0.5) * (1 - seg(t, 5.7, 0.2));
-    pill.style.opacity = k; pill.style.transform = `translateX(-50%) scale(${lerp(1.5, 1, k)})`;
-    const sparks = [0, 1, 2, 3, 4, 5].map((s) => ({x: -1500 + ((t * 1500 + s * 620) % 3600), c: WHITE, size: 200, tail: 330, a: 0.8}));
-    const plates = [...Array(36).keys()].map((i) => ({x: line(i, 88) - 520, h: 620, w: 420, th: 10, c: rgb(C[names[(i / 6 | 0) % 6]]), a: 0.42 * seg(t, i * 0.012, 0.5)}));
+    const k = seg(t, 3, 0.5); pill.style.opacity = k; pill.style.transform = `translateX(-50%) scale(${lerp(1.5, 1, k)})`;
+    const sparks = flow(-1900, 1900, t, {every: 0.25, dur: 1.6, start: -1.6}), plates = [...Array(36).keys()].map((i) => ({x: line(i, 88, 36), h: 620, w: 420, th: 10, c: rgb(C[names[(i / 6 | 0) % 6]]), a: 0.42}));
     plates.forEach((p) => p.lit = near(p, sparks, 110) * 0.7);
-    g.el.style.opacity = 0.55;
-    g.draw({yaw: 0.62 + t * 0.035, pitch: 0.1, dist: 2100 - t * 50, cy: 500}, plates, sparks, {floor: -330});
+    g.el.style.opacity = 0.5; g.draw({yaw: 0.62 + t * 0.05, pitch: 0.1, dist: 2300 - t * 90, cy: 500}, plates, sparks, {floor: -330});
   };
 });
 
-// ---------------------------------------------------------------- 3. the idea
-scene("idea", 20, "wipe", (el, cue) => {
-  const g = new Glass(el), say = [
-    new Words(el, "A language model is a stack of layers.", {x: 120, y: 96, size: 92, at: 0.3, out: 4.7}),
-    new Words(el, "BLIN cuts it into slices.", {x: 120, y: 96, size: 92, at: 5, out: 8.7, step: 0.09}),
-    new Words(el, "Every word crosses every device.", {x: 120, y: 96, size: 92, at: 9, out: 13.7}),
-    new Words(el, "Between two devices, always the validator.", {x: 120, y: 96, size: 92, at: 14, out: 19.6, tint: {validator: C.gold}}),
-    new Words(el, "It times every step. It can check any of them.", {x: 124, y: 206, size: 40, body: true, at: 15.5, out: 19.6, step: 0.03}),
-    new Words(el, "Why is the sky blue?", {x: 120, y: 946, w: 620, size: 48, at: 9.2, out: 19.6, color: "#9DAEC4"})];
-  const answer = "Air scatters blue light the most.".split(" ").map((w, i) => ({w, at: 10.5 + i * 0.5}));
-  const row = add(el, "div", "t", "", {left: 640, top: 930, width: 1200, fontSize: 70});
-  const words = answer.map((a) => add(row, "span", "", `${a.w} `, {display: "inline-block", marginRight: 20, whiteSpace: "pre"}));
-  const count = add(el, "div", "num", "", {left: 1500, top: 770}), unit = add(el, "div", "label", "layers", {left: 1590, top: 924, color: "#9DAEC4"});
-  const icons = IDEA.map(([n]) => new Icon(el, n, 0, 0, 110, 1)), labels = IDEA.map(([n, k]) => add(el, "div", "label", `${n === "phone" ? "Phone" : n === "laptop" ? "Laptop" : "Raspberry Pi"}<small>${k} layers</small>`));
-  for (let i = 0; i < 12; i++) cue(0.5 + i / 6, "glass", i);
-  [6, 6.5].forEach((t) => cue(t, "slice")); answer.forEach((a, i) => cue(a.at, "note", i)); cue(14, "whoosh"); [14.5, 14.75, 15, 15.25].forEach((t) => cue(t, "tick"));
+// ---------------------------------------------------------------- 3. one token through the pipeline, followed by the camera
+scene("pipeline", 18, "zoom", (el, cue) => {
+  const g = new Glass(el), P = [["phone", 13, "iPhone"], ["raspberry-pi", 1, "Raspberry Pi"], ["laptop", 10, "Mac"]], gap = 230;
+  const gi = (i) => i < 13 ? 0 : i < 14 ? 1 : 2, x = (i) => line(i) + (gi(i) - 1) * gap;
+  const gates = [x(0) - 150, (x(12) + x(13)) / 2, (x(13) + x(14)) / 2, x(23) + 170];
+  const say = [
+    title(el, "Pipeline parallelism, over the internet.", 0.2, 5.6), sub(el, "24 transformer layers, cut into contiguous shards. Each device loads only its own weights.", 0.7, 5.6),
+    title(el, "Only hidden states travel.", 6, 9.6), sub(el, "The weights and the attention cache never leave the device.", 6.4, 9.6),
+    title(el, "The validator relays every hop.", 10, 13.6, {tint: {validator: C.gold}}), sub(el, "It times each device, keeps what goes in and out, and can recompute any shard.", 10.4, 13.6),
+    title(el, "Then speculation: several tokens per trip.", 14, 17.8), sub(el, "The last device drafts with the model's own MTP head. The line verifies every draft in one pass.", 14.4, 17.8)];
+  const card = (label, value, more, at, out, left) => box(el, `<small>${label}</small><b>${value}</b><span>${more}</span>`, at, out, {left, top: 806, width: 520}, [0, 50]);
+  const cards = [card("hidden state", "1,024 values", "one vector per token", 6.5, 9.6, 113), card("on the wire", "int8, 1,088 bytes", "half of float16, one scale per 32 values", 7, 9.6, 700), card("same next token", "99.3 %", "against the full-precision model", 7.5, 9.6, 1287),
+    card("every hop", "Timed", "on the validator's own clock", 10.5, 13.6, 113), card("relay", "18,000 hops / s", "on one CPU core, without decoding", 11, 13.6, 700), card("a silent device", "Left in 5 s", "the answer moves to another line", 11.5, 13.6, 1287)];
+  cards.forEach((c) => c.el.className = "card");
+  const labels = P.map(([n, k, name]) => add(el, "div", "label", `${name}<small>${k} layer${k > 1 ? "s" : ""}</small>`)), icons = P.map(([n]) => new Icon(el, n, 0, 0, 96, 1));
+  const drafts = ["The", " sky", " is", " blue"].map((w, i) => box(el, w.trim(), 14.75 + i * 0.25, 17.8, {left: 600 + i * 190, top: 850, padding: "16px 34px", borderRadius: "14px", border: `2px solid ${i ? PASS : C.ivory}`, color: i ? PASS : C.ivory, font: "700 54px/1.1 var(--sign)"}, [120, 0]));
+  const legend = box(el, "white: computed &nbsp; <b style='color:#5DD39E'>green: drafted, then verified in the same trip</b>", 15.75, 17.8, {left: 0, width: W, textAlign: "center", top: 962, font: "400 30px/1.3 var(--body)", color: MUTED});
+  cue(0.2, "hit", 0.5); [1, 1.25, 1.5].forEach((t) => cue(t, "tick")); [6, 10, 14].forEach((t) => { cue(t - 0.25, "whoosh"); cue(t, "hit", 0.5); }); [14.75, 15, 15.25, 15.5].forEach((t) => cue(t, "tick"));
   return (t) => {
-    all(say, t);
-    const n = clamp(Math.floor((t - 0.5) * 12) + 1, 0, N), out = 1 - seg(t, 4.7, 0.3, E.in);
-    count.textContent = n; count.style.opacity = unit.style.opacity = (t > 0.5 ? 1 : 0) * out; count.style.transform = `translateX(${n > 9 ? 0 : 45}px)`;
-    const cuts = [seg(t, 6, 0.7, E.back), seg(t, 6.5, 0.7, E.back)], gap = 150;
-    const shift = [-gap * (cuts[0] + cuts[1]) / 2, gap * (cuts[0] - cuts[1]) / 2, gap * (cuts[0] + cuts[1]) / 2];
-    const x = (i) => line(i) + shift[group(i, IDEA)];
-    const sparks = [], first = x(0) - 110, last = x(N - 1) + 130;
-    for (let s = 0; s < 21; s++) { const q = (t - 9.5 - s * 0.5) / 1.0; if (q > 0 && q < 1) sparks.push({x: lerp(first - 60, last + 60, q), c: WHITE, size: 210, tail: 280, a: Math.min(1, q * 8, (1 - q) * 8)}); }
-    const plates = [];
-    for (let i = 0; i < N; i++) {
-      const k = seg(t, 0.5 + i / 12, 0.5, E.back), gi = group(i, IDEA), own = seg(t, (gi === 0 ? 6 : gi === 1 ? 6.25 : 6.5) + noise(i) * 0.15, 0.5);
-      plates.push({x: x(i), y: (1 - k) * 620, h: 330, w: 240, c: mix(rgb("#A9BCD6"), rgb(C[IDEA[gi][0]]), own), a: t < 0.5 + i / 12 ? 0 : 1});
-    }
-    plates.forEach((p, i) => p.lit = Math.max(near(p, sparks), Math.exp(-Math.max(0, t - 0.65 - i / 12) * 5) * (t > 0.6 + i / 12 ? 0.6 : 0)));
-    const gates = [first, (x(10) + x(11)) / 2, (x(16) + x(17)) / 2, last];
-    gates.forEach((gx, j) => { const k = seg(t, 14.4 + j * 0.25, 0.5, E.back); if (t > 14.4 + j * 0.25) plates.push({x: gx, y: (1 - k) * 600, h: 430, w: 320, c: GOLD, gate: true, lit: near({x: gx}, sparks, 60), a: clamp(k * 3)}); });
-    for (const [j, st] of [[0, 6], [1, 6.5]]) { const q = (t - st + 0.12) / 0.3, gx = (x(j ? 16 : 10) + x(j ? 17 : 11)) / 2; if (q > 0 && q < 1) for (let s = 0; s < 9; s++) sparks.push({x: gx, y: lerp(420, -300, clamp(q * 1.5 - s * 0.06)), c: GOLD, size: 260 - s * 22, a: 1 - q}); }
-    const cam = {f: 2600, yaw: keys([[0, 0.82], [5, 0.7], [9, 0.56], [14, 0.54], [20, 0.66]], t), pitch: 0.13, dist: keys([[0, 2900], [5, 2950], [8, 3150], [20, 2950]], t), cy: t < 5 ? 560 : lerp(560, 520, seg(t, 5, 1.5, E.io))};
+    all(say, t); all(cards, t); all(drafts, t); legend.draw(t);
+    const plates = [], sparks = flow(gates[0] - 260, gates[3] + 300, t, {every: t < 14 ? 1 : 0.5, dur: 1.9, start: -1});
+    if (t > 14) for (const s of [...sparks]) for (let k = 1; k < 4; k++) sparks.push({...s, x: s.x - k * 62, c: rgb(PASS), size: 130, tail: 0});
+    for (let i = 0; i < N; i++) { const k = seg(t, 0.1 + i * 0.03, 0.6, E.back); plates.push({x: x(i), y: (1 - k) * 700, h: 330, w: 240, c: rgb(C[P[gi(i)][0]]), a: clamp(k * 2)}); }
+    gates.forEach((gx, j) => { const k = seg(t, 1 + j * 0.12, 0.6, E.back); plates.push({x: gx, y: (1 - k) * 600, h: 430, w: 320, c: GOLD, gate: true, a: clamp(k * 3)}); });
+    plates.forEach((p) => p.lit = near(p, sparks, p.gate ? 60 : 70));
+    const mid = (gates[1] + gates[2]) / 2;
+    const cam = {f: 2200, yaw: keys([[0, 1.0], [2, 0.6], [5.6, 0.52], [6.8, 0.95], [9.6, 0.8], [10.8, 0.4], [13.6, 0.5], [14.8, 0.62], [18, 0.5]], t), pitch: keys([[0, 0.1], [6, 0.13], [7, 0.05], [10, 0.16], [18, 0.15]], t),
+      dist: keys([[0, 2100], [2, 3300], [5.6, 3150], [6.8, 1950], [9.6, 1800], [10.8, 2050], [13.6, 1900], [14.8, 3250], [18, 3000]], t), x: keys([[0, -600], [2, 0], [5.6, 0], [6.8, gates[1] - 40], [9.6, gates[2]], [10.8, mid], [13.6, mid], [14.8, 0]], t), cy: keys([[0, 540], [5.6, 540], [6.8, 545], [9.6, 545], [10.8, 560], [18, 540]], t)};
     g.draw(cam, plates, sparks, {floor: -185});
-    IDEA.forEach(([, k], j) => {
-      const mid = j === 0 ? (x(0) + x(10)) / 2 : j === 1 ? (x(11) + x(16)) / 2 : (x(17) + x(23)) / 2, p = g.project(cam, mid, -190, 120), s = seg(t, 6.8 + j * 0.18, 0.5);
-      icons[j].draw({drawn: s, a: s, x: p[0], y: 768}); Object.assign(labels[j].style, {left: `${p[0]}px`, top: `${816 + (1 - s) * 30}px`, opacity: s});
-    });
-    answer.forEach((a, i) => { const k = seg(t, a.at, 0.4); Object.assign(words[i].style, {opacity: t > a.at ? (1 - seg(t, 19.6, 0.3)) : 0, transform: `translateY(${(1 - k) * 30}px) scale(${lerp(1.35, 1, k)})`, textShadow: `0 0 ${40 * (1 - seg(t, a.at, 0.9, E.soft))}px ${C.ivory}`}); });
+    const wide = hold(t, 1.8, 5.6, 0.4);
+    P.forEach((_, j) => { const m = j === 0 ? x(6) : j === 1 ? x(13) : (x(14) + x(23)) / 2, p = g.project(cam, m, -190, 120); icons[j].draw({drawn: wide, a: wide, x: p[0], y: 810}); Object.assign(labels[j].style, {left: `${p[0]}px`, top: "866px", opacity: wide}); });
   };
 });
 
-// ---------------------------------------------------------------- 4. every open model
-scene("models", 14, "zoom", (el, cue) => {
-  const g = new Glass(el), list = MODELS.map((m, i) => ({...m, z: -i * 620})), say = [
-    new Words(el, "Every open model is a stack like this.", {x: 120, y: 80, size: 92, at: 0.3, out: 4.2}),
-    new Words(el, "The bigger the model, the more devices.", {x: 120, y: 80, size: 92, at: 4.5, out: 9.2}),
-    new Words(el, "Our test runs a small one.", {x: 120, y: 80, size: 92, at: 9.5, out: 13.6}),
-    new Words(el, "Same cut, same checks, same pay for all the others.", {x: 124, y: 190, size: 40, body: true, at: 10.2, out: 13.6, step: 0.03})];
-  const names = list.map((m, i) => add(el, "div", "label", `${m.name}<small style="font-size: 30px">${m.layers} layers, ${i ? `${Math.ceil(m.billions * 1.07 / 2).toLocaleString("en")} devices` : "a few devices"}</small>`, {textAlign: "right", fontSize: 50}));
-  const colours = Object.keys(C).slice(0, 6);
-  cue(0.3, "hit", 0.6); list.forEach((_, i) => i && cue(1.2 + i * 0.62, "glass", Math.min(i, 11))); cue(9.5, "hit", 0.7);
+// ---------------------------------------------------------------- 4. the planner
+const PLAN = [  // docs/perf/09-conversation-cache.json: device, first and last layer, ms per layer, MiB lent, line
+  ["laptop", 0, 13, 1.81, 973, 0], ["gaming-pc", 13, 24, 1.38, 973, 0],
+  ["pi-zero", 0, 2, 9.7, 578, 1], ["raspberry-pi", 2, 14, 2.8, 973, 1], ["tablet", 14, 23, 4.36, 730, 1], ["phone", 23, 24, 2.35, 790, 1]];
+scene("planner", 14, "zoom", (el, cue) => {
+  const g = new Glass(el), say = [title(el, "The orchestrator measures, then cuts.", 0.2, 5.6), sub(el, "Time per layer, round trip, upload and memory of every device: measured, never declared.", 0.6, 5.6),
+    title(el, "Every device gets the layers it can carry.", 6, 13.8), sub(el, "Water-filling: all the stages of a line should take the same time. Memory is a hard limit.", 6.4, 13.8)];
+  const nice = {laptop: "Laptop", "gaming-pc": "Gaming PC", "pi-zero": "Pi Zero", "raspberry-pi": "Raspberry Pi 5", tablet: "Tablet", phone: "Phone"};
+  const cards = PLAN.map(([n, , , ms, mib], i) => ({e: add(el, "div", "stat", `<h3 style="color:${C[n]}">${nice[n]}</h3><p><b>${ms.toFixed(1)}</b> ms per layer</p><p><b>${mib}</b> MiB lent</p>`), icon: new Icon(el, n, 0, 0, 104, 1), i}));
+  const facts = [box(el, "<b>203</b> ways to group these six devices", 8, 13.8, {left: 113, top: 985}), box(el, "<b>1</b> plan found: the best of them all", 9, 13.8, {left: 745, top: 985}), box(el, "<b>99 %</b> of a full search, at 500", 10, 13.8, {left: 1360, top: 985})];
+  facts.forEach((f) => f.el.className = "fact");
+  const tag0 = PLAN.map(([n, a, b]) => add(el, "div", "label", `${nice[n]}<small>${b - a} layer${b - a > 1 ? "s" : ""}</small>`, {fontSize: 28}));
+  PLAN.forEach((_, i) => cue(0.5 + i * 0.25, "tick")); cue(5.7, "whoosh"); cue(6, "hit", 0.7); [8, 9, 10].forEach((t) => cue(t, "hit", 0.35));
   return (t) => {
-    all(say, t);
-    // the camera steps back along the models, then comes home to the first one
-    const back = keys([[0, 0], [1.2, 0], [8.4, 1], [9.3, 1], [11, 0]], t), far = back * (list.length - 1), home = seg(t, 9.3, 1.7, E.io);
-    const cam = {f: 1900, cx: lerp(1060, 1180, back), yaw: lerp(0.62, 0.5, back), pitch: lerp(0.13, 0.26, back), dist: lerp(2050, 2900, back), x: lerp(0, 60, back), z: -far * 620 * 0.94, cy: 600}, plates = [], sparks = [];
-    list.forEach((m, j) => {
-      const on = seg(t, j ? 1 + j * 0.62 : 0, 0.7), gone = clamp((list[j].z - cam.z - 900) / 700), a = on * (1 - gone);  // those behind the camera fade
-      const left = -(N - 1) / 2 * 46;
-      if (a > 0.01) for (let i = 0; i < m.layers; i++) plates.push({x: left + i * 46, y: (1 - on) * 260, z: m.z, h: 330, w: 240, c: rgb(C[colours[(i / Math.max(4, m.layers / 12) | 0) % 6]]), a: a * (j && home ? 1 - 0.8 * home : 1)});
-      if (on > 0.9) for (let s = 0; s < 4; s++) { const len = m.layers * 46 + 500, q = ((t * 0.55 + s / 4 + j * 0.13) % 1); sparks.push({x: left - 250 + q * len, z: m.z, c: WHITE, size: 180, tail: 260, a: a * Math.min(1, q * 8, (1 - q) * 8)}); }
-      const p = g.project(cam, left - 90, -40, m.z + 120), near0 = clamp((p[2] - 0.3) / 0.2);
-      Object.assign(names[j].style, {left: `${p[0]}px`, top: `${p[1]}px`, opacity: a * near0 * (j ? (1 - home) * clamp((cam.pitch - 0.17) / 0.04) : 1), transform: `translate(-100%, -50%) scale(${clamp(p[2] * 1.2, 0.4, 1)})`, transformOrigin: "100% 50%"});
-    });
-    for (const p of plates) p.lit = near(p, sparks.filter((s) => s.z === p.z));
+    all(say, t); all(facts, t);
+    cards.forEach(({e, icon, i}) => { const k = seg(t, 0.5 + i * 0.25, 0.6, E.back), o = seg(t, 5.5, 0.4, E.in), px = 113 + (i % 3) * 580, py = 300 + (i / 3 | 0) * 340; e.style.opacity = clamp(k) * (1 - o); e.style.transform = `translate(${px}px, ${py + (1 - k) * 90 + o * 160}px) scale(${1 - o * 0.3})`; icon.draw({drawn: k, a: clamp(k) * (1 - o), x: px + 90, y: py + 140 + (1 - k) * 90 + o * 160}); });
+    const plates = [], sparks = [], cam = {f: 2300, yaw: lerp(0.75, 0.42, seg(t, 5.6, 2, E.soft)) + (t - 6) * 0.008, pitch: 0.17, dist: lerp(4600, 3650, seg(t, 5.6, 1.6)), cy: 545};
+    if (t > 5.4) {
+      const Y = [255, -255], X = (l, j) => line(l) + j * 95;
+      for (const z of [0, 1]) sparks.push(...flow(-1000, 1000, t, {every: z ? 0.75 : 0.4, dur: z ? 2.3 : 1.3, start: 6.6, y: Y[z]}));
+      let j = 0, prev = -1;
+      PLAN.forEach(([n, a, b, , , l], d) => { j = l === prev ? j + 1 : 0; prev = l; const off = j - (l ? 1.5 : 0.5); for (let i = a; i < b; i++) { const k = seg(t, 5.6 + d * 0.1 + (i - a) * 0.03, 0.7, E.back); plates.push({x: X(i, off), y: Y[l] + (1 - k) * 500, z: (1 - k) * 900, h: 290, w: 220, c: rgb(C[n]), a: clamp(k * 2), l}); }
+        const p = g.project(cam, (X(a, off) + X(b - 1, off)) / 2, Y[l] - 165, 110), k = seg(t, 6.8 + d * 0.1, 0.5); Object.assign(tag0[d].style, {left: `${p[0]}px`, top: `${p[1] + 6}px`, opacity: k * (1 - seg(t, 13.8, 0.2))}); });
+      plates.forEach((p) => p.lit = near(p, sparks.filter((s) => s.y === (p.l ? -255 : 255))));
+    } else tag0.forEach((e) => e.style.opacity = 0);
     g.draw(cam, plates, sparks);
   };
 });
 
-// ---------------------------------------------------------------- 5. devices join
-scene("join", 18, "wipe", (el, cue) => {
-  const shot = new Shot(el, "join", [[2.8, "all", 1], [4, "laptop", 0], [6.6, "pi-zero", 3], [9.4, "plan", 0], [12.2, "ready", 0.2], [18, "ready", 6]],
-    {tilt: swoop(2.8), cam: [[2.8, [960, 540, 1]], [4.4, Shot.fit([150, 330, 1620, 500], {pad: 0, foot: 270})], [8.6, Shot.fit([150, 330, 1620, 500], {pad: 0, foot: 270})], [10, Shot.fit(FOOTAGE.join.marks.all.box, {pad: 0, foot: 190})], [18, Shot.fit(FOOTAGE.join.marks.all.box, {pad: -12, foot: 190, max: 1.2})]]});
-  const front = add(el, "div", "layer"), names = [["gaming-pc", "Gaming PC"], ["laptop", "Laptop"], ["raspberry-pi", "Raspberry Pi"], ["phone", "Phone"], ["tablet", "Tablet"], ["pi-zero", "Pi Zero"]];
-  const icons = names.map(([n], i) => new Icon(front, n, 285 + i * 270, 400, 210, 0.9)), labels = names.map(([, l], i) => add(front, "div", "label", l, {left: 285 + i * 270, top: 530}));
-  const say = new Words(front, "Any device can join.", {...CENTER, y: 690, size: 150, at: 0.5, out: 2.5, step: 0.12});
-  const caps = [new Caption(el, "They join, one by one.", "Each with its own speed, memory and network delay.", 4, 6.5),
-    new Caption(el, "The validator measures them.", "On its own clock, not on their word.", 6.8, 9.2),
-    new Caption(el, "Then it shares out the layers.", "More to the fast ones, fewer to the slow ones: nobody waits.", 9.6, 13.2),
-    new Caption(el, "Now they answer, together.", "Each line is one whole copy of the model.", 13.6, 17.6)], s = scrim(el, caps);
-  const t1 = tag(el, "Time-lapse", 3.6, 12), t2 = tag(el, "Simulation: one laptop plays every device, so it is slower than the real ones", 12.5, 17.6, C.phone);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b.el])); el.append(front);
-  names.forEach((_, i) => cue(0.1 + i * 0.25, "pop", i)); cue(2.6, "whoosh"); cue(12, "hit", 0.8);
+// ---------------------------------------------------------------- 5. a device dies in the middle of an answer
+scene("failover", 14, "zoom", (el, cue) => {
+  const g = canvas(el), say = [title(el, "A device goes silent, mid-answer.", 0.2, 5.8), sub(el, "No goodbye: its network freezes. Each side pings the other every 2 seconds.", 0.6, 5.8),
+    title(el, "The answer does not stop.", 7, 13.8), sub(el, "It resumes on another line from the last token. The lost attempt is not paid.", 7.4, 13.8)];
+  const V = [960, 600], A = [["laptop", 480, 420], ["phone", 1440, 420]], B = [["gaming-pc", 480, 800], ["raspberry-pi", 1440, 800]];
+  const icons = [...A, ...B].map(([n, x, y]) => new Icon(el, n, x, y, 150, 1)), text = "The fog in the harbor of the old harbor town was thick and grey, a blanket that seemed to swallow the sails of the ships that passed by.".split(" ");
+  const out = add(el, "div", "answer", ""), spans = text.map((w) => add(out, "span", "", `${w} `)), clock = add(el, "div", "num", "", {left: 1440, top: 250, fontSize: 84, transform: "translateX(-50%)", color: FAIL}), done = box(el, "<b>200 of 200</b> tokens &nbsp; <b>1</b> failover &nbsp; silence noticed in <b>5.2 s</b>, it was 38", 10, 13.8, {left: 113, top: 1000});
+  done.el.className = "fact";
+  const OFF = 2.5, ON = 6.5; cue(OFF, "fail"); [3.5, 4.5, 5.5].forEach((t) => cue(t, "tick")); cue(ON, "drop"); cue(10, "hit", 0.4);
+  const at = text.map((_, i) => i < 8 ? 0.7 + i * 0.22 : ON + 0.4 + (i - 8) * 0.24);
   return (t) => {
-    if (t >= 2.6) shot.draw(Math.max(t, 2.8));
-    shot.el.style.opacity = seg(t, 2.7, 0.25, E.lin);
-    const away = seg(t, 2.5, 0.45, E.in);
-    front.style.opacity = 1 - away; front.style.transform = `scale(${1 + away * 1.4})`; front.style.filter = away > 0 ? `blur(${away * 18}px)` : "";
-    icons.forEach((ic, i) => { const k = seg(t, 0.1 + i * 0.25, 0.5, E.back); ic.draw({drawn: seg(t, 0.1 + i * 0.25, 0.6, E.io), a: t > 0.1 + i * 0.25 ? 1 : 0, s: lerp(0.4, 1, k)}); labels[i].style.opacity = seg(t, 0.3 + i * 0.25, 0.3); });
-    say.draw(t); s.draw(t); all(caps, t); t1.draw(t); t2.draw(t);
+    all(say, t); done.draw(t); g.clearRect(0, 0, W, H);
+    const dead = t > OFF, moved = t > ON, z = keys([[0, 1.12], [2.4, 1], [3, 1.14], [6.3, 1.18], [7.2, 1], [14, 1.04]], t), fx = keys([[0, 960], [2.4, 960], [3.2, 1150], [6.3, 1150], [7.2, 960]], t);
+    const P = ([x, y]) => [W / 2 + (x - fx) * z, 600 + (y - 600) * z];
+    [[A, dead, !moved], [B, false, moved]].forEach(([L, broken, active], l) => {
+      const pts = [L[0], ["v", ...V], L[1]].map((p) => P([p[1], p[2]]));
+      for (let k = 0; k < 2; k++) { const off = broken && k === 1; g.beginPath(); g.moveTo(...pts[k]); g.lineTo(...pts[k + 1]); g.setLineDash(off ? [10, 16] : []); g.lineWidth = active ? 4 : 2; g.strokeStyle = off ? css(rgb(FAIL), 0.7) : css(GOLD, active ? 0.75 : 0.22); g.stroke(); }
+      g.setLineDash([]); g.globalCompositeOperation = "lighter";
+      if (active) for (let s = 0; s < 6; s++) { const q = ((t * 0.9 + s / 6) % 1) * 2, k = Math.min(1, q | 0), u = q - k; if (broken && (k === 1 || t > OFF + 0.6)) continue; dot(g, lerp(pts[k][0], pts[k + 1][0], u), lerp(pts[k][1], pts[k + 1][1], u), 90, WHITE); }
+      g.globalCompositeOperation = "source-over";
+    });
+    // the validator pings the silent phone: rings go out, nothing comes back
+    const v = P(V); if (dead && !moved) for (let r = 0; r < 3; r++) { const q = (t - 3 - r) / 1.2; if (q > 0 && q < 1) { g.beginPath(); g.arc(...v, 60 + q * 420, 0, 7); g.strokeStyle = css(rgb(FAIL), 0.6 * (1 - q)); g.lineWidth = 4; g.stroke(); } }
+    const boom = seg(t, ON, 0.9, E.soft); if (t > ON && boom < 1) { g.beginPath(); g.arc(...v, 60 + boom * 900, 0, 7); g.strokeStyle = css(GOLD, 0.8 * (1 - boom)); g.lineWidth = 8; g.stroke(); }
+    dot(g, ...v, 260, GOLD, 0.5); g.beginPath(); g.arc(...v, 58 * z, 0, 7); g.fillStyle = "#0B1524"; g.fill(); g.strokeStyle = C.gold; g.lineWidth = 8; g.stroke();
+    g.beginPath(); g.moveTo(v[0] - 24, v[1]); g.lineTo(v[0] - 6, v[1] + 19); g.lineTo(v[0] + 26, v[1] - 19); g.lineCap = "round"; g.lineWidth = 10; g.stroke();
+    [...A, ...B].forEach(([n, x, y], i) => { const p = P([x, y]), gone = i === 1 && dead, act = (i < 2) !== moved; dot(g, ...p, 330, gone ? rgb(FAIL) : rgb(C[n]), gone ? 0.25 : act ? 0.45 : 0.15); icons[i].el.style.setProperty("--c", gone ? FAIL : C[n]); icons[i].draw({x: p[0], y: p[1], s: z, a: gone ? lerp(1, 0.3, seg(t, OFF, 0.5)) : act ? 1 : 0.45, rot: gone && t < OFF + 0.4 ? Math.sin(t * 70) * 5 : 0}); });
+    clock.style.opacity = dead && !moved ? 1 : 0; clock.style.left = `${P([1440, 0])[0]}px`; clock.textContent = `${Math.min(5.2, (t - OFF) * 1.3).toFixed(1)} s`;
+    spans.forEach((s, i) => { const k = seg(t, at[i], 0.3); s.style.opacity = t > at[i] ? k : 0; s.style.color = i < 8 ? C.laptop : C["gaming-pc"]; });
   };
 });
 
-// ---------------------------------------------------------------- 6. follow one word
-scene("flow", 18, "zoom", (el, cue) => {
-  const F = FOOTAGE.flow, seen = F.track.filter((p) => p[1] != null), go = seen[0][0], stage = F.marks.stage.box;
-  let end = seen.findIndex((p, i) => i && p[1] < seen[i - 1][1] - 100); end = seen[end < 0 ? seen.length - 1 : end - 1][0];  // the first trip only
-  const pins = [[0, "stage", 2], [2.4, "slow", 0.3], [3.4, go], [12.4, end], [13.6, "fast", 0.4], [18, "fast", 4.8]];
-  const trip = seen.filter((p) => p[0] <= end);
-  const at = (r) => { const i = clamp(trip.findIndex((p) => p[0] > r), 1, trip.length - 1), k = clamp((r - trip[i - 1][0]) / (trip[i][0] - trip[i - 1][0])); return [lerp(trip[i - 1][1], trip[i][1], k), trip[i][2]]; };
-  const shot = new Shot(el, "flow", pins, {cam: [[0, [960, 540, 1]]]});
-  const caps = [new Caption(el, "Each device runs its own layers,", "", 3.6, 7.4), new Caption(el, "then the validator passes the word on.", "", 7.8, 12.2)], s = scrim(el, caps);
-  const say = new Words(el, "Follow one word.", {...CENTER, y: 450, size: 200, at: 0.2, out: 2.1, kind: "slam", step: 0.12});
-  const full = new Words(el, "Now, everyone at once.", {...CENTER, y: 400, size: 170, at: 13.5, out: 15, kind: "slam"});
-  const big = new Caption(el, "No device ever waits.", "While it works on your word, the others work on someone else's.", 15.2, 17.7), s2 = scrim(el, [big]);
-  const t1 = tag(el, "One real word, in slow motion", 3.6, 12.4);
-  el.append(...[...caps, big].flatMap((c) => [c.a.el, c.b?.el].filter(Boolean)));
-  cue(0.2, "hit", 0.7); cue(3.4, "slow", 9); cue(12.6, "riser", 0.9); cue(13.5, "hit", 1);
+// ---------------------------------------------------------------- 6. the cheater
+scene("cheat", 14, "zoom", (el, cue) => {
+  const g = new Glass(el), say = [title(el, "Trust nobody. Recompute.", 0.2, 5.6), sub(el, "The validator kept what went in. It replays a random shard and compares the logits.", 0.6, 5.6),
+    title(el, "A cheater earns nothing.", 7.5, 13.8, {tint: {nothing: FAIL}}), sub(el, "Pay waits for a passed audit. A failed one means a ban, and a weight of zero on chain.", 7.9, 13.8)];
+  const honest = [-5.53, 0.29, -1.68, -3.48, -3.41, -1.90, -2.80, 0.46], lies = [14.0, 13.1, 12.8, 12.7, 11.3, 11.0, 11.0, 10.8];  // filmed on the Docker network
+  const cell = (v, r, i, c) => add(el, "div", "cell", v.toFixed(r ? 1 : 2).replace("-", "−"), {left: 760 + i * 128, top: 690 + r * 92, color: c});
+  const rows = [honest.map((v, i) => cell(v, 0, i, C.gold)), lies.map((v, i) => cell(v, 1, i, C.ivory))];
+  const heads = [box(el, "Validator, recomputed", 1.5, 13.8, {left: 113, top: 700, font: "700 38px/1.2 var(--sign)", color: C.gold}), box(el, "Miner, claimed", 1.75, 13.8, {left: 113, top: 792, font: "700 38px/1.2 var(--sign)", color: C.ivory})];
+  const stamp = add(el, "div", "stamp", "AUDIT FAILED"), facts = [box(el, "Caught in <b>172 s</b> on our test", 9, 13.8, {left: 113, top: 930}), box(el, "Honest devices accused: <b>0</b>", 9.5, 13.8, {left: 760, top: 930}), box(el, "Unpaid probation: <b>3 audits</b>", 10, 13.8, {left: 1310, top: 930})];
+  facts.forEach((f) => f.el.className = "fact");
+  honest.forEach((_, i) => cue(2 + i * 0.25, "tick")); cue(4, "riser", 2); cue(6, "fail"); cue(7.5, "hit", 0.7); [9, 9.5, 10].forEach((t) => cue(t, "tick"));
   return (t) => {
-    const r = shot.real(t), [x, y] = at(r), z = keys([[2.4, 1], [4, 1.62], [11.6, 1.62], [13.4, 1], [18, 1.06]], t);
-    const k = clamp((z - 1) / 0.62), half = W / 2 / z;
-    shot.cam = [[0, [lerp(960, clamp(x + 60, stage[0] + half - 60, 1920 - half + 20), k), lerp(540, y + 130 / z, k), z]]];
-    shot.draw(t);
-    shot.el.style.filter = `brightness(${1 - 0.72 * hold(t, 0, 2.1, 0.3) - 0.72 * hold(t, 13.4, 15, 0.2)}) blur(${9 * hold(t, 0, 2.1, 0.3)}px)`;
-    s.draw(t); s2.draw(t); all(caps, t); big.draw(t); say.draw(t); full.draw(t); t1.draw(t);
+    all(say, t); all(heads, t); all(facts, t);
+    rows.forEach((r, k) => r.forEach((c, i) => { const q = seg(t, 2 + i * 0.25 + k * 0.1, 0.35), bad = k && t > 4.25 + i * 0.12; c.style.opacity = q; c.style.transform = `translateY(${(1 - q) * 30}px)`; if (k) { c.style.color = bad ? FAIL : C.ivory; c.style.borderColor = bad ? FAIL : "#2C4162"; } }));
+    const st = seg(t, 6, 0.3, E.back), out = seg(t, 6.6, 1.4, E.in); stamp.style.opacity = t > 6 ? 1 - seg(t, 7.2, 0.3) : 0; stamp.style.transform = `translate(-50%, -50%) rotate(-7deg) scale(${lerp(2.6, 1, st)})`;
+    const names = ["laptop", "cheater", "phone"], plates = [], sparks = [...flow(-800, 800, t, {every: 0.5, dur: 1.5, stop: 5.6}), ...flow(-800, 800, t, {every: 0.5, dur: 1.5, start: 8.4})], shut = seg(t, 7.4, 0.9, E.io);
+    for (let i = 0; i < N; i++) { const k = i / 8 | 0, bad = k === 1, c = bad ? mix(rgb(C.cheater), rgb(FAIL), seg(t, 4.3, 1)) : rgb(C[names[k]]); plates.push({x: line(i) + (k - 1) * 90 * (1 - shut) - (k - 1) * shut * 180, y: bad ? -out * 900 : 0, z: bad ? out * 700 : 0, h: 300, w: 220, c, a: bad ? 1 - out : 1}); }
+    const scan = hold(t, 1.6, 5.4, 0.3); if (scan > 0.01) plates.push({x: Math.sin((t - 1.6) * 1.65) * 200, h: 440, w: 330, c: GOLD, gate: true, lit: 0.6, a: scan});
+    plates.forEach((p) => p.lit = Math.max(p.gate ? 0.5 : 0, near(p, sparks)));
+    g.draw({f: 2200, yaw: keys([[0, 0.8], [2, 0.55], [6, 0.62], [14, 0.4]], t), pitch: 0.12, dist: keys([[0, 3400], [2, 2900], [5.8, 2450], [6.3, 2750], [14, 2600]], t), cy: 450}, plates, sparks);
   };
 });
 
-// ---------------------------------------------------------------- 7. many questions at once
-scene("load", 14, "zoom", (el, cue) => {
-  const P = FOOTAGE.proof.facts.curve, one = P[0].s, top = P[P.length - 1], four = P.find((p) => p.n === 4), sec = (v) => `${v.toFixed(v < 10 ? 1 : 0)} s`;
-  const c = add(el, "canvas"), g = c.getContext("2d"); c.width = W; c.height = H;
-  const say = [new Words(el, "One question.", {x: 120, y: 80, size: 110, at: 0.2, out: 2.2}), new Words(el, "Four questions, the same time.", {x: 120, y: 80, size: 110, at: 2.5, out: 7.2, tint: {Four: C.gold}}),
-    new Words(el, "Past the limit, add devices.", {x: 120, y: 80, size: 110, at: 7.5, out: 13.6}), new Words(el, "More devices, more lines, a higher limit.", {x: 124, y: 206, size: 40, body: true, at: 8.3, out: 13.6, step: 0.03}),
-    new Words(el, "Measured on our simulation, six devices played by one laptop.", {x: 124, y: 1010, size: 27, body: true, at: 1, out: 13.6, step: 0.01, color: "#8296AF"})];
-  cue(0.2, "hit", 0.6); cue(0.9, "pop", 0); cue(2.5, "hit", 0.7); [3, 3.25, 3.5].forEach((t, i) => cue(t, "pop", i + 1)); cue(7.3, "whoosh"); P.slice(4).forEach((_, i) => cue(8 + i * 0.35, "pop", i + 4));
+// ---------------------------------------------------------------- 7. from one line to the Earth
+scene("scale", 22, "zoom", (el, cue) => {
+  const earth = add(el, "img", "", "", {position: "absolute", left: 0, top: 0, width: W, height: H, transformOrigin: `${REGION.from[0]}px ${REGION.from[1]}px`}); earth.src = REGION.lights; loading.push(earth.decode());
+  const g = canvas(el), veil = add(el, "div", "layer", "", {background: "linear-gradient(#060C16FF, #060C16E6 17%, #060C1600 32%, #060C1600 72%, #060C16F2 90%)"});
+  const say = [title(el, "One line.", 0.3, 3.4), sub(el, "A few devices, together, hold one whole model.", 0.6, 3.4), title(el, "One region: 488 devices, one relay.", 4, 8.8), sub(el, "Lines form, tokens flow, the validator audits. The real planner and router, on a virtual clock.", 4.4, 8.8),
+    title(el, "Cheaters light up. They get cut off.", 9, 12.8, {tint: {Cheaters: FAIL}}), title(el, "Then a million devices.", 13.5, 21.8), sub(el, "Every light computes a part of the model. No device ever talks to the whole network.", 14, 21.8)];
+  const nums = [["2,097", "regions"], ["5.9 million", "users at once"], ["29 million", "tokens per second"]].map(([a, b], i) => { const e = box(el, `<b>${a}</b><span>${b}</span>`, 15.5 + i * 0.5, 21.8, {left: 113 + i * 560, top: 868}); e.el.className = "big"; return e; });
+  const sim = box(el, "Simulation", 4, 21.8, {right: 90, top: 60, padding: "10px 24px", border: `2px solid ${MUTED}`, borderRadius: "99px", color: MUTED, font: "700 28px/1.2 var(--sign)"}, [0, 0]);
+  const far = REGION.xy.map(([x, y]) => Math.hypot(x, y)).sort((a, b) => a - b), R = far[Math.floor(far.length * 0.97)];
+  const pos = REGION.xy.map(([x, y], i) => { const d = Math.hypot(x, y) || 1, a = Math.atan2(y, x) + (noise(i) - 0.5) * 0.5, r = Math.sqrt(Math.min(1, d / R)) * 0.92 + noise(i + 900) * 0.08; return [Math.cos(a) * r, -Math.sin(a) * r]; });
+  for (const [k, half] of [[0, 850], [1, 385]]) { const v = pos.map((p) => p[k]), lo = Math.min(...v), hi = Math.max(...v); pos.forEach((p) => p[k] = ((p[k] - lo) / (hi - lo) * 2 - 1) * half); }  // the region fills the screen
+  const hub = [0, 1].map((k) => { const v = pos.map((p) => p[k]).sort((a, b) => a - b); return v[v.length >> 1]; });
+  const LINES = REGION.lines.map((l) => l.map((p) => Array.isArray(p) ? p[0] : p)), first = LINES.reduce((b, l, i) => l.length === 3 && Math.hypot(...pos[l[0]]) < 420 && b < 0 ? i : b, -1), home = LINES[Math.max(0, first)], c0 = [0, 1].map((k) => home.reduce((s, i) => s + pos[i][k], 0) / home.length);
+  const bad = LINES.map((l, i) => i).filter((i) => i % 29 === 7).slice(0, 6), badDev = new Map(bad.map((l, k) => [LINES[l][0], 9.2 + k * 0.4]));
+  const span = Math.max(...home.map((i) => Math.abs(pos[i][0] - c0[0]) / 620, 0), ...home.map((i) => Math.abs(pos[i][1] - c0[1]) / 270)), z0 = -Math.log(span);
+  const nice = {"gaming-pc": "Gaming PC", laptop: "Laptop", "raspberry-pi": "Raspberry Pi", phone: "Phone", tablet: "Tablet", "old-pc": "Old PC"}, tags = home.map((i) => add(el, "div", "label", nice[REGION.kinds[i]])), marks = home.map((i) => new Icon(el, GLYPHS[REGION.kinds[i]] ? REGION.kinds[i] : "gaming-pc", 0, 0, 130, 1));
+  cue(0.3, "hit", 0.4); cue(3.4, "riser", 1.6); cue(4, "whoosh"); cue(5, "hit", 0.7); [...badDev.values()].forEach((t) => cue(t, "tick")); cue(11.8, "riser", 1.7); cue(13.5, "drop"); [15.5, 16, 16.5].forEach((t) => cue(t, "hit", 0.4));
   return (t) => {
-    all(say, t);
-    g.clearRect(0, 0, W, H);
-    const wide = seg(t, 7.2, 1.2, E.io), nx = lerp(4.6, top.n + 1.2, wide), sy = lerp(one * 4.8, top.n * one * 1.08, wide), fade = seg(t, 0.4, 0.5) * (1 - seg(t, 13.6, 0.3));
-    const X = (n) => lerp(190, 1560, (n - 1) / (nx - 1)), Y = (v) => lerp(880, 330, v / sy), upTo = t < 7.4 ? keys([[0, 1], [2.8, 1], [3.6, 4]], t, E.io) : keys([[7.4, 4], [8.2, 4], [10.4, top.n]], t, E.io);
-    const at = (n) => { const i = clamp(P.findIndex((p) => p.n >= n), 1, P.length - 1), [a, b] = [P[i - 1], P[i]]; return lerp(a.s, b.s, clamp((n - a.n) / (b.n - a.n))); };
-    g.globalAlpha = fade; g.lineJoin = g.lineCap = "round"; g.textBaseline = "middle";
-    g.strokeStyle = "#2C4162"; g.lineWidth = 3; g.beginPath(); g.moveTo(190, 880); g.lineTo(1800, 880); g.stroke();
-    g.font = "400 30px 'Avenir Next'"; g.fillStyle = "#9DAEC4"; g.textAlign = "center";
-    (wide < 0.5 ? [1, 2, 3, 4] : [1, 4, 8, 12, 16, 24]).forEach((n) => g.fillText(n, X(n), 920)); g.fillText("questions asked at the same moment", 875, 968);
-    // the gap: the time that working together saves
-    const steps = [...Array(61).keys()].map((i) => 1 + (upTo - 1) * i / 60);
-    g.beginPath(); steps.forEach((n, i) => i ? g.lineTo(X(n), Y(n * one)) : g.moveTo(X(n), Y(n * one))); [...steps].reverse().forEach((n) => g.lineTo(X(n), Y(at(n)))); g.closePath(); g.fillStyle = "rgba(93,211,158,.13)"; g.fill();
-    g.setLineDash([3, 16]); g.strokeStyle = "#8FA3BD"; g.lineWidth = 6; g.beginPath(); g.moveTo(X(1), Y(one)); g.lineTo(X(upTo), Y(upTo * one)); g.stroke(); g.setLineDash([]);
-    g.strokeStyle = "#5DD39E"; g.lineWidth = 11; g.beginPath(); steps.forEach((n, i) => i ? g.lineTo(X(n), Y(at(n))) : g.moveTo(X(n), Y(at(n)))); g.stroke();
-    P.forEach((p) => { if (p.n > upTo + 0.01) return; g.beginPath(); g.arc(X(p.n), Y(p.s), 15, 0, 7); g.fillStyle = "#5DD39E"; g.fill(); g.lineWidth = 6; g.strokeStyle = "#0B1524"; g.stroke(); });
-    const label = (text, small, n, v, colour, dy) => { g.textAlign = "left"; g.font = "700 58px 'DIN Alternate'"; g.fillStyle = colour; g.fillText(text, X(n) + 34, Y(v) + dy); g.font = "400 30px 'Avenir Next'"; g.fillStyle = "#9DAEC4"; g.fillText(small, X(n) + 34, Y(v) + dy + 46); };
-    const k = seg(t, 0.9, 0.4); g.globalAlpha = fade * k * (1 - seg(t, 2.4, 0.3)); label(sec(one), "for one question", 1, one, C.ivory, -70);
-    g.globalAlpha = fade * seg(t, 3.5, 0.4) * (1 - seg(t, 7, 0.3)); label(sec(four.s), "together, on BLIN", 4, four.s, "#5DD39E", -14); label(sec(4 * one), "one after the other", 4, 4 * one, "#C5D0DE", 8);
-    g.globalAlpha = fade * seg(t, 10.4, 0.4); label(sec(top.s), "together", top.n, top.s, "#5DD39E", -14); label(sec(top.n * one), "one by one", top.n, top.n * one, "#C5D0DE", 8);
+    all(say, t); all(nums, t); sim.draw(t); g.clearRect(0, 0, W, H);
+    const z = Math.exp(keys([[0, z0], [3.2, z0 - 0.12], [7, 0], [12.6, -0.08], [14.6, -4.2, E.io]], t)), back = seg(t, 1, 6, E.io), go = seg(t, 12.6, 2, E.io);
+    const cx = lerp(c0[0], 0, back), cy = lerp(c0[1], 0, back), ox = lerp(W / 2, REGION.from[0], go), oy = lerp(610, REGION.from[1], go), a = 1 - seg(t, 13.8, 0.8);
+    earth.style.opacity = seg(t, 12.9, 1); earth.style.transform = `translateY(${70 * seg(t, 13, 2, E.io)}px) scale(${keys([[12.6, 7], [15, 1.12], [22, 1]], t)})`;
+    if (a <= 0) return tags.forEach((e, k) => { e.style.opacity = 0; marks[k].draw({a: 0}); });
+    const at = (i) => [ox + (pos[i][0] - cx) * z, oy + (pos[i][1] - cy) * z], relay = [ox + (hub[0] - cx) * z, oy + (hub[1] - cy) * z], w = clamp(z, 0.3, 2.2);
+    LINES.forEach((l, j) => {
+      const on = l === home ? 1 : seg(t, 3 + Math.hypot(...pos[l[0]]) / 300 + noise(j) * 0.6, 0.6); if (on <= 0) return;
+      const hit = badDev.get(l[0]), cut = hit ? seg(t, hit + 0.9, 0.4) : 0, c = hit && t > hit ? rgb(FAIL) : GOLD;
+      g.globalAlpha = a * on * (1 - cut) * (l === home ? 0.9 : 0.4); g.strokeStyle = css(c); g.lineWidth = 1.5 * w; g.beginPath(); l.forEach((i, k) => k ? g.lineTo(...at(i)) : g.moveTo(...at(i))); g.stroke();
+      const q0 = (t * 0.55 + noise(j + 300)) % 1, n = l.length - 1; if (n < 1 || cut) return;
+      const q = q0 * n, k = Math.min(n - 1, q | 0), p = at(l[k]), r = at(l[k + 1]); g.globalCompositeOperation = "lighter"; dot(g, lerp(p[0], r[0], q - k), lerp(p[1], r[1], q - k), 30 * w, WHITE, a * on); g.globalCompositeOperation = "source-over";
+    });
+    // the relay looks at one line after another
+    for (let s = 0; s < 14 && t > 4.5; s++) { const u = t * 1.4 + s * 0.37, i = Math.floor(noise(Math.floor(u) * 13 + s) * pos.length), q = u % 1, p = at(i); g.globalAlpha = a * 0.5 * (1 - q); g.strokeStyle = C.gold; g.lineWidth = 1.2; g.beginPath(); g.moveTo(...relay); g.lineTo(...p); g.stroke(); }
+    REGION.kinds.forEach((k, i) => {
+      const own = home.includes(i), on = own ? 1 : seg(t, 2.8 + Math.hypot(...pos[i]) / 300 + noise(i + 50) * 0.5, 0.5, E.back); if (on <= 0) return;
+      const hit = badDev.get(i), red = hit && t > hit, gone = hit ? seg(t, hit + 0.9, 0.5) : 0, p = at(i), c = red ? rgb(FAIL) : rgb(KIND[k]), r = (red ? 9 : 5) * w * on * (1 - gone);
+      dot(g, ...p, r * 7, c, a * 0.5); g.globalAlpha = a; g.fillStyle = css(mix(c, [255, 255, 255], 0.25)); g.beginPath(); g.arc(...p, Math.max(0, r), 0, 7); g.fill();
+      if (red) { const q = (t - hit) / 0.9; if (q < 1) { g.globalAlpha = a * (1 - q); g.strokeStyle = FAIL; g.lineWidth = 3; g.beginPath(); g.arc(...p, 10 + q * 60, 0, 7); g.stroke(); } }
+    });
+    tags.forEach((e, k) => { const p = at(home[k]); Object.assign(e.style, {left: `${p[0]}px`, top: `${p[1] + 34}px`, opacity: hold(t, 0.5 + k * 0.3, 3.2, 0.3)}); marks[k].draw({x: p[0], y: p[1] - 90, drawn: seg(t, 0.4 + k * 0.3, 0.5), a: hold(t, 0.4 + k * 0.3, 3.2, 0.3)}); });
+    g.globalAlpha = a * seg(t, 4, 1); g.fillStyle = "#0B1524"; g.strokeStyle = C.gold; g.lineWidth = 5; g.beginPath(); g.arc(...relay, 17 * Math.min(w, 1.2), 0, 7); g.fill(); g.stroke(); g.globalAlpha = 1;
+  };
+});
+
+// ---------------------------------------------------------------- 8. the apps, three real devices
+scene("apps", 22, "wipe", (el, cue) => {
+  const g = new Glass(el), say = [title(el, "It already runs. On your devices.", 0.2, 7.6), sub(el, "One tap or one command. The same engine, the same proof, the same subnet.", 0.6, 7.6),
+    new Words(el, "One line.\nThree real devices.", {x: 113, y: 180, w: 1000, size: 112, at: 8.3, out: 21.8, step: 0.06}), sub(el, "Filmed on the iPhone, live on the Bittensor testnet.", 9, 21.8, {y: 440, w: 950})];
+  const mac = new Phone(el, "phone", [[0, "work", 0], [8, "work", 8]], "mac wide"), dir = FOOTAGE.clients.dir;
+  const cli = add(el, "div", "shot", `<div class="term"><img src="${dir}/terminal.svg"></div>`), tm = cli.firstChild;
+  const phone = new Phone(el, "iphone", [[0, "join", -1], [2, "join", 1], [5, "ready", 0], [8, "work", 1], [9.5, "network", 0], [14.9, "network", 4.8], [15, "network", 8.9], [22, "network", 15.9]]);
+  const labels = [["iOS", 330, "#FF9A5A"], ["macOS", 960, "#A98BF5"], ["Linux", 1580, "#6CCB6A"]].map(([n, x, c], i) => box(el, n, 1 + i * 0.5, 7.5, {left: x, top: 960, transform: "translateX(-50%)", font: "700 60px/1 var(--sign)", color: c}));
+  const parts = [["phone", "iPhone 15", "13 layers"], ["raspberry-pi", "Raspberry Pi 5", "1 layer"], ["laptop", "MacBook Air M5", "10 layers and the output"]].map(([n, a, b], i) => { const e = box(el, `<b>${a}</b><span>${b}</span>`, 10 + i * 0.5, 21.8, {left: 230, top: 560 + i * 118}, [-60, 0]); e.el.className = "big small"; return {e, ic: new Icon(el, n, 160, 604 + i * 118, 84, 1), at: 10 + i * 0.5}; });
+  const live = box(el, "<b>9,001</b> audits passed, <b>0</b> cheaters, live on screen", 13, 21.8, {left: 113, top: 945}); live.el.className = "fact";
+  const src = `${FOOTAGE.clients.dir}/terminal.svg`; loading.push(new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = src; }));
+  [0.5, 1, 1.5].forEach((t) => cue(t, "hit", 0.45)); cue(7.6, "whoosh"); cue(8.3, "drop"); [10, 10.5, 11, 13].forEach((t) => cue(t, "tick"));
+  return (t) => {
+    all(say, t); all(labels, t); live.draw(t);
+    parts.forEach(({e, ic, at}) => { e.draw(t); ic.draw({drawn: seg(t, at, 0.5), a: hold(t, at, 21.8, 0.3)}); });
+    const go = seg(t, 7.5, 1.3, E.io), a = seg(t, 0.4, 1), b = seg(t, 0.8, 1), c = seg(t, 1.2, 1), drift = Math.sin(t * 0.7) * 6;
+    phone.draw(t, {x: lerp(330, 1500, go), y: lerp(1500, 610, a) - 70 * go + drift, ry: lerp(16, -9 + (t - 8) * 0.5, go), s: lerp(0.68, 1.02, go)});
+    mac.body.style.opacity = tm.style.opacity = 1 - go; phone.el.style.zIndex = 2;
+    mac.draw(Math.min(t, 8), {x: 960, y: lerp(1500, 590, b) - drift + go * 200, s: 0.56 * (1 - go * 0.3)});
+    tm.style.transform = `translate(${1580}px, ${lerp(1500, 590, c) + drift + go * 200}px) translate(-50%, -50%) rotateY(-16deg) scale(${1 - go * 0.3})`;
+    const sp = flow(-1600, 1600, t, {every: 0.5, dur: 2, start: -2}), pl = [...Array(30).keys()].map((i) => ({x: line(i, 110, 30), h: 560, w: 420, th: 10, c: rgb(["#FF9A5A", "#6CCB6A", "#A98BF5"][i / 10 | 0]), a: 0.16})); pl.forEach((p) => p.lit = near(p, sp, 110) * 0.5); g.el.style.opacity = 0.5 - 0.34 * go; g.draw({yaw: 0.8, pitch: 0.1, dist: 2600, cy: 620}, pl, sp);
+  };
+});
+
+// ---------------------------------------------------------------- 9. real answers, on real devices
+scene("results", 10, "zoom", (el, cue) => {
+  const far0 = backdrop(el, "#4FC3F7");
+  const say = [title(el, "Two devices. One home internet line.", 0.2, 9.8), sub(el, "MacBook Air M5 and Raspberry Pi 5, 15 ms apart, 1.2 GB lent by each. Qwen3.5-0.8B, 8 bits.", 0.6, 9.8)];
+  const R = [["Edit a file", 123.3, C["gaming-pc"]], ["Extract a list", 73.6, C.phone], ["Write code", 39.4, C["raspberry-pi"]], ["Reasoning", 38.5, C.tablet], ["Summary", 36.5, C.laptop], ["Chat", 28.4, C.gold]];
+  const rows = R.map(([n, v, c], i) => ({n: add(el, "div", "rowname", n, {top: 290 + i * 108}), b: add(el, "div", "bar", "", {left: 480, top: 300 + i * 108, height: 58, background: `linear-gradient(90deg, ${css(rgb(c), 0.35)}, ${c})`}), v: add(el, "div", "rowval", "", {top: 292 + i * 108}), val: v, at: 1 + i * 0.25}));
+  const unit = box(el, "tokens per second, one user", 1, 9.8, {left: 1000, top: 925, font: "400 30px/1.2 var(--body)", color: MUTED});
+  const foot = note(el, "Measured on 19 December 2026, local chain, one run per question. Then the link froze: that is how we found, and fixed, the 38 s wait.", 2, 9.8);
+  R.forEach((_, i) => cue(1 + i * 0.25, "tick")); cue(2.75, "hit", 0.5);
+  return (t) => { far0(t); all(say, t); unit.draw(t); foot.draw(t); rows.forEach((r) => { const k = seg(t, r.at, 1.5), o = clamp(k * 3); r.b.style.width = `${k * r.val * 9}px`; r.b.style.boxShadow = `0 0 ${30 + 12 * Math.sin(t * 6 + r.at * 9)}px #ffffff22`; r.v.style.left = `${505 + k * r.val * 9}px`; r.v.textContent = (r.val * k).toFixed(0); r.n.style.opacity = r.v.style.opacity = o; }); };
+});
+
+// ---------------------------------------------------------------- 10. the same question, before and after
+scene("race", 14, "zoom", (el, cue) => {
+  const far0 = backdrop(el, "#EDBE4F");
+  const say = [title(el, "Same devices. Same question. Real speed.", 0.2, 13.8), sub(el, "A Python file to edit, on the six-device network, played back at the speed that was measured.", 0.6, 13.8)];
+  const T0 = 1.5, sides = RACE.map((r, i) => { const e = add(el, "div", "code", `<h3>${i ? "Today" : "The start"}</h3><pre></pre>`, {left: 113 + i * 860, top: 262, width: 834, height: 650, borderColor: i ? C.gold : "#2C4162"}), v = add(el, "div", "rowval", "", {left: 135 + i * 860, top: 925, fontSize: 56, color: i ? C.gold : MUTED}), body = r.text.replace(/^```python\n/, "").replace(/\n\n\n/g, "\n\n"); return {e, v, r, body, pre: e.querySelector("pre"), end: T0 + r.ttft_ms / 1000 + (r.tokens - 1) / r.decode_tok_s}; });
+  cue(T0, "drop"); cue(sides[1].end, "hit", 0.9); if (sides[0].end < 13.5) cue(sides[0].end, "tick");
+  return (t) => { far0(t); all(say, t); sides.forEach((s, i) => { const k = seg(t, 0.7 + i * 0.2, 0.6), o = 1 - seg(t, 13.8, 0.2), done = clamp((t - T0 - s.r.ttft_ms / 1000) * s.r.decode_tok_s / (s.r.tokens - 1)); s.e.style.opacity = s.v.style.opacity = k * o; s.e.style.transform = `translateY(${(1 - k) * 60}px)`; s.e.style.boxShadow = i && done >= 1 ? `0 0 ${80 * Math.exp(-(t - s.end) * 1.5) + 24}px ${C.gold}66` : "";
+    s.pre.textContent = s.body.slice(0, Math.floor(done * s.body.length)) + (done < 1 && t > T0 ? "\u2588" : ""); s.v.textContent = `${s.r.decode_tok_s.toFixed(0)} tok/s, ${done < 1 ? "" : "done in "}${clamp(t - T0, 0, s.end - T0).toFixed(1)} s`; }); };
+});
+
+// ---------------------------------------------------------------- 11. nine optimisations, one by one
+scene("speed", 22, "wipe", (el, cue) => {
+  const far0 = backdrop(el, "#5C7196");
+  const g = canvas(el), say = [title(el, "Nine optimizations, measured one by one.", 0.2, 15.4), sub(el, "Same six devices, same ten questions, before and after each step.", 0.6, 15.4), title(el, "Same devices. Same answers. Faster.", 16, 21.8)];
+  const X0 = 190, X1 = 1330, Y0 = 860, Y1 = 330, X = (i) => lerp(X0, X1, i / 9), at = (i) => 1 + i * 1.5, name = add(el, "div", "t", "", {left: 1390, top: 330, width: 470, fontSize: 62}), why = add(el, "div", "t b", "", {left: 1392, top: 500, width: 440, fontSize: 32, color: MUTED});
+  const WHY = ["The code of 18 December.", "Water-filling, memory limits, an express line for the first users.", "Our own matrix kernels for the small batches of this network.", "The model's own multi-token head drafts, the line verifies in one trip.", "Copies what already stands in the text. Twice as fast on an edit.", "Picks the number of drafts before each trip, from their confidence.", "Hidden states in half the bytes, one scale for 32 values.", "Long prompts advance in pieces, on several devices at once.", "Questions that wait for a device are computed together.", "A follow-up question only has its new words read."];
+  const n1 = add(el, "div", "num", "", {left: 1390, top: 690, fontSize: 110, color: C.gold}), n2 = add(el, "div", "num", "", {left: 1390, top: 840, fontSize: 110, color: C["gaming-pc"]}), l1 = add(el, "div", "t b", "tok/s, one user", {left: 1610, top: 738, fontSize: 28}), l2 = add(el, "div", "t b", "tok/s, network full", {left: 1610, top: 888, fontSize: 28});
+  const BIG = [["×2.8", "one user", "9.5 to 27 tok/s"], ["×2.6", "network full", "56 to 147 tok/s"], ["÷4.7", "first word, 500-word question", "4.1 s to 0.87 s"], ["÷14", "next question of a chat", "2.6 s to 0.18 s"]].map(([a, b, c], i) => { const e = box(el, `<b>${a}</b><h4>${b}</h4><span>${c}</span>`, 16.25 + i * 0.25, 21.8, {left: 113 + i * 432, top: 330, width: 400}, [0, 120]); e.el.className = "huge"; return e; });
+  const effort = box(el, "One second of computing made <b>12.6</b> tokens. Now it makes <b>31.3</b>.", 18, 21.8, {left: 113, top: 800}); effort.el.className = "fact";
+  const foot = note(el, "Docker network of six simulated devices, real engine, timings calibrated on a Raspberry Pi 5 and an M5. Every figure is in docs/PERFORMANCE.md.", 1, 21.8);
+  STEPS.forEach((_, i) => cue(at(i), "hit", i ? 0.4 : 0.3)); cue(14.6, "riser", 1.4); cue(16, "drop"); [16.5, 16.75, 17].forEach((t) => cue(t, "tick"));
+  return (t) => { far0(t);
+    all(say, t); all(BIG, t); effort.draw(t); foot.draw(t); g.clearRect(0, 0, W, H);
+    const out = 1 - seg(t, 15.4, 0.4, E.in), u = keys([[at(0), 0], ...STEPS.slice(1).flatMap((_, i) => [[at(i + 1) - 0.9 + 0.5, i], [at(i + 1) + 0.35, i + 1, E.io]])], t), i = clamp(Math.floor((t - 1) / 1.5), 0, 9), k = seg(t, at(i), 0.4), val = (s, c) => { const a = Math.floor(s), b = Math.min(9, a + 1); return lerp(STEPS[a][c], STEPS[b][c], s - a); };
+    [name, why, n1, n2, l1, l2].forEach((e) => e.style.opacity = t < 1 ? 0 : out); g.globalAlpha = out;
+    name.textContent = STEPS[i][0]; name.style.opacity = out * (t < 1 ? 0 : k); name.style.transform = `translateX(${(1 - k) * 60}px)`; why.textContent = WHY[i]; why.style.opacity = out * (t < 1 ? 0 : k);
+    n1.textContent = val(u, 1).toFixed(0); n2.textContent = val(u, 2).toFixed(0);
+    g.strokeStyle = "#2C4162"; g.lineWidth = 2; for (let r = 0; r < 4; r++) { const y = lerp(Y0, Y1, r / 3); g.beginPath(); g.moveTo(X0, y); g.lineTo(X1, y); g.stroke(); }
+    g.font = "400 24px Avenir Next"; g.fillStyle = MUTED; g.textAlign = "right"; [["0", 0], ["×1", 1], ["×2", 2], ["×3", 3]].forEach(([s, v]) => g.fillText(s, X0 - 24, lerp(Y0, Y1, v / 3) + 8)); g.textAlign = "left"; g.fillText("speed, against the start", X0, Y1 - 24);
+    for (const [c, col] of [[2, C["gaming-pc"]], [1, C.gold]]) {
+      const Y = (s) => lerp(Y0, Y1, val(s, c) / STEPS[0][c] / 3); g.beginPath(); for (let s = 0; s <= u + 1e-6; s += 0.02) s ? g.lineTo(X(s), Y(s)) : g.moveTo(X(0), Y(0)); g.strokeStyle = col; g.lineWidth = 7; g.lineJoin = "round"; g.shadowColor = col; g.shadowBlur = 24; g.stroke(); g.shadowBlur = 0;
+      for (let s = 0; s <= 9; s++) if (u >= s - 0.02 && t > 1) { g.beginPath(); g.arc(X(s), Y(s), 9, 0, 7); g.fillStyle = "#0B1524"; g.fill(); g.strokeStyle = col; g.lineWidth = 5; g.stroke(); }
+      dot(g, X(u), Y(u), 130, rgb(col), out);
+      g.globalAlpha = out;
+    }
     g.globalAlpha = 1;
   };
 });
 
-// ---------------------------------------------------------------- 8. ask
-scene("ask", 20, "wipe", (el, cue) => {
-  const F = FOOTAGE.ask, m = F.marks;
-  const shot = new Shot(el, "ask", [[1.9, "field", -0.4], [5.6, "send", 0], [7, "first", 0.3], [15.6, "done", 0], [20, "done", 4]],
-    {tilt: swoop(1.9, -1), cam: [[1.9, Shot.fit(m.lab.box, {pad: 0, max: 1.25})], [3.2, Shot.fit(m.field.box, {pad: 120, foot: 200, max: 1.9})], [5.7, Shot.fit(m.field.box, {pad: 120, foot: 200, max: 1.9})], [7.4, [960, 600, 1.04]], [11, [960, 610, 1.08]],
-      [13, Shot.fit(m.done.box, {pad: 60, foot: 240, max: 1.9, dx: 0})], [20, Shot.fit(m.done.box, {pad: 40, foot: 240, max: 1.95})]]});
-  shot.click("field", 1); shot.click("send", 0.9);
-  const say = new Words(el, "Ask it anything.", {...CENTER, y: 440, size: 200, at: 0.15, out: 1.65, kind: "type", step: 0.055});
-  const caps = [new Caption(el, "Your question takes the fastest line.", "In gold, on its way through the devices.", 7, 11.4),
-    new Caption(el, `${["", "One device", "Two devices", "Three devices", "Four devices", "Five devices"][F.facts.devices] || "Several devices"}, one answer.`, "None of them could hold the model alone.", 12, 19.6)], s = scrim(el, caps);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b.el]));
-  for (let i = 0; i < 14; i++) cue(0.15 + i * 0.055, "key"); cue(1.7, "whoosh");
-  const a = shot.when("field") + 0.2, b = shot.when("send") - 0.4; for (let x = a; x < b; x += 0.09) cue(x, "key", 0.5); cue(shot.when("send"), "click"); cue(7, "hit", 0.6);
-  return (t) => {
-    say.draw(t); shot.el.style.opacity = seg(t, 1.8, 0.25, E.lin); if (t > 1.7) shot.draw(Math.max(t, 1.9));
-    s.draw(t); all(caps, t);
-  };
-});
-
-// ---------------------------------------------------------------- 9. check
-scene("check", 16, "wipe", (el, cue) => {
-  const m = FOOTAGE.proof.marks, ok = Object.keys(m).find((k) => k.startsWith("match") && m[k].t > m.check.t + 9);
-  const shot = new Shot(el, "proof", [[2.8, ok, -9], [16, ok, 4.2]], {tilt: swoop(2.8),
-    cam: [[2.8, [960, 540, 1]], [4.4, Shot.fit(m.check.box, {pad: 16, foot: 270, max: 2.4})], [16, Shot.fit(m.check.box, {pad: 8, foot: 270, max: 2.45})]]});
-  const say = [new Words(el, "These are strangers' devices.", {...CENTER, y: 360, size: 150, at: 0.1, out: 2.6, step: 0.08}), new Words(el, "Trust none of them.", {...CENTER, y: 560, size: 150, at: 1.1, out: 2.6, kind: "slam", step: 0.1, color: C.gold})];
-  const caps = [new Caption(el, "The validator secretly redoes some of the work.", "Nobody knows which part, so nobody can skip any.", 3.4, 7.3),
-    new Caption(el, "Same work, same numbers.", "On top, what the device sent. Below, what the validator finds.", 7.7, 11.4), new Caption(el, "They match, so the device gets paid.", "No match, no pay.", 11.8, 15.6)], s = scrim(el, caps);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b.el]));
-  cue(1.1, "hit", 0.8); cue(2.6, "whoosh"); cue(11.8, "ding");
-  return (t) => { all(say, t); shot.el.style.opacity = seg(t, 2.7, 0.25, E.lin); if (t > 2.6) shot.draw(Math.max(t, 2.8)); s.draw(t); all(caps, t); };
-});
-
-// ---------------------------------------------------------------- 10. pay
-const PLAN = {after: 41, power: 41};  // tests/test_planner.py
-scene("pay", 18, "zoom", (el, cue) => {
-  const m = FOOTAGE.proof.marks;
-  const shot = new Shot(el, "proof", [[1.8, "pay", 18], [9.2, "pay", 25.4]], {tilt: swoop(1.8, -1), cam: [[1.8, [960, 540, 1]], [3.3, Shot.fit(m.pay.box, {pad: 20, foot: 270, max: 2})], [9.2, Shot.fit(m.pay.box, {pad: 4, foot: 270, max: 2.1})]]});
-  const say = new Words(el, "Pay follows work.", {...CENTER, y: 440, size: 200, at: 0.1, out: 1.6, kind: "slam", step: 0.12});
-  const caps = [new Caption(el, "Big or small, paid for the work they really do.", "The same price for every layer. Only checked work counts.", 2.4, 5.6), new Caption(el, "Written on the Bittensor chain.", "These rewards are the weights our validator writes.", 6, 8.7)], s = scrim(el, caps);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b.el]));
-  const L = add(el, "div", "layer"), words = [
-    new Words(L, "Small devices count too.", {x: 150, y: 130, size: 130, at: 9.3, out: 17.6}),
-    new Words(L, "Together, the four smallest of our six earn", {x: 154, y: 330, size: 44, body: true, at: 10.2, out: 17.6, step: 0.03}),
-    new Words(L, "of the rewards", {x: 1086, y: 720, size: 54, body: true, at: 11.5, out: 17.6}),
-    new Words(L, `for ${PLAN.power}% of the computing power. No bonus, no charity: just their work.`, {x: 154, y: 860, size: 44, body: true, at: 13, out: 17.6, step: 0.03}),
-    new Words(L, "The planner's figures for the six devices of the test.", {x: 154, y: 985, size: 27, body: true, at: 10.5, out: 17.6, step: 0.01, color: "#8296AF"})];
-  const small = ["raspberry-pi", "phone", "tablet", "pi-zero"].map((n, i) => new Icon(L, n, 230 + i * 210, 570, 190, 0.9));
-  const share = add(L, "div", "num", "", {left: 1080, top: 420, fontSize: 290});
-  cue(0.1, "hit", 0.8); cue(1.6, "whoosh"); cue(9, "whoosh"); small.forEach((_, i) => cue(10 + i * 0.25, "pop", i)); cue(11.3, "riser", 1); cue(12.4, "hit", 0.8);
-  return (t) => {
-    say.draw(t); shot.el.style.opacity = hold(t, 1.7, 8.9, 0.25); if (t > 1.6 && t < 9.4) shot.draw(clamp(t, 1.8, 9.2));
-    s.draw(t); all(caps, t); all(words, t);
-    small.forEach((ic, i) => { const at = 10 + i * 0.25; ic.draw({drawn: seg(t, at, 0.5, E.io), a: t > at ? 1 - seg(t, 17.6, 0.3) : 0, s: seg(t, at, 0.5, E.back)}); });
-    const up = seg(t, 11.3, 1.1, E.io);
-    share.textContent = `${Math.round(PLAN.after * up)}%`; share.style.color = css(mix(rgb("#8FA3BD"), rgb(C.gold), up)); share.style.opacity = seg(t, 11.2, 0.3) * (1 - seg(t, 17.6, 0.3)); share.style.transform = `scale(${1 + 0.08 * Math.sin(Math.PI * up)})`;
-  };
-});
-
-// ---------------------------------------------------------------- 11. anyone can join
-scene("grow", 12, "wipe", (el, cue) => {
-  const m = FOOTAGE.grow.marks;
-  const shot = new Shot(el, "grow", [[1.5, "add", -0.5], [4.6, "ok", 0], [6, "joined", 0.2], [8.2, "ready", -1], [12, "ready", 8.5]], {tilt: swoop(1.5),
-    cam: [[1.5, [960, 540, 1]], [2.6, Shot.fit([m.lab.box[0], m.lab.box[1] + 120, m.lab.box[2], 640], {pad: 10, foot: 60, max: 1.6})], [4.7, Shot.fit([m.lab.box[0], m.lab.box[1] + 120, m.lab.box[2], 640], {pad: 10, foot: 60, max: 1.6})], [6.4, Shot.fit(m.stage.box, {pad: 0, foot: 330, max: 1.3})], [12, Shot.fit(m.stage.box, {pad: -6, foot: 330, max: 1.35})]]});
-  shot.click("add", 0.6); shot.click("ok", 0.8);
-  const say = new Words(el, "Anyone can join.", {...CENTER, y: 440, size: 200, at: 0.1, out: 1.35, kind: "slam", step: 0.1});
-  const caps = [new Caption(el, "Plug in an old laptop.", "It dials in, no port to open, no setup at home.", 5, 8), new Caption(el, "The lines make room for it.", "Every device moves over, in seconds.", 8.4, 11.6)], s = scrim(el, caps), t1 = tag(el, "Time-lapse", 5.2, 11.6);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b.el]));
-  cue(0.1, "hit", 0.7); cue(1.4, "whoosh"); cue(shot.when("add"), "click"); cue(shot.when("ok"), "click"); cue(8.4, "hit", 0.7);
-  return (t) => { say.draw(t); shot.el.style.opacity = seg(t, 1.4, 0.25, E.lin); if (t > 1.3) shot.draw(Math.max(t, 1.5)); s.draw(t); all(caps, t); t1.draw(t); };
-});
-
-// ---------------------------------------------------------------- 12. pull the plug
-scene("unplug", 22, "wipe", (el, cue) => {
-  const F = FOOTAGE.unplug, m = F.marks, u = m.unplug.box;
-  const shot = new Shot(el, "unplug", [[1.7, "send", 0.5], [4.4, "unplug", -1.2], [6, "unplug", 0], [7.6, "gone", 1.4], [11.6, "ready", 0], [13.6, "again", 0.3], [22, "again", 8.6]], {tilt: swoop(1.7, -1),
-    cam: [[1.7, [960, 540, 1]], [3.8, [960, 560, 1.03]], [5.1, Shot.fit([u[0] - 220, u[1] - 110, u[2] + 330, u[3] + 220], {pad: 20, max: 2})], [6.2, Shot.fit([u[0] - 220, u[1] - 110, u[2] + 330, u[3] + 220], {pad: 20, max: 2.05})], [7.1, Shot.fit(m.stage.box, {pad: 0, foot: 330, max: 1.2})], [14.4, Shot.fit(m.stage.box, {pad: -6, foot: 330, max: 1.24})], [17, Shot.fit([940, 190, 590, 230], {pad: 10, foot: 260, max: 1.9})], [22, Shot.fit([940, 190, 590, 230], {pad: 0, foot: 260, max: 2})]]});
-  shot.click("unplug", 1.1);
-  const say = new Words(el, "Now, pull the plug.", {...CENTER, y: 440, size: 200, at: 0.1, out: 1.5, kind: "slam", step: 0.1});
-  const caps = [new Caption(el, "A story is being written.", "", 2.3, 4.6), new Caption(el, "The gaming PC is gone.", "In the middle of a sentence.", 7, 9.9), new Caption(el, "The five others share its layers.", `Every line is back ${Math.round(F.facts.seconds)} seconds after the cut.`, 10.3, 13.5),
-    new Caption(el, "And the story goes on.", "Not a word is lost.", 14, 21.6)], s = scrim(el, caps);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b?.el].filter(Boolean)));
-  cue(0.1, "hit", 0.8); cue(1.6, "whoosh"); cue(6, "cut", 8); cue(7, "shatter"); cue(12, "riser", 2); cue(14, "drop");
-  return (t) => { say.draw(t); shot.el.style.opacity = seg(t, 1.6, 0.25, E.lin); if (t > 1.5) shot.draw(Math.max(t, 1.7)); const q = t - 6; shot.el.style.transform = q > 0 && q < 0.4 ? `translate(${Math.sin(q * 90) * 12 * (1 - q / 0.4)}px, ${Math.cos(q * 70) * 8 * (1 - q / 0.4)}px)` : "";
-    shot.el.style.filter = `saturate(${1 - 0.8 * hold(t, 6, 10.3, 0.15)})`; s.draw(t); all(caps, t); };
-});
-
-// ---------------------------------------------------------------- 13. a liar
-scene("cheat", 20, "wipe", (el, cue) => {
-  const m = FOOTAGE.cheat.marks, full = [960, 560, 1.03], panel = Shot.fit(m.check.box, {pad: 14, foot: 250, max: 2.4}), b = m.lies.box;
-  const lag = m.caught.t - m.lies.t, words = Shot.fit([b[0] + b[2] * 0.42, b[1], b[2] * 0.58, b[3]], {pad: 10, foot: 230, max: 1.7});
-  const shot = new Shot(el, "cheat", [[2.2, "plug", 0], [4.4, "joined", 1], [6.8, "lies", -0.5], [10.2, "lies", Math.min(3, lag * 0.6)], [11.4, "caught", -0.2], [12.4, "verdict", -1.7], [15.7, "verdict", 1.6], [17, "ready", 2.4], [20, "ready", 7.8]], {tilt: swoop(2.2),
-    cam: [[2.2, [960, 540, 1]], [4, full], [6.4, full], [7.6, words], [11.3, words], [11.9, panel], [15.7, panel], [16.9, Shot.fit(m.stage.box, {pad: 0, foot: 190})], [20, Shot.fit(m.stage.box, {pad: -14, foot: 190, max: 1.2})]]});
-  const red = add(el, "div", "layer", "", {background: "#3A0A12"}), front = add(el, "div", "layer");
-  const ghosts = [C.red, C["gaming-pc"], C.ivory].map((c) => new Words(front, "What if a device lies?", {...CENTER, y: 440, size: 180, at: 0.1, out: 1.9, step: 0.07, kind: "up", color: c}));
-  const caught = new Words(front, "Caught.", {...CENTER, y: 300, size: 420, at: 11.5, out: 12.6, kind: "slam", dur: 0.35, color: C.red});
-  const caps = [new Caption(el, "At first, the cheater works honestly.", "It earns trust, like everyone else.", 3.6, 6.5), new Caption(el, "Then it makes its numbers up.", "Its line starts to write nonsense.", 6.9, 11.1),
-    new Caption(el, "Its numbers don't match.", "The validator redid the work. The check fails.", 13, 15.7), new Caption(el, "No pay. Thrown out.", "Its pending rewards are wiped. Its layers go to honest devices.", 16.1, 19.6)], s = scrim(el, caps), t1 = tag(el, "Time-lapse", 3, 6.6, C.red);
-  el.append(...caps.flatMap((c) => [c.a.el, c.b.el])); el.append(red, front);
-  cue(0.1, "alarm"); cue(2, "whoosh"); cue(9.4, "riser", 2); cue(11.5, "caught"); cue(16, "hit", 0.8);
-  return (t) => {
-    const j = Math.floor(t * 12); ghosts.slice(0, 2).forEach((w, i) => { w.draw(t); const on = noise(j + i * 7) > 0.55 ? 1 : 0; w.el.style.transform = `translate(${(i ? 1 : -1) * (6 + 22 * noise(j) * on)}px, ${(noise(j + 3) - 0.5) * 16 * on}px)`; w.el.style.mixBlendMode = "screen"; w.el.style.opacity = 0.75; }); ghosts[2].draw(t);
-    shot.el.style.opacity = seg(t, 2.1, 0.25, E.lin); if (t > 2) shot.draw(Math.max(t, 2.2));
-    const b = hold(t, 11.5, 12.5, 0.12); red.style.opacity = 0.72 * b; const q = t - 11.5; shot.el.style.transform = q > 0 && q < 0.5 ? `translate(${Math.sin(q * 80) * 18 * (1 - q * 2)}px, ${Math.cos(q * 60) * 12 * (1 - q * 2)}px)` : "";
-    shot.el.style.filter = b > 0 ? `blur(${b * 7}px)` : ""; caught.draw(t); s.draw(t); all(caps, t); t1.draw(t);
-  };
-});
-
-// ---------------------------------------------------------------- 14. the real network
-const UIDS = ["#2FC4AE", "#C9DA62", "#4FC3F7", "#FF9A5A", "#A98BF5", "#6CCB6A", "#F07FB0", "#5C82F5"];  // the dashboard's colour of each uid
-const team = (a) => (a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a.at(-1)}` : a[0]).replace(/^a/, "A") + ".";  // ["a Mac", "a Pi"] → "A Mac and a Pi."
-if (FOOTAGE.real && FOOTAGE.phone) scene("real", 28, "wipe", (el, cue) => {  // filmed on the public testnet, on real devices
-  const F = FOOTAGE.real.facts, g = new Glass(el), front = [new Words(el, "That was the simulation.", {...CENTER, y: 440, size: 130, at: 0.2, out: 1.7, step: 0.05}), new Words(el, "This is the real one.", {...CENTER, y: 420, size: 200, at: 2, out: 3.7, kind: "slam", step: 0.08, color: C.gold})];
-  const parts = F.line, kinds = {mac: ["laptop", "MacBook Air"], pi: ["raspberry-pi", "Raspberry Pi 5"], iphone: ["phone", "iPhone 15"]};
-  // each device in the colour of its uid, as the dashboard and the app show it
-  const tint = (n) => { const p = parts.find((q) => q[0] === n); return p && p[3] != null ? UIDS[p[3] % 8] : C[kinds[n][0]]; };
-  const say = [
-    new Words(el, team(parts.map(([n]) => ({mac: "a MacBook", pi: "a Raspberry Pi", iphone: "an iPhone"})[n])), {x: 120, y: 96, size: 92, at: 4.1, out: 8.4, step: 0.06, tint: {MacBook: tint("mac"), Raspberry: tint("pi"), Pi: tint("pi"), iPhone: tint("iphone")}}),
-    new Words(el, "One model, on Bittensor's public test network.", {x: 124, y: 206, size: 44, body: true, at: 5.6, out: 8.4, step: 0.04}),
-    new Words(el, "The Mac joins with our app.", {x: 120, y: 44, w: 1700, size: 84, at: 9.2, out: 12.7}), new Words(el, "One click. No account, no wallet.", {x: 124, y: 150, w: 1700, size: 40, body: true, at: 10, out: 12.7, step: 0.03}),
-    new Words(el, "It downloads only its layers.", {x: 120, y: 44, w: 1700, size: 84, at: 13, out: 16.2}), new Words(el, "Not the whole model: the part it will run.", {x: 124, y: 150, w: 1700, size: 40, body: true, at: 13.8, out: 16.2, step: 0.03}),
-    new Words(el, "And it gets to work.", {x: 120, y: 44, w: 1700, size: 84, at: 16.5, out: 19.7, tint: {work: tint("mac")}}), new Words(el, "Every flash is a word crossing its layers, on the Mac and on the whole line.", {x: 124, y: 150, w: 1700, size: 40, body: true, at: 17.3, out: 19.7, step: 0.03})];
-  const icons = parts.map(([n]) => { const i = new Icon(el, kinds[n][0], 0, 0, 120, 1); i.el.style.setProperty("--c", tint(n)); return i; }), labels = parts.map(([n, a, b]) => add(el, "div", "label", `${kinds[n][1]}<small>${b - a} layers</small>`));
-  const phone = new Phone(el, "phone", [[8.8, "join", -1.5], [10.6, "join", 0], [12.9, "download", 0.2], [16, "download", 8], [16.4, "work", 0], [20.2, "work", 3.8]], "mac wide");
-  const shot = new Shot(el, "real", [[19.8, "all", 1], [28, "all", 9.2]], {tilt: swoop(19.8), cam: [[19.8, [960, 540, 1]], [21, [960, 650, 1.1]], [28, [960, 670, 1.16]]]});
-  const caps = [new Caption(el, "Live, on subnet 733.", "Registered on the chain, checked by the validator, paid for their work.", 20.8, 27.6)], s = scrim(el, caps), t1 = tag(el, "Real devices, public testnet, real time", 20.8, 27.6, tint("mac"));
-  el.append(caps[0].a.el, caps[0].b.el);
-  cue(0.2, "tick"); cue(2, "hit", 1); [4.4, 4.9, 5.4].forEach((t, i) => cue(t, "pop", i)); cue(8.6, "whoosh"); cue(10.6, "click"); cue(13, "tick"); cue(16.5, "hit", 0.8); cue(19.7, "whoosh"); cue(20.8, "hit", 0.6);
-  return (t) => {
-    all(front, t); all(say, t);
-    const group3 = (i) => parts.findIndex(([, a, b]) => i >= a && i < b), gap = keys([[3.8, 60], [4.2, 60], [5.6, 250]], t), x = (i) => line(i, 44) + (group3(i) - (parts.length - 1) / 2) * gap, sparks = [], plates = [], on = seg(t, 3.7, 0.5) * (1 - seg(t, 8.4, 0.4));
-    for (let s = 0; s < 14; s++) { const q = (t - 4.3 - s * 0.45) / 1.4; if (q > 0 && q < 1) sparks.push({x: lerp(x(0) - 220, x(23) + 220, q), c: WHITE, size: 190, tail: 240, a: on * Math.min(1, q * 8, (1 - q) * 8)}); }
-    for (let i = 0; i < N; i++) plates.push({x: x(i), h: 330, w: 240, c: rgb(tint(parts[group3(i)][0])), a: on * seg(t, 3.7 + i * 0.02, 0.4)});
-    const cuts = [0, ...parts.map((p) => p[2])];
-    cuts.forEach((c, j) => plates.push({x: j === 0 ? x(0) - 130 : j === parts.length ? x(23) + 140 : (x(c - 1) + x(c)) / 2, h: 430, w: 320, c: GOLD, gate: true, a: on * seg(t, 5.2, 0.4)}));
-    plates.forEach((p) => p.lit = near(p, sparks, p.gate ? 60 : 70));
-    const cam = {f: 2600, yaw: keys([[3.6, 0.8], [6, 0.56], [9, 0.62]], t), pitch: 0.13, dist: 3500, cy: 520};
-    g.draw(cam, plates, sparks, {floor: -185});
-    parts.forEach(([, a, b], j) => { const p = g.project(cam, (x(a) + x(b - 1)) / 2, -190, 120), k = seg(t, 4.4 + j * 0.5, 0.5) * on; icons[j].draw({drawn: k, a: k, x: p[0], y: 748}); Object.assign(labels[j].style, {left: `${p[0]}px`, top: "800px", opacity: k}); });
-    const up = seg(t, 8.6, 0.9, E.out) * (1 - seg(t, 19.5, 0.4, E.in));
-    phone.el.style.opacity = up; phone.draw(clamp(t, 8.8, 20.2), {x: 960, y: 650 + (1 - up) * 760, ry: lerp(-16, 0, up) + Math.sin(t * 0.6) * 1.5, s: lerp(0.94, 1, up)});
-    shot.el.style.opacity = seg(t, 19.7, 0.3, E.lin); if (t > 19.6) shot.draw(Math.max(t, 19.8));
-    s.draw(t); all(caps, t); t1.draw(t);
-  };
-});
-
-// ---------------------------------------------------------------- 14b. the iPhone, filmed on itself
-if (FOOTAGE.iphone) scene("iphone", 28, "wipe", (el, cue) => {
-  const ip = UIDS[3], pi = UIDS[5], mac = UIDS[4];  // their uids on subnet 733, as the app colours them
-  const say = [
-    new Words(el, "And the iPhone.", {x: 120, y: 250, w: 1000, size: 130, at: 0.3, out: 4.3, step: 0.06, tint: {iPhone: ip}}),
-    new Words(el, "Filmed on an iPhone 15. First, the app says what this is: a demo on the test network, with nothing to earn.", {x: 126, y: 430, w: 900, size: 40, body: true, at: 1, out: 4.3, step: 0.02}),
-    new Words(el, "Two taps to join.", {x: 120, y: 250, w: 1000, size: 120, at: 4.6, out: 11.8, step: 0.06}),
-    new Words(el, "It measures its speed, then downloads only its 13 layers: 570 MB, not the whole model.", {x: 126, y: 420, w: 900, size: 40, body: true, at: 5.4, out: 11.8, step: 0.02}),
-    new Words(el, "Then it answers.", {x: 120, y: 250, w: 1000, size: 120, at: 12.2, out: 19.4, step: 0.06}),
-    new Words(el, "Every flash is a word crossing the iPhone's layers, in its own GPU.", {x: 126, y: 420, w: 900, size: 40, body: true, at: 13, out: 19.4, step: 0.02}),
-    new Words(el, "One model,\nthree devices.", {x: 120, y: 200, w: 1000, size: 120, at: 19.8, out: 27.6, step: 0.06, tint: {three: C.gold}}),
-    new Words(el, "iPhone: layers 1 to 13.\nRaspberry Pi: layer 14.\nMac: 15 to 24, and the words.", {x: 126, y: 500, w: 900, size: 44, body: true, at: 20.8, out: 27.6, step: 0.04, tint: {iPhone: ip, Raspberry: pi, Pi: pi, Mac: mac}})];
-  const phone = new Phone(el, "iphone", [[0.6, "open", 0], [1, "notice", 0], [3.4, "notice", 3.4], [4.4, "join", -2.3], [5.6, "join", 0], [11.6, "ready", -1], [12.6, "ready", 0], [13.6, "work", 0], [17.2, "stats", 0], [19.6, "network", -0.5], [28, "models", -0.4]]);
-  const t1 = tag(el, "Time-lapse: 42 seconds in 6", 6, 11.6), t2 = tag(el, "Real time, public testnet", 12.4, 19.2, ip);
-  [t1, t2].forEach((x) => Object.assign(x.el.style, {top: "880px", left: "120px"}));
-  cue(0.3, "hit", 0.7); cue(0.6, "click"); cue(4.6, "tick"); cue(5.6, "click"); cue(6, "whoosh"); cue(12.6, "hit", 0.8); cue(19.8, "hit", 0.6); [20.8, 21.4, 22].forEach((t, i) => cue(t, "pop", i));
-  return (t) => {
-    all(say, t); t1.draw(t); t2.draw(t);
-    const up = seg(t, 0, 0.9, E.out);
-    phone.el.style.opacity = up; phone.draw(clamp(t, 0.6, 28), {x: 1390, y: 540 + (1 - up) * 700, ry: lerp(-26, -12, up) + Math.sin(t * 0.5) * 2, s: 1});
-  };
-});
-
-// ---------------------------------------------------------------- 14c. try it: the test clients
-if (FOOTAGE.clients) scene("clients", 14, "wipe", (el, cue) => {
-  const dir = FOOTAGE.clients.dir, cols = [[250, "iPhone", "The BLIN app"], [800, "Mac", "The BLIN app"], [1500, "Linux and macOS", "The blin client, in a terminal"]];
-  const say = [new Words(el, "Try it yourself.", {...CENTER, y: 40, size: 100, at: 0.2, step: 0.07}),
-    new Words(el, "Test versions, free, no wallet. The apps are on their way to the App Store.", {...CENTER, y: 900, size: 36, body: true, at: 6, step: 0.02}),
-    new Words(el, "curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh", {...CENTER, y: 962, size: 25, body: true, at: 7.4, kind: "type", step: 0.012, color: C.gold}),
-    new Words(el, "A demo on the test network: nothing to earn yet.", {...CENTER, y: 1016, size: 24, body: true, at: 9.5, step: 0.02, color: "#9DAEC4"})];
-  const frames = [
-    add(el, "div", "handset", `<img src="${dir}/iphone.jpeg">`, {height: 620}),
-    add(el, "div", "handset mac", `<img src="${dir}/mac.jpeg" style="height:auto;width:100%">`, {width: 700, height: "auto"}),
-    add(el, "div", "", `<img src="${dir}/terminal.svg" style="width:100%;display:block">`, {position: "absolute", left: 0, top: 0, width: 640, borderRadius: "14px", overflow: "hidden", boxShadow: "0 60px 140px #000C"})];
-  const labels = cols.map(([, a, b]) => add(el, "div", "label", `${a}<small>${b}</small>`));
-  [1, 1.8, 2.6].forEach((t, i) => cue(t, "pop", i)); cue(0.2, "hit", 0.6); cue(7.4, "tick");
+// ---------------------------------------------------------------- 11. bigger models
+scene("models", 12, "zoom", (el, cue) => {
+  const g = new Glass(el), list = [["Qwen3.5-0.8B", "Runs today", 24], ["Qwen3.5-4B", "", 32], ["Qwen3.5-27B", "", 64], ["Qwen3.5-397B", "", 60]].map(([n, s, l], i) => ({n, s, l, b: MODELS.find((m) => m.name === n).billions, z: -i * 900})), names = Object.keys(C).slice(0, 6);
+  const say = [title(el, "The cut is the same for every model.", 0.2, 5.8), sub(el, "A bigger model is a longer line. Small devices lend 2 GB each.", 0.6, 5.8), title(el, "The bigger the model, the more it needs a network.", 6, 11.8, {size: 74}), sub(el, "Measured on 0.8B. Sizes of the others are calculated, at 8 bits: our next milestone.", 6.4, 11.8)];
+  const labels = list.map((m) => add(el, "div", "label", `${m.n}<small style="font-size:32px;color:${m.s ? PASS : MUTED}">${m.s || `${Math.ceil(m.b * 1.07 / 2)} devices`}</small>`, {fontSize: 54, textAlign: "right"}));
+  list.forEach((_, i) => cue(0.4 + i * 1.5, "hit", 0.4 + i * 0.12)); cue(11.4, "whoosh");
   return (t) => {
     all(say, t);
-    frames.forEach((f, i) => {
-      const k = seg(t, 1 + i * 0.8, 0.7, E.out), [x] = cols[i];
-      f.style.opacity = k; f.style.transform = `translate(${x}px, ${480 + (1 - k) * 120}px) translate(-50%, -50%) scale(${lerp(0.9, 1, k)})`;
-      Object.assign(labels[i].style, {left: `${x}px`, top: "800px", opacity: seg(t, 1.4 + i * 0.8, 0.5)});
+    const back = keys([[0, 0], [0.8, 0], [6.4, 1], [12, 1.1]], t), cam = {f: 1900, cx: 1130, yaw: lerp(0.62, 0.46, back), pitch: lerp(0.12, 0.27, back), dist: lerp(1900, 2700, back), z: -back * 2700 * 0.9, cy: 640}, plates = [], sparks = [];
+    list.forEach((m, j) => {
+      const on = seg(t, 0.2 + j * 1.4, 0.8), a = on * (1 - clamp((m.z - cam.z - 1300) / 900)), L = -520;
+      for (let i = 0; i < m.l; i++) plates.push({x: L + i * 46, y: (1 - on) * 300, z: m.z, h: 330, w: 240, c: rgb(C[names[(i / Math.max(4, m.l / 12) | 0) % 6]]), a});
+      sparks.push(...flow(L - 200, L + m.l * 46 + 300, t, {every: 0.6, dur: 2 + m.l / 30, start: 0.6 + j * 1.4, z: m.z}).map((s) => ({...s, a: s.a * a})));
+      const p = g.project(cam, L - 190, 0, m.z + 120); Object.assign(labels[j].style, {left: `${p[0]}px`, top: `${p[1]}px`, opacity: a * seg(t, 0.4 + j * 1.4, 0.4), transform: `translate(-100%, -50%) scale(${clamp(p[2] * 1.4, 0.55, 1)})`, transformOrigin: "100% 50%"});
     });
+    plates.forEach((p) => p.lit = near(p, sparks.filter((s) => s.z === p.z))); g.draw(cam, plates, sparks);
   };
+});
+
+// ---------------------------------------------------------------- 12. the economy
+scene("economy", 26, "wipe", (el, cue) => {
+  const far0 = backdrop(el, "#EDBE4F");
+  const g = canvas(el), say = [title(el, "Paid for verified work. Nothing else.", 0.2, 9.6), sub(el, "The validator turns audited work into weights on chain. The chain pays the miners.", 0.6, 9.6),
+    title(el, "A small device earns its own speed.", 10, 17.6), sub(el, "Share of the rewards against share of the computing power, six-device network.", 10.4, 17.6),
+    title(el, "When is it worth it?", 18, 25.8), sub(el, "A Raspberry Pi 5 that is already at home, at full load all day.", 18.4, 25.8)];
+  const node = (html, x, y, at, c, w = 380) => { const e = box(el, html, at, 9.6, {left: x - w / 2, top: y - 85, width: w, borderColor: c}); e.el.className = "node"; return {e, x, y, at, c}; };
+  const NODES = [node("<b>Bittensor</b><span>emissions of the subnet</span>", 330, 420, 1, C.gold), node("<b>Customers</b><span>pay for tokens (planned)</span>", 330, 720, 1.5, C["gaming-pc"]), node("<b>Subnet 733</b><span>validator: plans, relays, audits</span>", 960, 570, 2, C.gold, 420),
+    node("<b>41 %</b><span>miners: the devices</span>", 1590, 350, 3, C.phone), node("<b>41 %</b><span>validators and stakers</span>", 1590, 570, 3.5, C["raspberry-pi"]), node("<b>18 %</b><span>subnet owner</span>", 1590, 790, 4, C.laptop)];
+  const EDGES = [[0, 2], [1, 2], [2, 3], [2, 4], [2, 5]], formula = box(el, "pay follows layers held &nbsp;×&nbsp; tokens kept, <b>once the audit passes</b>", 5, 9.6, {left: 0, width: W, textAlign: "center", top: 930, font: "700 46px/1.2 var(--sign)", color: C.ivory}); formula.el.className = "formula";
+  const SH = [["Gaming PC", 40.1, 33.9, "gaming-pc"], ["Laptop", 19.3, 25.5, "laptop"], ["Phone", 18.3, 17.0, "phone"], ["Raspberry Pi 5", 12.2, 12.1, "raspberry-pi"], ["Tablet", 8.1, 8.5, "tablet"], ["Pi Zero", 2.0, 3.0, "pi-zero"]];
+  const bars = SH.map(([n, p, c, k], i) => ({n: add(el, "div", "rowname", n, {top: 285 + i * 98}), a: add(el, "div", "bar", "", {left: 480, top: 288 + i * 98, height: 32, background: C[k]}), b: add(el, "div", "bar", "", {left: 480, top: 326 + i * 98, height: 16, background: "#5B6F8E"}), v: add(el, "div", "rowval", `${p.toFixed(1)} %`, {top: 278 + i * 98, fontSize: 44}), p, c, at: 10.75 + i * 0.25}));
+  const key = box(el, "Coloured: share of the rewards. Grey: share of the computing power. <b>The four small devices: 41 % of both.</b>", 12.5, 17.6, {left: 113, top: 915, font: "400 34px/1.3 var(--body)", color: C.ivory});
+  const cost = [["10 W", "measured under full load"], ["0.24 kWh", "a day"], ["€0.06", "a day, at €0.25 per kWh"]].map(([a, b], i) => { const e = box(el, `<b>${a}</b><h4>${b}</h4>`, 19 + i * 0.5, 25.8, {left: 113 + i * 580, top: 300, width: 530}, [0, 100]); e.el.className = "huge"; return e; });
+  const verdict = box(el, "Above 6 cents of rewards a day, the electricity is paid.", 21.5, 25.8, {left: 113, top: 700, width: 1700, font: "700 52px/1.25 var(--sign)", color: C.gold}), truth = box(el, "Today BLIN is on testnet: its rewards have no market value. We promise no profit; mainnet will tell.", 22.5, 25.8, {left: 113, top: 800, width: 1700, font: "400 36px/1.35 var(--body)", color: C.ivory});
+  const f1 = note(el, "Bittensor's default split of a subnet's emissions; an owner can change it within limits.", 4, 9.6), f2 = note(el, "Power of the board alone, without its supply: Raspberry Pi's own test, 10.1 W with its cooler.", 19.5, 25.8);
+  NODES.forEach((n) => cue(n.at, "tick")); cue(5, "hit", 0.5); cue(9.75, "whoosh"); cue(10, "hit", 0.4); bars.forEach((b) => cue(b.at, "tick")); cue(17.75, "whoosh"); [19, 19.5, 20].forEach((t) => cue(t, "hit", 0.45)); cue(21.5, "drop");
+  return (t) => { far0(t);
+    all(say, t); NODES.forEach((n) => n.e.draw(t)); all([formula, key, verdict, truth, f1, f2, ...cost], t); g.clearRect(0, 0, W, H);
+    const o = 1 - seg(t, 9.5, 0.3); if (o > 0) EDGES.forEach(([a, b], j) => { const A = NODES[a], B = NODES[b], k = seg(t, Math.max(A.at, B.at), 0.6, E.io); if (k <= 0) return; const p = [A.x + (a === 2 ? 215 : 195), A.y], q = [B.x - (b === 2 ? 215 : 195), B.y], m = (p[0] + q[0]) / 2, at = (u) => { const v = 1 - u; return [v ** 3 * p[0] + 3 * v * v * u * m + 3 * v * u * u * m + u ** 3 * q[0], v ** 3 * p[1] + 3 * v * v * u * p[1] + 3 * v * u * u * q[1] + u ** 3 * q[1]]; };
+      g.globalAlpha = o * 0.6; g.strokeStyle = b === 2 && a === 1 ? C["gaming-pc"] : C.gold; g.setLineDash(a === 1 ? [10, 12] : []); g.lineWidth = 3; g.beginPath(); for (let u = 0; u <= k; u += 0.02) u ? g.lineTo(...at(u)) : g.moveTo(...p); g.stroke(); g.setLineDash([]);
+      if (k >= 1) for (let s = 0; s < 4; s++) dot(g, ...at((t * 0.5 + s / 4 + j * 0.1) % 1), 60, a === 1 ? rgb(C["gaming-pc"]) : GOLD, o); });
+    const w = hold(t, 10.3, 17.6, 0.3); bars.forEach((b) => { const k = seg(t, b.at, 1); b.a.style.width = `${k * b.p * 28}px`; b.b.style.width = `${k * b.c * 28}px`; b.v.style.left = `${505 + k * Math.max(b.p, b.c) * 28}px`; [b.n, b.a, b.b, b.v].forEach((e) => e.style.opacity = w * clamp(k * 3)); });
+  };
+});
+
+// ---------------------------------------------------------------- 13. next to Chutes
+scene("chutes", 14, "zoom", (el, cue) => {
+  const far0 = backdrop(el, "#5C7196");
+  const say = [title(el, "Chutes scales up. BLIN scales out.", 0.2, 13.8), sub(el, "Chutes is the reference for serverless inference on Bittensor. We open another supply.", 0.6, 13.8)];
+  const ROWS = [["", "Chutes, SN64", "BLIN, SN733"], ["Hardware", "GPU servers with TDX CPUs", "Phones, laptops, Raspberry Pis, PCs"], ["A model runs on", "one miner's GPU server", "a line of devices that share its layers"], ["Trust comes from", "hardware attestation", "recomputing the work"], ["To join", "a Kubernetes cluster", "one app, or one command"], ["Best at", "speed, very large models today", "background work, on idle hardware"]];
+  const rows = ROWS.map((r, i) => { const e = add(el, "div", `vs${i ? "" : " head"}`, r.map((c) => `<div>${c}</div>`).join(""), {top: i ? 372 + (i - 1) * 116 : 280}); return {e, at: 0.9 + i * 0.75}; }), glowbar = add(el, "div", "", "", {position: "absolute", left: 1165, top: 262, width: 650, height: 700, borderRadius: "22px", border: `2px solid ${C.gold}`, background: "#EDBE4F14"});
+  const foot = note(el, "Chutes: from its public miner documentation, December 2026. BLIN: what our code does today on testnet.", 5, 13.8);
+  rows.forEach((r) => cue(r.at, "tick")); cue(5.5, "hit", 0.6);
+  return (t) => { far0(t); all(say, t); foot.draw(t); rows.forEach((r) => { const k = seg(t, r.at, 0.6), o = seg(t, 13.8, 0.2); r.e.style.opacity = k * (1 - o); r.e.style.transform = `translateX(${(1 - k) * 120}px)`; }); const k = seg(t, 5.5, 0.6); glowbar.style.opacity = k * (1 - seg(t, 13.8, 0.2)); glowbar.style.transform = `scale(${lerp(1.08, 1, k)})`; };
+});
+
+// ---------------------------------------------------------------- 14. who needs it
+scene("uses", 12, "zoom", (el, cue) => {
+  const g = new Glass(el), say = [title(el, "Who is it for?", 0.2, 11.8), sub(el, "Work where cost and throughput matter more than the last millisecond.", 0.5, 11.8)];
+  const U = [["Correct, extract, classify", "Thousands of documents overnight. Our fastest tasks: 57 to 101 tok/s for one user.", "gaming-pc"], ["Agents in the background", "Long conversations stay in the cache of a line: the next answer starts in 0.18 s.", "raspberry-pi"], ["Fleets that sleep", "Schools, offices, labs: hundreds of machines, already paid for, idle every night.", "laptop"], ["Open models, open supply", "No data center to rent: the supply is the crowd, and all the code is public.", "phone"]];
+  const cards = U.map(([a, b, c], i) => { const e = box(el, `<b style="color:${C[c]}">${a}</b><span>${b}</span>`, 1 + i * 0.75, 11.8, {left: 113 + (i % 2) * 860, top: 300 + (i / 2 | 0) * 320, width: 820, height: 280, borderColor: css(rgb(C[c]), 0.6)}, [i % 2 ? 120 : -120, 0]); e.el.className = "use"; return e; });
+  cards.forEach((_, i) => cue(1 + i * 0.75, "hit", 0.35)); cue(10.6, "riser", 1.4);
+  const foot = note(el, "Speeds measured on the six-device simulation. No paying customer yet: the OpenAI-compatible API is our next step.", 4, 11.8);
+  return (t) => { all(say, t); all(cards, t); foot.draw(t); const sp = flow(-1900, 1900, t, {every: 0.4, dur: 2, start: -2}), pl = [...Array(30).keys()].map((i) => ({x: line(i, 110, 30), h: 700, w: 420, th: 10, c: rgb("#5C7196"), a: 0.14})); pl.forEach((p) => p.lit = near(p, sp, 110) * 0.4); g.el.style.opacity = 0.5; g.draw({yaw: 0.7 + t * 0.02, pitch: 0.1, dist: 2500, cy: 600}, pl, sp); };
 });
 
 // ---------------------------------------------------------------- 15. the end
-scene("close", 18, "flash", (el, cue) => {
-  const g = new Glass(el), icons = ["laptop", "phone", "raspberry-pi"].map((n) => new Icon(el, n, W / 2, 360, 420, 0.7)), at = [0, 1.5, 3];
-  const say = [["Every old laptop.", "laptop"], ["Every phone.", "phone"], ["Every Raspberry Pi.", "raspberry-pi"]].map(([s, c], i) => new Words(el, s, {...CENTER, y: 660, size: 170, at: at[i], out: at[i] + 1.3, step: 0.06, tint: Object.fromEntries(s.replace(".", "").split(" ").slice(1).filter((w) => w !== "old").map((w) => [w, C[c]]))}));
-  say.push(new Words(el, "Every device counts.", {...CENTER, y: 150, size: 170, at: 4.5, out: 6.8, kind: "slam", step: 0.1}), new Words(el, "B L I N", {...CENTER, y: 190, size: 400, at: 8, step: 0.06, kind: "slam"}), new Words(el, "Open AI models, run by everyone.", {...CENTER, y: 610, size: 88, at: 9, step: 0.07}),
-    new Words(el, "github.com/AlexLeDevDu22/BLIN", {...CENTER, y: 760, size: 58, at: 10.5, kind: "type", step: 0.025, color: C.gold}), new Words(el, "2026 Bittensor Global Hackathon. Track 1, build a subnet.", {...CENTER, y: 980, size: 30, body: true, at: 12, step: 0.02, color: "#9DAEC4"}));
-  const pill = add(el, "div", "pill", "Subnet 733 on Bittensor testnet", {left: W / 2, top: 872}), dark = add(el, "div", "layer", "", {background: "#060C16"});
-  at.forEach((t) => cue(t, "hit", 0.6)); cue(4.5, "hit", 0.9); cue(6, "riser", 2); cue(8, "drop"); cue(16, "end");
-  const names = Object.keys(C).slice(0, 6);
-  return (t) => {
-    all(say, t);
-    icons.forEach((ic, j) => ic.draw({drawn: seg(t, at[j], 0.5, E.io), a: t >= at[j] && t < at[j] + 1.45 ? 1 : 0, s: 1 - 0.06 * Math.exp(-(t - at[j]) * 6)}));
-    const k = seg(t, 11.5, 0.5); pill.style.opacity = k; pill.style.transform = `translateX(-50%) scale(${lerp(1.4, 1, k)})`;
-    const sparks = []; for (let s = 0; s < 26; s++) { const q = (t - 5 - s * 0.5) / 1.5; if (q > 0 && q < 1) sparks.push({x: lerp(-1300, 1300, q), c: WHITE, size: 200, tail: 300, a: Math.min(1, q * 8, (1 - q) * 8)}); }
-    const plates = [...Array(N).keys()].map((i) => { const q = seg(t, 4.5 + noise(i) * 0.6, 0.9); return {x: line(i, lerp(46, 92, seg(t, 7.4, 1, E.io))), y: (1 - q) * 700 * (noise(i + 5) - 0.5), z: (1 - q) * 1800 * (noise(i + 60) - 0.3), h: 330, w: 240, c: rgb(C[names[i / 4 | 0]]), a: t > 4.5 ? clamp(q * 2) * lerp(1, 0.5, seg(t, 7.8, 0.6)) : 0}; });
-    plates.forEach((p) => p.lit = near(p, sparks));
-    g.draw({yaw: 0.5 + (t - 4.5) * 0.02, pitch: 0.13, dist: 1800, cy: lerp(640, 560, seg(t, 7.4, 1, E.io))}, plates, sparks, {floor: -185});
-    dark.style.opacity = seg(t, 16.6, 1.2, E.io);
-  };
+scene("close", 14, "flash", (el, cue) => {
+  const earth = add(el, "img", "", "", {position: "absolute", left: 0, top: 0, width: W, height: H, opacity: 0.5}); earth.src = REGION.lights; loading.push(earth.decode());
+  const veil = add(el, "div", "layer", "", {background: "radial-gradient(75% 75% at 50% 50%, #060C16E6, #060C1666)"}), g = new Glass(el);
+  const say = [new Words(el, "The next data center", {...CENTER, y: 320, size: 150, at: 0.1, out: 3.7, step: 0.06}), new Words(el, "is already in your pocket.", {...CENTER, y: 490, size: 150, at: 1, out: 3.7, step: 0.06}),
+    new Words(el, "B L I N", {...CENTER, y: 130, size: 300, at: 4, kind: "slam", dur: 0.4}), new Words(el, "Bittensor Lightweight Intelligence Network", {...CENTER, y: 480, size: 44, body: true, at: 4.5, color: MUTED})];
+  const links = [["Website", "blin.garinio.com", C.gold], ["Code, open source", "github.com/AlexLeDevDu22/BLIN", C.ivory]].map(([a, b, c], i) => { const e = box(el, `<span>${a}</span><b style="color:${c}">${b}</b>`, 5 + i * 0.5, 99, {left: 360, top: 610 + i * 165, width: 1200}, [0, 60]); e.el.className = "link"; return e; });
+  const net = box(el, "Subnet 733, Bittensor testnet", 6.5, 99, {left: 0, width: W, textAlign: "center", top: 965, font: "700 36px/1 var(--sign)", color: MUTED}), dark = add(el, "div", "layer", "", {background: "#060C16"});
+  cue(0, "drop"); cue(2.8, "riser", 1.2); cue(4, "drop"); [5, 5.5].forEach((t) => cue(t, "hit", 0.4)); cue(11, "end");
+  return (t) => { all(say, t); all(links, t); net.draw(t); earth.style.transform = `scale(${1.25 - t * 0.017})`; dark.style.opacity = seg(t, 12.6, 1.2, E.io);
+    const sp = flow(-1900, 1900, t, {every: 0.5, dur: 1.8, start: 3}), a = seg(t, 4, 0.6), names = Object.keys(C).slice(0, 6), pl = [...Array(30).keys()].map((i) => ({x: line(i, 100, 30), y: (1 - a) * 500, h: 560, w: 420, th: 10, c: rgb(C[names[i / 5 | 0]]), a: 0.3 * a})); pl.forEach((p) => p.lit = near(p, sp, 110) * 0.6); g.el.style.opacity = 0.35; g.draw({yaw: 0.6 + t * 0.02, pitch: 0.1, dist: 2300, cy: 330}, pl, sp); };
 });
 
 // ---------------------------------------------------------------- the projector
 const FILM = {scenes: [], cues: [], duration: 0};
 const wipe = document.getElementById("wipe").getContext("2d"), flash = document.getElementById("flash");
-function load() {
+async function load() {
   let at = 0;
   for (const s of SCENES) {
     Object.assign(s, {at, el: add(document.getElementById("film"), "div", "scene")});
     s.draw = s.build(s.el, (t, kind, v = 1) => FILM.cues.push({t: +(s.at + t).toFixed(3), kind, v}));
-    if (s.enter === "wipe") FILM.cues.push({t: at - 0.3, kind: "sweep", v: 1});
-    if (s.enter === "zoom") FILM.cues.push({t: at - 0.3, kind: "whoosh", v: 1});
+    if (s.enter !== "cut") FILM.cues.push({t: at - 0.3, kind: "whoosh", v: 1});
     FILM.scenes.push({id: s.id, at, d: s.d}); at += s.d;
   }
   FILM.duration = at; FILM.cues.sort((a, b) => a.t - b.t);
+  await Promise.all(loading);
   return FILM;
 }
 const PANES = ["gaming-pc", "laptop", "raspberry-pi", "phone", "tablet", "pi-zero", "gaming-pc", "laptop"].map((n) => rgb(C[n]));
@@ -476,10 +425,10 @@ async function seek(t) {
     const q = t - s.at, on = q >= 0 && q < s.d, next = SCENES[i + 1];
     s.el.style.display = on ? "" : "none";
     if (s.enter === "wipe" && Math.abs(q) < 0.42) u = q / 0.42;
-    if (s.enter === "flash" && q >= 0 && q < 0.9) white = (1 - q / 0.9) ** 2;
+    if (s.enter === "flash" && q >= 0 && q < 0.7) white = (1 - q / 0.7) ** 2 * 0.8;
     if (!on) return;
-    const a = s.enter === "zoom" ? 1 - seg(q, 0, 0.45) : 0, b = next?.enter === "zoom" ? seg(q, s.d - 0.28, 0.28, E.in) : 0;
-    s.el.style.transform = a || b ? `scale(${1 + b * 0.5 - a * 0.16})` : ""; s.el.style.filter = a || b ? `blur(${(a + b) * 16}px)` : "";
+    const a = s.enter === "zoom" ? 1 - seg(q, 0, 0.5) : 0, b = next?.enter === "zoom" ? seg(q, s.d - 0.3, 0.3, E.in) : 0;
+    s.el.style.transform = a || b ? `scale(${1 + b * 0.9 + a * 0.3})` : ""; s.el.style.filter = a || b ? `blur(${(a + b) * 14}px)` : "";
     s.draw(q);
   });
   drawWipe(u);

@@ -1,6 +1,6 @@
-"""Edits the footage filmed by record.py into the demo video, with titles, transitions and music.
+"""Draws the film that presents BLIN: scenes, real footage and measured figures, with its music.
 
-    uv run python scripts/video/build.py                        # demo-video/blin-demo.mp4 (a few minutes)
+    uv run python scripts/video/build.py                        # demo-video/blin-pitch.mp4 (a few minutes)
     uv run python scripts/video/build.py --at 3 15 27.5         # only these moments, as images: to check the edit
     uv run python scripts/video/build.py --from 150 --to 160    # only a part
     uv run python scripts/video/build.py --sound                # the music only, on the same pictures
@@ -31,13 +31,26 @@ def footage(raw: Path) -> dict:
     return out
 
 
+def steps() -> list:
+    """Each optimization: its name, tokens per second for one user, and with every place taken."""
+    names = ["Start", "Planner", "CPU kernels", "MTP speculation", "Prompt lookup", "Adaptive drafts", "int8 on the wire", "Chunked prefill", "Continuous batching", "Conversation cache"]
+    all_ = [json.loads(p.read_text())["summary"] for p in sorted((ROOT / "docs/perf").glob("0?-*.json"))]
+    return [[n, s["tok_s_one"], s["tok_s_full"]] for n, s in zip(names, all_, strict=True)]
+
+
+def race() -> list:
+    """The same file to edit, on the first network and on the last one: what each answered, and how fast."""
+    runs = [json.loads((ROOT / f"docs/perf/{f}.json").read_text())["single"]["edit"][0] for f in ("00-start", "09-conversation-cache")]
+    return [{k: r[k] for k in ("text", "tokens", "decode_tok_s", "ttft_ms")} for r in runs]
+
+
 class Projector:
     def __init__(self, shots: dict):
         self.shots, self.c = shots, Chrome(1920, 1080, 1)
 
     async def __aenter__(self):
         await self.c.__aenter__()
-        await self.c.send("Page.addScriptToEvaluateOnNewDocument", source=f"const FOOTAGE = {json.dumps(self.shots)}, MODELS = {(ROOT / 'blin/static/models.json').read_text()};")
+        await self.c.send("Page.addScriptToEvaluateOnNewDocument", source=f"const FOOTAGE = {json.dumps(self.shots)}, MODELS = {(ROOT / 'blin/static/models.json').read_text()}, REGION = {(ROOT / 'demo-video/raw/world/region.json').read_text()}, STEPS = {json.dumps(steps())}, RACE = {json.dumps(race())};")
         await self.c.goto((HERE / "film.html").as_uri(), settle=1)
         self.film = await self.c.js("document.fonts.ready.then(() => load())")
         return self
@@ -82,9 +95,9 @@ async def render(shots: dict, t0: float, t1: float, fps: int, workers: int, out:
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--raw", type=Path, default=ROOT / "demo-video/raw")
-    ap.add_argument("--out", type=Path, default=ROOT / "demo-video/blin-demo.mp4")
+    ap.add_argument("--out", type=Path, default=ROOT / "demo-video/blin-pitch.mp4")
     ap.add_argument("--fps", type=int, default=60)
-    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--from", type=float, default=0, dest="start")
     ap.add_argument("--to", type=float)
     ap.add_argument("--at", type=float, nargs="*", help="write these moments as images next to the film")

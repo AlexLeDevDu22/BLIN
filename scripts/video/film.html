@@ -39,6 +39,31 @@ html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--
 .bar { position: absolute; border-radius: 6px; transform-origin: 0 50%; }
 .num { position: absolute; font: 700 150px/1 var(--sign); color: var(--ivory); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill { position: absolute; padding: 14px 30px; border-radius: 99px; border: 2px solid var(--gold); color: var(--gold); font: 700 34px/1.1 var(--sign); white-space: nowrap; }
+.card { padding: 22px 30px; border-radius: 16px; background: #0B1524D9; border: 1px solid #2C4162; }
+.card small { display: block; font: 400 26px/1.3 var(--body); color: var(--muted); }
+.card b { display: block; font: 700 58px/1.15 var(--sign); color: var(--gold); white-space: nowrap; }
+.card span { font: 400 26px/1.3 var(--body); color: var(--text); }
+.fact { font: 400 36px/1.3 var(--body); color: var(--text); white-space: nowrap; }
+.fact b { font: 700 50px/1 var(--sign); color: var(--gold); }
+.stat { position: absolute; left: 0; top: 0; width: 540px; height: 300px; padding: 34px 30px 0 180px; border-radius: 18px; background: #0B1524CC; border: 1px solid #2C4162; }
+.stat h3 { font: 700 42px/1.2 var(--sign); margin-bottom: 16px; } .stat p { font: 400 30px/1.6 var(--body); color: var(--muted); } .stat p b { font: 700 48px/1 var(--sign); color: var(--ivory); }
+.answer { position: absolute; left: 113px; top: 905px; width: 1700px; font: 700 34px/1.3 var(--sign); } .answer span { display: inline-block; white-space: pre; }
+.cell { position: absolute; width: 116px; padding: 14px 0; text-align: center; border: 2px solid #2C4162; border-radius: 10px; font: 700 38px/1.1 var(--sign); font-variant-numeric: tabular-nums; background: #0B1524CC; }
+.stamp { position: absolute; left: 50%; top: 440px; padding: 22px 60px; border: 10px solid var(--fail); border-radius: 20px; color: var(--fail); background: #060C16CC; font: 700 130px/1 var(--sign); white-space: nowrap; }
+.big b { display: block; font: 700 84px/1.05 var(--sign); color: var(--ivory); white-space: nowrap; } .big span { font: 400 32px/1.3 var(--body); color: var(--muted); }
+.big.small b { font-size: 52px; } .big.small span { font-size: 28px; }
+.huge { padding: 40px 34px; min-height: 340px; border-radius: 20px; background: #0B1524CC; border: 1px solid #2C4162; }
+.huge b { display: block; font: 700 116px/1 var(--sign); color: var(--gold); white-space: nowrap; } .huge h4 { margin-top: 26px; font: 700 34px/1.2 var(--sign); color: var(--ivory); } .huge span { display: block; margin-top: 10px; font: 400 29px/1.3 var(--body); color: var(--muted); }
+.term { position: absolute; left: 0; top: 0; width: 600px; border-radius: 14px; overflow: hidden; box-shadow: 0 60px 140px #000C; } .term img { position: static; display: block; width: 100%; height: auto; border-radius: 0; }
+.rowname { position: absolute; left: 113px; width: 340px; text-align: right; font: 700 40px/1.9 var(--sign); color: var(--ivory); white-space: nowrap; }
+.rowval { position: absolute; white-space: pre; font: 700 58px/1.25 var(--sign); color: var(--ivory); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.node { height: 170px; padding: 30px 20px; text-align: center; border: 2px solid; border-radius: 20px; background: #0B1524; } .node b { display: block; font: 700 54px/1.1 var(--sign); color: var(--ivory); } .node span { font: 400 26px/1.4 var(--body); color: var(--muted); white-space: nowrap; }
+.formula b { color: var(--gold); }
+.vs { position: absolute; left: 113px; width: 1700px; height: 100px; display: grid; grid-template-columns: 330px 700px 640px; column-gap: 24px; align-items: center; border-bottom: 1px solid #2C416288; font: 400 34px/1.2 var(--body); color: var(--text); }
+.vs div:first-child { color: var(--muted); font-size: 30px; } .vs div:last-child { color: var(--ivory); font-weight: 600; } .vs.head { height: 80px; font: 700 46px/1 var(--sign); } .vs.head div:last-child { color: var(--gold); font-weight: 700; }
+.use { padding: 40px 44px; border: 2px solid; border-radius: 22px; background: #0B1524E0; } .use b { display: block; font: 700 54px/1.1 var(--sign); } .use span { display: block; margin-top: 20px; font: 400 34px/1.4 var(--body); color: var(--text); }
+.code { position: absolute; padding: 28px 34px; border: 2px solid; border-radius: 20px; background: #0B1524E0; overflow: hidden; } .code h3 { font: 700 40px/1.1 var(--sign); color: var(--ivory); margin-bottom: 16px; } .code pre { font: 400 19px/1.28 Menlo, monospace; color: var(--text); white-space: pre-wrap; }
+.link { text-align: center; padding: 22px 0; border-radius: 20px; background: #0B1524D9; border: 1px solid #2C4162; } .link span { display: block; font: 400 26px/1.3 var(--body); color: var(--muted); } .link b { font: 700 62px/1.15 var(--sign); }
 #flash, #wipe { position: absolute; inset: 0; pointer-events: none; }
 </style>
 </head>
