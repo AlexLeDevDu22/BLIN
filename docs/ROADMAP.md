@@ -342,7 +342,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 **✅ Pour valider l'étape 4**
 - [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(22 déc. : 28 attaques, 27 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
-- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Il faut une machine toujours allumée.)*
+- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections : le Mac doit rester ouvert et branché.)*
 - [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les 34 paramètres du document à ceux du code)*
 
 ---
