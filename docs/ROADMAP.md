@@ -342,7 +342,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 **✅ Pour valider l'étape 4**
 - [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(22 déc. : 28 attaques, 27 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
-- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent.
+- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Il faut une machine toujours allumée.)*
 - [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les 34 paramètres du document à ceux du code)*
 
 ---
@@ -514,9 +514,9 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 **Testnet (étape 3)**
 - [x] NetUID obtenu : **733** (17 déc., bloc 8677449, 1 TAO). Une seule création pour tout le testnet toutes les 720 blocs (~2,4 h), prise au bloc près : `scripts/snipe_subnet.py`. *14 déc. : le créneau de 21:57 a été pris par quelqu'un d'autre dès le premier bloc (8661469). Notre script avait planté au même instant (bug corrigé et vérifié à blanc sur le Pi). Le script n'a pas été relancé ensuite : aucune demande n'est partie. 17 déc. : script renforcé (coupure réseau, jamais de second achat) et création réussie sur une chaîne locale jetable ; à 03:10, le créneau du testnet était ouvert et libre.*
 - [x] `start-call` juste après la création : le subnet n'émet rien avant. *(17 déc. : actif, première émission au bloc 8677462)*
-- [x] Hyperparamètres (réglables par le propriétaire) : `commit_reveal_weights_enabled` = oui, `yuma3_enabled` = oui, `liquid_alpha_enabled` = oui, `weights_version` = `SPEC_VERSION` (2). *(17 déc. : les quatre relus sur la chaîne)*
-- [ ] Mineurs sur une **coldkey distincte** de celle du propriétaire (sinon leur émission est brûlée).
-- [ ] Validateur joignable depuis internet : il publie son adresse sur la chaîne et les mineurs l'appellent. Le Pi derrière sa box n'en a pas : redirection de port ou petit VPS. Les mineurs, eux, n'ont besoin d'aucun port.
+- [x] Hyperparamètres (réglables par le propriétaire) : `commit_reveal_weights_enabled` = oui, `yuma3_enabled` = oui, `liquid_alpha_enabled` = oui, `weights_version` = 2. *(17 déc. : les quatre relus sur la chaîne. 22 déc. : `SPEC_VERSION` est passé à 3 avec le mécanisme final ; la chaîne accepte les versions plus récentes que la sienne, nos poids sont bien écrits)*
+- [x] Mineurs sur une **coldkey distincte** de celle du propriétaire (sinon leur émission est brûlée). *(22 déc. : relu sur la chaîne, le validateur, uid 0, est sur la coldkey du propriétaire, les uid 1 à 8 sur celle de `blin-devices`)*
+- [x] Validateur joignable depuis internet : il publie son adresse sur la chaîne et les mineurs l'appellent. Les mineurs, eux, n'ont besoin d'aucun port. *(22 déc. : un tunnel gratuit depuis le Mac. Cloudflare a oublié son adresse pendant que le Mac était fermé ; `scripts/testnet.sh` en prend maintenant une nouvelle tout seul, et les appareils l'ont retrouvée sur la chaîne en moins de deux minutes. Pour une adresse qui ne change pas : un petit serveur)*
 - [ ] RPC public limité à ~1 requête/s par IP : le validateur lit la chaîne toutes les 12 s en une seule session ; à garder ainsi.
 - [ ] Neurones (validateur + mineurs) actifs **jusqu'au 16 janv.**, pendant le jugement.
 - [ ] Après la création : changer le mot de passe de la coldkey et retirer la coldkey du Pi.

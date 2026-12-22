@@ -33,6 +33,11 @@ validator() {
   start validator uv run python -m blin.validator --wallet blin-owner --port "$port" --sponsor blin-devices --public-url "$(url)"
   until curl -sf "http://localhost:$port/api/identity" >/dev/null; do kill -0 "$(cat "$run/validator.pid")" || { tail "$run/validator.log"; exit 1; }; sleep 1; done
 }
+tunnel() {  # no account needed; the address is new each time, the miners and the app read it on chain
+  start tunnel cloudflared tunnel --no-autoupdate --url "http://localhost:$port"
+  for _ in $(seq 60); do [ -z "$(url)" ] || return 0; sleep 0.5; done
+  cat "$run/tunnel.log"; exit 1
+}
 url() { grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$run/tunnel.log" 2>/dev/null | head -1; }
 case "${1:-}" in
   up)
@@ -40,17 +45,21 @@ case "${1:-}" in
     [ -d "$BT_WALLET_PATH/blin-devices" ] || { echo "First: uv run python -m blin.devices" >&2; exit 1; }
     PI='' "$me" down
     mkdir -p "$run/before" && mv -f "$run"/*.log "$run/before" 2>/dev/null || true
-    # no account needed; the address is new each time, the miners and the app read it on chain
-    start tunnel cloudflared tunnel --no-autoupdate --url "http://localhost:$port"
-    for _ in $(seq 60); do [ -z "$(url)" ] || break; sleep 0.5; done
-    [ -n "$(url)" ] || { cat "$run/tunnel.log"; exit 1; }
+    tunnel
     validator
+    start keep "$me" keep
     start history uv run python scripts/testnet_log.py "http://localhost:$port" "$run/history.jsonl"
     ! command -v caffeinate >/dev/null || start awake caffeinate -is  # a Mac with its lid open does not fall asleep
     echo "Dashboard: http://localhost:$port"
     echo "This Mac joins with the BLIN app, or in a terminal: uv run blin"
     echo "Public address, on chain for the app and the miners: $(url)";;
   restart) stop validator; sleep 2; validator;;
+  keep)  # started by `up`: Cloudflare forgets the address of a Mac that slept for an hour. The validator writes a new one on chain
+    while sleep 60; do
+      [ -z "$(url)" ] || grep -q "Tunnel not found" "$run/tunnel.log" || continue
+      stop tunnel; rm -f "$run/tunnel.log"
+      (tunnel) && "$me" restart && echo "$(date) new address: $(url)"
+    done;;
   local)  # none can hold the model alone, any two can: one may leave
     for n in 1 2 3; do
       BLIN_HOME="$PWD/$run/client-$n" start "client-$n" taskpolicy -c background \
@@ -74,7 +83,8 @@ case "${1:-}" in
       --cpu --threads 2 --mem-mib 1100 --cheat "${HOUR:-3600}"
     after 4 "the cheater is unplugged"; "$me" stop cheater
     after 2 "the validator restarts"; "$me" restart
-    after 10 "the day ends";;
+    after 10 "the day ends"
+    exit 0;;  # bash reads this file as it goes: tomorrow, what follows may have changed
   logs) tail -n 20 -F "$run"/*.log;;
   stop) stop "${2:?which one?}";;
   down)

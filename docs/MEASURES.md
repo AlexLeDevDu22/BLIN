@@ -248,6 +248,8 @@ layer 22 it is the error in common, then the scatter of the scores.
 - **No honest audit is in doubt, out of 4,500.** In each case, 99 of 100 stay at least 20 % under their limit.
 - **"By its size"**: the errors are large enough for the first limits of this section to catch them.
 - **The lighter weights that pass** at the end of the model are answers of fewer than 16 words: too short to tell.
+- **Texts that suit no chip**: a few words in a loop, words at random, line breaks, emojis, numbers, base64. With ordinary
+  ones, 30 texts, whole or cut at 46 tokens: the 2,040 audits of an honest GPU and of the engine of a Raspberry Pi 5 all pass.
 - **The engine of a Raspberry Pi 5** is ours as Linux builds it there (GCC, no instruction that a Cortex-A76 lacks), run on the
   Mac. On layers 0 to 7 it is off by 1.86 % (median of 100 audits, 2.12 % at most); the real one was by 1.71 % over 130
   audits of the testnet (1.94 % at most), with activations sent in 16 bits instead of 8. The real one has not been judged on

@@ -200,7 +200,8 @@ every call, what went in and what came out.
   | **Audits passed** | | **all 4,500** | **1.1 %** | **0.7 %** | **0.1 %** |
 - **A small error is a doubt, two in a row are a failure.** In doubt, nothing is paid until another audit has passed. The
   second time in a row, it is a failure like the others, but only on a question of the validator: nobody can write a text
-  that gets honest devices banned. The worst we found, a word repeated 900 times, does not even bring a doubt.
+  that gets honest devices banned. Those we tried (a word repeated 900 times, words at random, line breaks, emojis,
+  base64) do not even bring a doubt.
 - **Who is drawn, and when.** The auditor takes its work itself, one audit after the other: the paid miner whose last
   audit is the oldest, so that a small device is checked, and paid, as often as a big one. What it replays is **one
   request drawn at random among all those the miner worked on since its last audit**, with a chance proportional to what
