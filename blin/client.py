@@ -69,9 +69,9 @@ class Counting(Holder):
         finally:
             self.loading = False
 
-    def forward(self, h, payload):
-        self.tokens += h["n"] if "n" in h else len(payload) // 4
-        return super().forward(h, payload)
+    def forward(self, frames):
+        self.tokens += sum(h["n"] for h, _ in frames)
+        return super().forward(frames)
 
 
 class View:

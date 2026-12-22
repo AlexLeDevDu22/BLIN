@@ -46,6 +46,7 @@ case "${1:-}" in
     [ -n "$(url)" ] || { cat "$run/tunnel.log"; exit 1; }
     validator
     start history uv run python scripts/testnet_log.py "http://localhost:$port" "$run/history.jsonl"
+    ! command -v caffeinate >/dev/null || start awake caffeinate -is  # a Mac with its lid open does not fall asleep
     echo "Dashboard: http://localhost:$port"
     echo "This Mac joins with the BLIN app, or in a terminal: uv run blin"
     echo "Public address, on chain for the app and the miners: $(url)";;
