@@ -12,6 +12,11 @@ from typing import NamedTuple
 
 import numpy as np
 
+# Each side of a connection pings the other every PING_S, and leaves it if it stays silent SILENT_S: a network that freezes
+# sends nothing, not even a goodbye. Measured on a real line: without this, an answer waited 38 s for a Raspberry Pi whose
+# link froze (tests/test_silent.py). A device answers pings while it computes: it reads its frames as they come.
+PING_S, SILENT_S = 2.0, 5.0
+
 
 def pack(header: dict, payload: bytes = b"") -> bytes:
     h = json.dumps(header, separators=(",", ":")).encode()

@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field, model_validator
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
 from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
-from blin.wire import Packed, pack, row_bytes, unpack
+from blin.wire import PING_S, SILENT_S, Packed, pack, row_bytes, unpack
 from blin.worker import forward_frame, rounds
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
@@ -956,7 +956,7 @@ def main():
     ap.add_argument("--wire", default="float16", choices=["float16", "float32"])
     args = ap.parse_args()
     uvicorn.run(make_app(Router(args.model, args.wire)), host=args.host, port=args.port, log_level="warning",
-                ws_max_size=64 * 1024 * 1024)
+                ws_max_size=64 * 1024 * 1024, ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S)
 
 
 if __name__ == "__main__":

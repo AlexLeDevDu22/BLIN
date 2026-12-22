@@ -311,6 +311,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 - [x] A6 — Des relais proches des appareils — *Extra* → **simulé** : un million d'appareils = 2 097 régions de 500 au plus. Vivaldi est inutile, un appareil teste les relais. Le code à plusieurs relais est à l'étape 8 (il faut d'abord additionner les notes de plusieurs relais)
 - [x] G8 — Les utilisateurs d'abord : les questions de contrôle du validateur ne passent que dans les trous — *Max* → un utilisateur seul passe de 14,8 à 24,8 tok/s
 - [ ] F4 — Menu de modèles par région — *Max* → il faut au moins deux modèles : après F1
+- [x] G9 — Un appareil muet (réseau gelé, sans déconnexion) est lâché en quelques secondes — *Extra* → **trouvé sur le vrai réseau** Mac + Pi : la liaison a gelé 45 s et la réponse a attendu 38 s. Chaque côté envoie un ping toutes les 2 s et lâche l'autre après 5 s de silence : appareil lâché en 5,2 s au lieu de 38,4, réponse finie en 7,5 s au lieu de 40,8 (`tests/test_silent.py`)
 
 **3.5 Le bon modèle pour le réseau**
 - [ ] F1 — Démo « impossible sur un seul appareil » : Qwen3.5-35B-A3B (MoE) coupé entre le Mac et le Pi, chaque appareil ne téléchargeant que ses couches ; valider d'abord le patch sur l'architecture MoE — *Max* → **attend l'accord d'Alex pour télécharger** (Qwen3.5-4B 3 Go, puis 35B-A3B 17,5 Go)

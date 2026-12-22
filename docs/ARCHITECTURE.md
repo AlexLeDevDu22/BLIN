@@ -99,7 +99,9 @@ per shard instead of one, and buys three things:
    shard, so it can recompute any shard after the request (section 7).
 2. **Live measurements**: the time of each hop, on the validator's own clock.
 3. **Instant re-routing**: when a miner drops mid-answer, the request goes on on another line from
-   the tokens already generated (measured: phone unplugged after 13 tokens, 160 tokens delivered).
+   the tokens already generated (measured: phone unplugged after 13 tokens, 160 tokens delivered). A miner
+   can also go silent without leaving, when its network freezes: each side pings the other every 2 s and
+   leaves it after 5 s of silence (a frozen device held an answer 38 s before; `tests/test_silent.py`).
 
 The relay is cheap: it hands hidden states from one miner to the next as they came, without decoding them.
 One process relays 18,000 to 21,000 hops per second on one core of a MacBook Air, the work of about 575
@@ -307,4 +309,5 @@ small validator has measured.
 | `tests/test_speculation.py`, `tests/test_drafts.py`, `tests/test_cache.py` | speculation and the cache never change an answer |
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
+| `tests/test_silent.py` | a device that goes silent mid-answer is left within seconds, and comes back by itself |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |

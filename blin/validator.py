@@ -42,7 +42,7 @@ from blin.audit import RNG, Auditor
 from blin.engines import MODELS, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SEARCH_MAX, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
-from blin.wire import pack, to_bytes, unpack
+from blin.wire import PING_S, SILENT_S, pack, to_bytes, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
 PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
@@ -1017,8 +1017,9 @@ class Validator:
         for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.audit_loop()):
             asyncio.create_task(coro)
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
-        config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning",
-                                ws_max_size=64 * 1024 * 1024, timeout_graceful_shutdown=2)  # live feeds never end
+        config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,
+                                ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S,
+                                timeout_graceful_shutdown=2)  # live feeds never end
         try:
             await uvicorn.Server(config).serve()
         finally:

@@ -230,7 +230,7 @@ marks what is designed and scheduled before the final submission.
 | Cached or duplicated deterministic requests | Validation prompts are random with random seeds; Jan 12: identical user requests credited once per hour | partly in code |
 | Two consecutive miners collude | Each shard is replayed alone, on the inputs the validator itself sent | in code |
 | Serve an impostor validator | Mutual hotkey authentication; miners serve only validators with a permit | in code |
-| Go offline mid-generation | Failover to another line from the tokens already made; the failed attempt credits no one | in code; `tests/test_subnet.py` |
+| Go offline mid-generation | Failover to another line from the tokens already made; the failed attempt credits no one. A device that goes silent without leaving is left after 5 s without a pong | in code; `tests/test_subnet.py`, `tests/test_silent.py` |
 | Re-register after a ban | New registration, score 0, unpaid probation | in code |
 | Weight copying | Commit-reveal; weights are stable by design, so copying stays possible | accepted limit (§7) |
 

@@ -22,7 +22,7 @@ import websockets
 
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
 from blin.timing import Timing
-from blin.wire import from_bytes, pack, to_bytes, unpack
+from blin.wire import PING_S, SILENT_S, from_bytes, pack, to_bytes, unpack
 
 
 def device_name() -> str:
@@ -391,7 +391,8 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
     while True:
         try:
             extra = headers() if headers else None
-            async with websockets.connect(url, max_size=None, additional_headers=extra, open_timeout=20) as ws:
+            async with websockets.connect(url, max_size=None, additional_headers=extra, open_timeout=20,
+                                          ping_interval=PING_S, ping_timeout=SILENT_S) as ws:
                 await ws.send(pack({"op": "hello", **hello, "shard": holder.info}))
                 print(f"connected to {url}", flush=True)
                 failures = 0

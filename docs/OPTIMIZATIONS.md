@@ -144,6 +144,7 @@ proportion to memory (a phone lends 3 GB, a Pi 6 GB, a Mac 10 GB), 40 ms per wai
 | ID | Technique | State |
 |---|---|---|
 | G1 | **Resume after a failure**: the request restarts on another line from the tokens already produced | ✅ |
+| G9 | **Silent devices noticed in seconds**: a network that freezes closes nothing, so each side pings the other every 2 s and leaves it after 5 s without an answer. Found on the real Mac + Raspberry Pi line, whose link froze for 45 s: the validator held the answer 38 s. On `tests/test_silent.py`, a device frozen mid-answer is left after 5.2 s instead of 38.4, the answer ends in 7.5 s instead of 40.8, and the device serves again 5 s after it wakes up (*measured*) | ✅ |
 | G2 | **Cheaper audits with activation commitments** (TOPLOC: hash of the top-k of hidden states, 1000× smaller than the states, checked up to 100× faster than recomputing, robust to GPU non-determinism) | 🧭 needed for A7 |
 | G3 | **State replication** for long sessions (KevlarFlow: 20× faster recovery, *published*); cheap with hybrid models (F2) | 🧭 |
 | G4 | **Hedged stages**: a slow device's stage is also sent to a spare when it lags beyond its measured time | 🧭 |
