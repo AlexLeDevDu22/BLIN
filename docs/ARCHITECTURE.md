@@ -321,7 +321,7 @@ small validator has measured.
 | `scripts/bench_network.py` | measures a running network: speed for one user, for a full network, first word |
 | `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
 | `scripts/scale.py`, `scripts/cities.txt` | a region of hundreds of devices on the virtual clock, and the whole Earth |
-| `site/`, `scripts/site_data.py` | the website; the estimates of its simulator, made with the real planner and router on the virtual clock |
+| `site/` | the website: `giants.js` is the cost model of the giant models ([GIANTS.md](GIANTS.md)), `world.js` the 3D world, `site.js` the page |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
@@ -333,5 +333,5 @@ small validator has measured.
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `tests/test_silent.py` | a device that goes silent mid-answer is left within seconds, and comes back by itself |
-| `tests/test_site.py` | the figures of the website are the measured ones |
+| `tests/test_site.py` | the website and GIANTS.md say what the cost model gives, and quote measures that exist |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |
