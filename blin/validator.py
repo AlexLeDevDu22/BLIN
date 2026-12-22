@@ -925,6 +925,7 @@ class Validator:
             s = self.score(w)
             listed.append({**w.describe(), "chain": where.get(w), "score": round(s.score, 2),
                             "audits_ok": s.audits_ok, "audits_failed": s.audits_failed, "banned": s.banned,
+                            "wait_s": max(round(s.wait_until - now), 0),  # it left too often: until it gets a place again
                             "probation": max(PROBATION - s.streak, 0), "in_flight": len(w.seqs),
                             "pending": round(s.pending), "earned": round(s.earned),
                             "phone": w.hotkey in self.phones,

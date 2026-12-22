@@ -5,7 +5,8 @@
     blin --memory 2048    memory lent to BLIN, in MiB (default 1024)
 
 No wallet and no password: the client makes its own key (in ~/.config/blin) and the validator registers it
-on the test subnet for you, like the iPhone and Mac app. Ctrl+C leaves the network.
+on the test subnet for you, like the iPhone and Mac app. Ctrl+C leaves the network. Installed with
+scripts/install.sh, it keeps itself up to date.
 This is the test version: the points it earns have no value.
 """
 
@@ -14,13 +15,17 @@ import asyncio
 import contextlib
 import glob
 import json
+import math
 import os
 import platform
+import random
 import re
 import signal
+import subprocess
 import sys
 import threading
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -36,7 +41,11 @@ from blin.miner import find_validator, handshake  # noqa: E402
 from blin.worker import Holder, capabilities, device_name, device_resources, serve  # noqa: E402
 
 HOME = Path(os.environ.get("BLIN_HOME", Path.home() / ".config" / "blin"))
-AGENT = {"User-Agent": "blin-client/0.1"}
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+LATEST = "https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/pyproject.toml"
+INSTALLED = ROOT / ".git" / "blin-version"  # written by scripts/install.sh when it is done; a developer's copy has none
+AGENT = {"User-Agent": f"blin-client/{VERSION}"}
 COLORS = ["#2FC4AE", "#C9DA62", "#4FC3F7", "#FF9A5A", "#A98BF5", "#6CCB6A", "#F07FB0", "#5C82F5"]  # by uid, as the dashboard
 
 
@@ -84,6 +93,7 @@ class View:
         self.holder: Counting | None = None
         self.said, self.said_at = None, 0.0
         self.live = self.spinner = self.console = None
+        self.placed = False  # the network has given it its place once: the notice makes room for the numbers
 
     def open(self, console):
         """Takes the whole terminal, and gives it back as it was."""
@@ -119,6 +129,7 @@ class View:
             return
         a, b = d.get("layers") or (None, None)
         role = d["role"]
+        self.placed |= role not in ("probing", "loading")
         if role == "probing":
             self.say("Measuring its speed", "The validator times it on a few layers, to give it the right amount of work.")
         elif role == "loading":
@@ -129,8 +140,13 @@ class View:
             self.say("Ready", f"It holds layers {a + 1} to {b} of {model} and waits for questions.")
         elif role == "standby":
             self.say("On standby", "The lines are full for now: it steps in when a device leaves or more questions come.")
-        elif role in ("failed", "banned"):
-            self.say("Left out for now", "It failed a check or a request. The validator measures it again soon.")
+        elif role == "banned":
+            self.say("Left out for now", "Its answers failed a check. The validator measures it again later.")
+        elif d.get("wait_s"):
+            self.say(f"Waiting {math.ceil(d['wait_s'] / 60)} min for a place", "This computer left the network several times in an hour, "
+                     "so the network waits a little before it counts on it again. Leave this open.")
+        elif role == "failed":
+            self.say("Waiting for a new place", "A request did not get through. The validator measures this computer again within a minute.")
 
     def status(self):
         """The title, with a sign that moves while there is something to wait for."""
@@ -152,10 +168,12 @@ class View:
         head = Table.grid(expand=True)
         head.add_column()
         head.add_column(justify="right")
-        head.add_row(Text("BLIN", style="bold #F4EBDA"), Text.assemble((" Test version. Points have no value. ", "#EDBE4F on #2A2412")))
+        head.add_row(Text.assemble(("BLIN", "bold #F4EBDA"), (f"  {VERSION}", "#7F8EA6")), Text.assemble((" Test version. Points have no value. ", "#EDBE4F on #2A2412")))
         rows = [head, Text(""), Text(f"My {self.name}", style="bold #F4EBDA"), self.status(), Text(self.text, style="#9AA8BE")]
         s, d = self.state, self.mine()
-        if s:
+        if not self.placed:
+            rows += [Text(""), Text(NOTICE.strip("\n"), style="#9AA8BE")]
+        elif s:
             n = s["n_layer"]
             if d and d.get("layers"):
                 a, b = d["layers"]
@@ -225,14 +243,6 @@ def why(e: Exception, chain: bool) -> tuple[str, str]:
     if chain and not isinstance(e, LookupError):
         return "Bittensor's test network does not answer", "Check this computer's internet connection. It tries again every 10 seconds."
     return OFFLINE
-
-
-def welcome(console):
-    """The notice, on a screen of its own: it is gone once the user has read it."""
-    from rich.panel import Panel
-    with console.screen(hide_cursor=False):
-        console.print(Panel(NOTICE.strip("\n"), border_style="#EDBE4F", padding=(1, 1), width=min(78, console.width)))
-        console.input("\n  Press [bold]Enter[/] to join, or [bold]Ctrl+C[/] to quit. ")
 
 
 async def run(a, view: View):
@@ -331,6 +341,40 @@ def download(model: str, quant: str, view: View):
         done.set()
 
 
+def newer() -> bool:
+    """Whether a newer version is published. Without an answer, this one goes on."""
+    number = lambda v: tuple(map(int, v.split(".")))
+    try:
+        with urllib.request.urlopen(urllib.request.Request(LATEST, headers=AGENT), timeout=5) as r:
+            return number(tomllib.loads(r.read().decode())["project"]["version"]) > number(VERSION)
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def restart():
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
+def update():
+    """Installs the published version with the installer, then starts it in place of this one."""
+    print(f"BLIN {VERSION}: a new version is out, updating", flush=True)
+    uv = os.path.dirname(os.environ.get("UV", ""))  # set by the command that the installer writes
+    env = {**os.environ, "BLIN_DIR": str(ROOT), "BLIN_UPDATE": "1", "PATH": os.pathsep.join(filter(None, [uv, os.environ["PATH"]]))}
+    if subprocess.run(["sh", str(ROOT / "scripts" / "install.sh")], env=env, stdin=subprocess.DEVNULL).returncode == 0:
+        restart()
+    print(f"The update did not work: going on with version {VERSION}.", flush=True)
+
+
+def follow_versions(view: View):
+    """A client left open for days updates too. Not all of them at the same time: the network would stop."""
+    while True:
+        time.sleep(random.uniform(1, 3) * 3600)
+        if newer():
+            if view.live:
+                view.live.stop()
+            restart()  # it updates as it starts
+
+
 def main():
     ap = argparse.ArgumentParser(prog="blin", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plain", action="store_true", help="plain log lines instead of the live view")
@@ -338,6 +382,7 @@ def main():
     ap.add_argument("--name", help="name shown on the network (default: Mac, Raspberry Pi or Linux PC)")
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU of a Mac")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: all cores)")
+    ap.add_argument("--version", action="version", version=f"BLIN {VERSION}")
     ap.add_argument("--validator", help="wss://HOST/ws, to skip looking the validator up on chain")
     a = ap.parse_args()
     from rich.console import Console
@@ -359,14 +404,13 @@ def main():
     if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:  # ignored under nohup
         signal.signal(signal.SIGINT, leave)
 
+    if INSTALLED.exists():
+        if INSTALLED.read_text().strip() != VERSION or newer():  # the first: an update was stopped halfway
+            update()
+        threading.Thread(target=follow_versions, args=(view,), daemon=True).start()
     if a.plain:
-        print(NOTICE, flush=True)
+        print(f"BLIN {VERSION}\n{NOTICE}", flush=True)
         return asyncio.run(run(a, view))
-    if sys.stdin.isatty():
-        try:
-            welcome(console)
-        except EOFError:
-            leave()
     HOME.mkdir(parents=True, exist_ok=True)
     with open(HOME / "client.log", "w", buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         view.open(console)

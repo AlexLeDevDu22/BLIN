@@ -127,6 +127,21 @@ view.follow({"n_layer": 24, "lines": [], "devices": [{"name": "Mac", "device": "
              "score": 0, "audits_ok": 3, "audits_failed": 0, "banned": False, "weight": None, "incentive": None}]})
 view.console.print(view.panel())
 assert view.title == "Connecting"
+assert "this is a demo" in "".join(getattr(r, "plain", "") for r in view.panel().renderable.renderables), "the notice shows while it connects"
+gone = {"name": "Mac", "uid": 1, "hotkey": "me", "role": "failed", "layers": None, "audits_ok": 3, "earned": 5}
+view.follow({"n_layer": 24, "lines": [], "devices": [{**gone, "wait_s": 61}]})
+assert view.title == "Waiting 2 min for a place"
+view.console.print(view.panel())
+view.follow({"n_layer": 24, "lines": [], "devices": [gone]})  # a validator older than the client
+assert view.title == "Waiting for a new place"
+
+# a client updates only when a higher version is published
+latest = Path(tempfile.mkdtemp()) / "pyproject.toml"
+terminal.LATEST = latest.as_uri()
+assert not terminal.newer(), "no answer: this version goes on"
+for version, want in (("0.0.9", False), (terminal.VERSION, False), ("0.10.0", True), ("what", False)):
+    latest.write_text(f'[project]\nversion = "{version}"\n')
+    assert terminal.newer() == want, version
 
 # what this client does with the frames of the validator, several at once, on layers that return zeros
 shard = terminal.Counting("llama", 1, 0)

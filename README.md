@@ -83,7 +83,7 @@ its own key and the validator registers it on the subnet. **Test version: the po
   blin --plain      # plain log lines, for a server
   ```
 
-  It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB).
+  It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB). `blin` updates itself.
 - **iPhone and Mac, the BLIN app**: the same client with a screen, in [ios/](ios/) (a native Mac app, scheme `BLINMac`). Join, then watch your device take its layers and answer.
 
 ## Try it: the whole subnet on one machine

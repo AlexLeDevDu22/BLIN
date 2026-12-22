@@ -4,7 +4,7 @@
 # Then:  blin            a live view of your computer on BLIN's test network
 #        blin --plain    plain log lines, for a server or a Raspberry Pi over SSH
 # It needs git, cmake and a C++ compiler; it installs uv (the Python tool) if it is missing.
-# Run it again to update. Test version: the points have no value.
+# blin updates itself when it starts, and every few hours. Test version: the points have no value.
 set -eu
 REPO="${BLIN_REPO:-https://github.com/AlexLeDevDu22/BLIN}"
 DIR="${BLIN_DIR:-$HOME/.local/share/blin}"
@@ -66,7 +66,7 @@ step() {
   fi
 }
 
-echo "Installing the BLIN test client"
+[ -n "${BLIN_UPDATE:-}" ] || echo "Installing the BLIN test client"
 if ! command -v uv >/dev/null 2>&1; then
   step "Installing uv, the Python tool BLIN runs with (https://docs.astral.sh/uv)" sh -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
   PATH="$HOME/.local/bin:$PATH"
@@ -82,15 +82,17 @@ cd "$DIR"
 step "Building the engine (a few minutes, once)" scripts/build_engine.sh
 step "Installing the Python packages" "$UV" sync -q
 rm -f "$LOG"
+sed -n 's/^version = "\([^"]*\)".*/\1/p' pyproject.toml > .git/blin-version  # complete: from now on, blin updates itself
+[ -z "${BLIN_UPDATE:-}" ] || exit 0  # started by blin itself
 
 mkdir -p "$BIN"
 cat > "$BIN/blin" <<EOF
 #!/bin/sh
-exec "$UV" run -q --project "$DIR" blin "\$@"
+UV="$UV" exec "$DIR/.venv/bin/blin" "\$@"
 EOF
 chmod +x "$BIN/blin"
 echo
-echo "The BLIN test client is installed. Start it with: blin   (on a server or a Raspberry Pi: blin --plain)"
+echo "The BLIN test client $(cat .git/blin-version) is installed. Start it with: blin   (on a server or a Raspberry Pi: blin --plain)"
 case ":$PATH:" in
   *":$BIN:"*) ;;
   *) echo "First add $BIN to your PATH: export PATH=\"$BIN:\$PATH\"";;
