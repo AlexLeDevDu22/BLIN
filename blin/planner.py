@@ -1,60 +1,65 @@
-"""Who computes what: the validator splits the model across the connected devices.
+"""Who computes what: the validator splits the model across the connected machines.
 
-A line is one copy of the model spread over a few devices. Every shard holds several sequences, so a
-line carries several requests at once, like an assembly line: while the tablet computes a pass of
-request A, the Pi computes a pass of request B (a pass: a token and a few drafts of the next ones).
-A line has SLOTS of them, and more if its devices have memory left once they hold their layers: the
-longer it is, the more requests it takes to keep every device busy.
+A line is one copy of the model spread over a few machines. Every shard holds several sequences, so a line carries
+several requests at once, like an assembly line: while one machine computes a pass of request A, the next computes a
+pass of request B (a pass: a token and a few drafts of the next ones).
 
-    work     w_i = (layers_i + head_i) * unit_ms_i    head_i: the output head and the drafts, in layers
-    stage    c = max w_i + O_MS                       the slowest device sets the pace of a full line
-    alone    L = sum(w_i * lone_i + rtt_i)            a pass of a request that has the line for itself
-    question R = sum(layers_i * unit_ms_i * read_i)   its share of the reading of the question
-    full     T = W + Z + (S - 1) * c * W / (W + Z)    a pass when S requests go around (W = sum w_i, Z = sum rtt_i)
-    capacity X = S / T                                passes per second
+    work      w = (layers + head) * unit_ms           head: the output head and the drafts, in layers
+    batch     B(b) = O + w * (lone + (b - 1) * (3 - lone) / 2)       b requests computed together: 1 takes w * lone, 3 take 3 w
+    question  r = layers * unit_ms * read             its share of the reading of the question, for each pass
+    link      l = bytes sent on * kb_ms               its rows on its own connection
+    alone     L = sum(w * lone + l + rtt)             a pass of a request that has the line for itself
+    stage     c = max(w + O, l)                       the slowest machine
 
-T is the balanced-job bound of a closed queueing network. Over the 65 ways to make lines of the six
-simulated devices, X ranks them as the network itself does (correlation 0.99, scripts/bench.py).
+Capacity X(S), passes per second with S requests: what arrives while a machine computes is computed together next, so
+at X passes per second it finds b = max(1, X * B(b)) requests each time, and a request stays B(b) + r + a part of the
+batch under way (WAIT). By Little's law S = X * (sum of all the times of a pass), solved for X (curve). On 36 lines of
+1 to 20 machines with 1 to 64 requests, run by the real router and worker loop on a virtual clock (scripts/capacity.py),
+X is 1.24 times what the line makes, within 17 %, whatever the number of requests.
 
-Every device of a line should take the same time per pass: each gets as many layers as fit in a
-common stage time c, the smallest c for which the line holds the whole model (water-filling). Then
-a device is busy almost all the time and earns about its own speed, whoever its line-mates are: a Pi
-is not left with the one layer a fast machine could spare.
+Cutting (fill): every machine of a line should take the same time per pass, so each gets as many layers as it computes
+in c ms, among those that fit in its memory, and c is the smallest that holds the whole model. Then a machine is busy
+almost all the time and earns about its own speed, whoever its line-mates are. A cut falls only where the model can be
+cut (blin/engines.py, model_profile). The end of the line, with the output head and the drafts, goes to one of the
+fastest machines, the token table to one with room to spare. A line carries as many requests as fit in the memory its
+machines have left, as long as a full line is not more than CROWD times slower than an empty one.
 
-Grouping: since each device works at its own pace anyway, who shares a line with whom hardly changes
-what the network makes in all, but changes a lot what one user gets: fast devices together make an
-express line. A plan is worth its capacity times the square root of the speed its users see, 1 / (L + R):
-they wait for their question to be read as well, and a Raspberry Pi that writes nearly as fast as a laptop
-reads six times more slowly. They take the fastest lines first, and the load can be anything from
-nothing to full: the capacity between the shares x and x + dx, lines sorted by L + R, is used when the
-load is above x, and counts 2 (1 - x) dx. All of it is multiplied by the share of the devices that have
-work: one waits only if it would cost the network more than its share, because a device without work
-earns nothing and leaves, and the network loses a spare.
+Grouping: who shares a line with whom hardly changes what the network makes in all, but changes a lot what one user
+gets: fast machines together make an express line. A plan is worth its capacity times the square root of the speed its
+users see, 1 / (L + R): they wait for their question to be read as well (R = sum of r). They take the fastest lines
+first, and the load can be anything from nothing to full: the capacity between the shares x and x + dx, lines sorted by
+L + R, is used when the load is above x, and counts 2 (1 - x) dx. All of it is multiplied by the share of the machines
+that have work: one waits only if it would cost the network more than its share, because a machine without work earns
+nothing and leaves, and the network loses a spare.
 
-The search starts from speed tiers (devices sorted by speed, grouped until a group can hold the
-model), from the plan of version 0 (one request per line, fast devices take as many layers as they
-can) and from shuffled devices, then moves or swaps one device at a time (improve). With slots=1
-only version 0 is used.
-
-A large network is planned WINDOW devices at a time (windows): the first plan is worth 99 % of a search
-over all the devices at once, in a time that grows like their number, and keeping it good while devices
-come and go takes the same time for a hundred devices as for a thousand.
+Finding the best groups is NP-hard (bin covering). The search starts from machines sorted by speed, each line closed as
+soon as it holds the model, then changes one or two lines at a time at random, and keeps what makes the plan better:
+swap two machines, move one, or deal the machines of two lines again. The draw is fixed: the same machines give the
+same plan. A large network is planned a few lines at a time (windows).
 """
 
 import math
 import random
+from bisect import bisect_right
 from dataclasses import dataclass
+from itertools import accumulate
 
 import numpy as np
 
+from blin.wire import row_bytes
+
 HEAD_UNITS = 16  # pay for the output head and the drafts, in layers: what they cost (14 to 18 layers, on a GPU or a CPU)
-OVERHEAD_MIB = 200  # per device: Python miner (~75 MiB) + blin-shard runtime and compute buffers
-SLOTS, MAX_SLOTS = 8, 16  # requests a line carries at once, at least and at most: one is always left for a user
+SLOTS, MAX_SLOTS = 8, 64  # requests a line carries at once, at least and at most: one is always left for a user
 CTX_PER_SEQ = 1024  # tokens per request, prompt and answer: what each slot's memory is sized for
+CROWD = 2.0  # a pass on a full line takes at most this many times what it takes alone, if the line has more than SLOTS requests
+WAIT = 0.25  # share of a batch that a pass waits for before its own, on a machine that never stops
 O_MS = 0.8  # fixed device cost of a hop (framing, Python), part of every stage
-STARTS = 12  # shuffled plans the search also starts from: one device at a time, it can miss the best plan
-SEARCH_MAX = 16  # devices up to which the plan is searched from every start; beyond, the network is planned by windows
-WINDOW = 32  # devices planned together in a large network
+STARTS = 12  # shuffled plans the search also starts from
+ROWS = 6  # rows that cross a cut for each pass: a token, two drafts, and three tokens of the question
+TRIES = 60  # changes tried for each machine of a plan
+DEAL, SWAP = .15, .6  # share of the tries that deal two lines again; below SWAP, the others swap two machines, above they move one
+SEARCH_MAX = 16  # devices up to which the plan is searched as a whole, from several starts
+WINDOW = 32  # devices planned together in a large network, at least four lines of them
 REDRAW_GAIN = 1.10  # what drawing the lines of a window again must bring: its devices stop to load other layers
 DRIFT_GAIN = 1.25  # a line at work is cut again when the times of its devices have changed so much that it gains this
 
@@ -68,6 +73,7 @@ class Device:
     lone: float = 1.0  # how many times longer it is for a request alone, computed with no other
     head: float = HEAD_UNITS  # what the output head and the drafts cost it, in layers
     read: float = 0.0  # what reading the question adds to each pass of a request, in times of unit_ms
+    kb_ms: float = 0.0  # time of one more KB that it sends on
 
     def ms(self, l0: int, l1: int, n_layer: int) -> float:
         """Its work for a pass of a request through layers [l0, l1)."""
@@ -79,27 +85,94 @@ def units(l0: int, l1: int, n_layer: int) -> int:
     return (l1 - l0) + (HEAD_UNITS if l1 == n_layer else 0)
 
 
-def chain_ms(chain: list[tuple[Device, int, int]], n_layer: int) -> float:
+class Shape:
+    """A model as the planner sees it, for lines of `slots` requests: sums over its layers, and where it can be cut."""
+
+    def __init__(self, prof: dict, slots: int):
+        n, each = prof["n_layer"], slots / prof["n_seq"]
+        self.n, self.slots, self.overhead = n, slots, prof["overhead_mib"]
+        self.mem = [0.0, *accumulate(w + c * each for w, c in zip(prof["layer_mib"], prof["ctx_mib"]))]
+        self.embed, self.head = prof["embed_mib"], prof["head_mib"] + prof["head_ctx_mib"] * each
+        self.ends = [l for l in range(1, n) if prof["cuts"][l] is not None] + [n]  # where a shard may end
+        self.down = [0] * (n + 1)  # the last of them up to each layer
+        for a, b in zip(self.ends, [*self.ends[1:], n + 1]):
+            self.down[a:b] = [a] * (b - a)
+
+
+def shape(prof: dict, slots: int) -> Shape:
+    known = prof.setdefault("shapes", {})
+    if slots not in known:
+        known[slots] = Shape(prof, slots)
+    return known[slots]
+
+
+def link_ms(d: Device, l1: int, prof: dict) -> float:
+    """What a pass takes of its connection: the rows it sends on."""
+    return d.kb_ms * ROWS * row_bytes("int8", prof["cuts"][l1]) / 1024 if d.kb_ms and l1 < prof["n_layer"] else 0.0
+
+
+def chain_ms(chain: list[tuple[Device, int, int]], prof: dict) -> float:
     """Latency L of a line: a pass of a request alone on it, compute plus a network hop per device."""
-    return sum(d.rtt_ms + d.ms(a, b, n_layer) * d.lone for d, a, b in chain)
+    return sum(d.rtt_ms + d.ms(a, b, prof["n_layer"]) * d.lone + link_ms(d, b, prof) for d, a, b in chain)
 
 
-def stage_ms(chain, n_layer: int) -> float:
+def stage_ms(chain, prof: dict) -> float:
     """Bottleneck c of a line: its slowest stage."""
-    return max(d.ms(a, b, n_layer) for d, a, b in chain) + O_MS
+    return max(max(d.ms(a, b, prof["n_layer"]) + O_MS, link_ms(d, b, prof)) for d, a, b in chain)
+
+
+_LOAD = 1 - np.geomspace(1, 1e-3, 48)[:, None]  # shares of the most that a line can make, closer and closer to it
+
+
+def curve(chain, prof: dict) -> tuple[np.ndarray, np.ndarray]:
+    """(requests on the line, passes per ms that they make of it), from an empty line to a full one."""
+    n = prof["n_layer"]
+    w, lone, r, link, rtt = np.array([(d.ms(a, b, n), d.lone, (b - a) * d.unit_ms * d.read, link_ms(d, b, prof), d.rtt_ms)
+                                      for d, a, b in chain]).T
+    more = w * (3 - lone) / 2  # time of one more request in a batch
+    fixed = w * lone - more + O_MS
+    X = _LOAD / max((more + r).max(), link.max(), 1e-9)
+    b = np.maximum(1, X * fixed / (1 - X * (more + r)))
+    busy = np.minimum(1, X * (fixed / b + more + r))
+    stay = (fixed + more * b) * (1 + WAIT * busy) + r
+    line = link / np.maximum(1 - X * link, 1e-3)  # rows wait for one another on a connection
+    return (X * (rtt.sum() + (stay + line).sum(1, keepdims=True)))[:, 0], X[:, 0]
+
+
+def pass_ms(chain, prof: dict, requests):
+    """Time of a pass of each of the requests that share a line, for one or several numbers of them."""
+    s, X = curve(chain, prof)
+    return requests / np.interp(requests, s, X)
+
+
+def capacity(chain, prof: dict, requests: int = SLOTS) -> float:
+    """Passes per second of a line that carries so many requests."""
+    return float(1000 * requests / pass_ms(chain, prof, requests))
 
 
 def shard_mib(prof: dict, l0: int, l1: int, slots: int) -> float:
-    """Memory of a shard with room for `slots` requests, on top of OVERHEAD_MIB."""
-    last = l1 == prof["n_layer"]
-    per_slot = (sum(prof["ctx_mib"][l0:l1]) + last * prof["head_ctx_mib"]) / prof["n_seq"]
-    return sum(prof["layer_mib"][l0:l1]) + (l0 == 0) * prof["embed_mib"] + last * prof["head_mib"] + slots * per_slot
+    """Memory of a shard with room for `slots` requests, on top of its working memory (overhead_mib)."""
+    m = shape(prof, slots)
+    return m.mem[l1] - m.mem[l0] + (l0 == 0) * m.embed + (l1 == m.n) * m.head
+
+
+def places(chain, prof: dict, slots: int = SLOTS) -> int:
+    """Requests that a line had better carry: more keep its machines busy, too many make everyone wait."""
+    many = np.arange(slots, MAX_SLOTS + 1)
+    good = pass_ms(chain, prof, many) <= CROWD * chain_ms(chain, prof)
+    return int(many[good][-1]) if good.any() else slots
 
 
 def line_slots(chain, prof: dict, slots: int = SLOTS) -> int:
-    """Requests a line can carry at once: what fits in the memory its devices have left."""
-    fits = lambda s: all(shard_mib(prof, a, b, s) + OVERHEAD_MIB <= d.mem_mib for d, a, b in chain)
-    return next((s for s in range(MAX_SLOTS, slots, -1) if fits(s)), slots) if slots > 1 else 1
+    """Requests a line carries at once: as many as it had better, if they fit in the memory its devices have left."""
+    if slots <= 1:
+        return 1
+    fits = lambda s: all(shard_mib(prof, a, b, s) + prof["overhead_mib"] <= d.mem_mib for d, a, b in chain)
+    lo, hi = slots, places(chain, prof, slots)
+    while lo < hi:  # memory grows with every request
+        mid = (lo + hi + 1) // 2
+        lo, hi = (mid, hi) if fits(mid) else (lo, mid - 1)
+    return lo
 
 
 def depth(c: float, L: float, slots: int = SLOTS) -> int:
@@ -107,41 +180,10 @@ def depth(c: float, L: float, slots: int = SLOTS) -> int:
     return max(1, min(slots - 1, math.ceil(L / c)))
 
 
-def round_trip(work, stage, trips, alone, requests):
-    """Time of a pass of each of the requests that share a line (T above)."""
-    return np.maximum(alone, work + trips + (requests - 1) * stage * work / (work + trips))
-
-
-def pass_ms(chain, n_layer: int, requests: int) -> float:
-    work, trips = sum(d.ms(a, b, n_layer) for d, a, b in chain), sum(d.rtt_ms for d, _, _ in chain)
-    return float(round_trip(work, stage_ms(chain, n_layer), trips, chain_ms(chain, n_layer), requests))
-
-
-def capacity(chain, n_layer: int, slots: int = SLOTS) -> float:
-    """Passes per second of a full line."""
-    return 1000 * slots / pass_ms(chain, n_layer, slots)
-
-
-def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: int = 0):
-    """Returns (chains, standby). A chain is a list of (device, l0, l1) covering layers [0, n_layer).
-    For a large network, now: the lines at work; turn: a number that grows from one plan to the next."""
-    if slots > 1 and len(devices) > SEARCH_MAX:
-        return windows(devices, prof, slots, now, turn)
-    plans = [build(devices, prof, solo_first, slots) for solo_first in (False, True)]
-    if slots > 1:
-        plans += [tiers(devices, prof, express, slots) for express in (True, False)]
-    if slots > 1:
-        rng = random.Random(0)
-        plans += [gather(rng.sample(devices, len(devices)), prof, slots) for _ in range(STARTS)]
-        plans = [improve(p, prof, slots) for p in plans]
-    return max(plans, key=lambda p: (value(p, prof, slots), -len(p[1])))
-
-
 def line_value(chain, prof: dict, slots: int = SLOTS) -> tuple[float, float]:
     """(what a pass of a request alone takes, its share of the reading of the question included, capacity) of a line."""
-    n = prof["n_layer"]
     question = sum((b - a) * d.unit_ms * d.read for d, a, b in chain)
-    return chain_ms(chain, n) + question, capacity(chain, n, line_slots(chain, prof, slots))
+    return chain_ms(chain, prof) + question, capacity(chain, prof, line_slots(chain, prof, slots))
 
 
 def worth(lines: list[tuple[float, float]], at_work: float, slots: int = SLOTS) -> float:
@@ -162,216 +204,262 @@ def value(p, prof: dict, slots: int = SLOTS) -> float:
     return worth([line_value(c, prof, slots) for c in p[0]], used / max(used + len(p[1]), 1), slots)
 
 
+def fill(order: list[Device], m: Shape, under: float = math.inf) -> tuple[float, list[int]] | None:
+    """Where to cut the model for these machines, in this order, so that the longest stage is as short as possible: (that
+    stage, the cuts). None if the model does not fit, or if no stage is shorter than `under`."""
+    n, g, mem, down = m.n, len(order), m.mem, m.down
+    if g > len(m.ends):
+        return None
+    room = [d.mem_mib - m.overhead for d in order]
+    room[0] -= m.embed
+    room[-1] -= m.head
+    unit = [d.unit_ms * (1 + d.read) for d in order]  # of a layer: its passes, and its share of the questions
+    tail, most = order[-1].head * order[-1].unit_ms, m.ends[len(m.ends) - g:]  # each leaves some to those after it
+
+    def cuts(c, end):  # each takes as many layers as it computes in c ms, the last one in `end` with the end of the model
+        at, longest = [0], 0.0
+        for i, u in enumerate(unit):
+            a, ms = at[-1], c if i < g - 1 else end - tail
+            b = min(most[i], bisect_right(mem, mem[a] + room[i]) - 1, a + int(min(ms / u, 1e6) + 1e-9))
+            b = down[b] if b > a else a
+            if b <= a:
+                return None
+            at.append(b)
+            if i < g - 1:
+                longest = max(longest, (b - a) * u)
+        return (longest, tail + (at[-1] - at[-2]) * unit[-1], at) if at[-1] == n else None
+
+    under *= 1 - 1e-6
+    if min(room) < 0 or not (best := cuts(under, under)):
+        return None
+
+    def shorten(best, lo, end=None):  # stages are made of whole layers: a few steps are enough
+        while (c := best[0] if end else max(best[:2])) > lo * 1.02:
+            mid = min((lo + c) / 2, lo * 1.25)
+            if found := cuts(mid, end or mid):
+                best = found
+            else:
+                lo = mid
+        return best
+
+    ideal = lambda layers, unit: max(layers / sum(1 / u for u in unit), max(unit)) * (1 - 1e-6)
+    best = shorten(best, max(ideal(n + tail / unit[-1], unit), (tail + unit[-1]) * (1 - 1e-6)))
+    rest, end, at = best
+    if end > rest and g > 1:  # the end of the model sets the pace: the others share the layers left as well as they can
+        rest, end, at = shorten(best, ideal(at[-2], unit[:-1]), end)
+    return max(rest, end), at
+
+
+def ends(group: list[Device], m: Shape, tries: int = 4) -> tuple[float, list] | None:
+    """The best cut of a model over a group, whatever its order: which machine holds the token table, which one ends the
+    line. (its longest stage, the chain)"""
+    if len(group) == 1:
+        found = fill(group, m)
+        return found and (found[0], [(group[0], 0, m.n)])
+    each, best, c = m.mem[-1] / m.n, None, math.inf
+    unit = {d: d.unit_ms * (1 + d.read) for d in group}
+    sand = (m.n + min(d.head for d in group)) / sum(1 / u for u in unit.values())  # the stage if layers were as fine as sand
+    spare = lambda d: d.mem_mib - min(sand / unit[d], m.n) * each  # memory left once it holds the layers of its speed
+    for last in sorted(group, key=lambda d: d.head * d.unit_ms)[:tries]:
+        for first in sorted((d for d in group if d is not last), key=spare, reverse=True)[:tries]:
+            order = [first, *(d for d in group if d is not first and d is not last), last]
+            if found := fill(order, m, c):
+                (c, at), best = found, order
+    return best and (c, [(d, a, b) for d, a, b in zip(best, at, at[1:])])
+
+
+def balance(group: list[Device], prof: dict, slots: int = SLOTS):
+    """Splits the model over one group so that every stage takes about the same time. Returns the chain with the best
+    capacity, or None if the group cannot hold the model."""
+    m = shape(prof, slots)
+    if sum(d.mem_mib - m.overhead for d in group) < m.mem[-1] + m.embed + m.head or not (found := ends(group, m)):
+        return None
+    c, line = found
+    lines, s = [line], places(line, prof, slots) if slots > 1 else 1
+    while s > slots:  # more requests take memory from the layers: how many of them pays best?
+        if found := ends(group, shape(prof, s)):
+            lines.append(found[1])
+            if found[0] <= 1.01 * c:
+                break
+        s = max(slots, s * 4 // 5)
+    return max(lines, key=lambda c: (capacity(c, prof, line_slots(c, prof, slots)), -chain_ms(c, prof))) if lines[1:] else line
+
+
+def gather(devices: list[Device], prof: dict, slots: int = SLOTS):
+    """Lines made of the devices in the order given, each closed as soon as it holds the model: by the smallest of the next
+    ones that completes it, so that the larger ones start another line."""
+    m, pool, chains, group = shape(prof, slots), list(devices), [], []
+    need = m.mem[-1] + m.embed + m.head
+    have = 0.0
+    while pool:
+        room = lambda d: d.mem_mib - m.overhead
+        d = min((d for d in pool[:WINDOW] if have + room(d) >= need), key=room, default=pool[0])
+        pool.remove(d)
+        group.append(d)
+        have += max(room(d), 0.0)
+        if have >= need and (line := balance(group, prof, slots)):
+            chains.append(line)
+            group, have = [], 0.0
+    return chains, group
+
+
+class Search:
+    """Looks for better groups: changes one or two lines at a time, at random, and keeps what makes the plan better."""
+
+    def __init__(self, devices: list[Device], prof: dict, slots: int):
+        self.devices = sorted(devices, key=lambda d: (d.unit_ms, d.id))  # a group is a set of places in this list
+        self.at = {d.id: i for i, d in enumerate(self.devices)}
+        self.prof, self.slots, self.rng, self.known = prof, slots, random.Random(0), {}
+
+    def line(self, group: frozenset):
+        """(the chain of a group, what it brings), None if it cannot hold the model."""
+        if group not in self.known:
+            c = balance([self.devices[i] for i in sorted(group)], self.prof, self.slots)
+            self.known[group] = c and (c, line_value(c, self.prof, self.slots))
+        return self.known[group]
+
+    def learn(self, chain) -> frozenset:
+        """The group of a line made elsewhere: in another order, its devices may not have held the model."""
+        g = frozenset(self.at[d.id] for d, _, _ in chain)
+        if not self.known.get(g):
+            self.known[g] = chain, line_value(chain, self.prof, self.slots)
+        return g
+
+    def improve(self, p, tries: int, only_idle: bool = False):
+        """A better plan than this one, found in so many tries. only_idle: just gives work to the devices that have none."""
+        at, rng = self.at, self.rng
+        groups, idle = [self.learn(c) for c in p[0]], frozenset(at[d.id] for d in p[1])
+        count = max(sum(map(len, groups)) + len(idle), 1)
+        score = lambda groups, idle: worth([self.line(g)[1] for g in groups], 1 - len(idle) / count, self.slots)
+        best = score(groups, idle)
+        for _ in range(tries):
+            if only_idle and not idle:
+                break
+            sets = [idle, frozenset(), *groups]  # the machines without work, and an empty set: a line of its own
+            i, j, kind = 0 if only_idle else rng.randrange(len(sets)), rng.randrange(rng.random() > .1, len(sets)), rng.random()
+            a, b = sets[i], sets[j]
+            if not a or i == j:
+                continue
+            new, rest = [], frozenset() if 0 in (i, j) else idle
+            if kind < DEAL:  # deal the machines of both again
+                both = sorted(a | b)
+                rng.shuffle(both)
+                chains, left = gather([self.devices[k] for k in both], self.prof, self.slots)
+                new, rest = [self.learn(c) for c in chains], rest.union(at[d.id] for d in left)
+            else:  # swap two machines, or move one
+                d, e = rng.choice(sorted(a)), {rng.choice(sorted(b))} if b and kind < SWAP else set()
+                for k, g in ((i, a - {d} | e), (j, b - e | {d})):
+                    if k and self.line(g):
+                        new.append(g)
+                    else:
+                        rest |= g  # a line that can no longer hold the model waits
+            kept = [g for k, g in enumerate(groups, 2) if k not in (i, j)] + new
+            if (w := score(kept, rest)) > best + 1e-9:
+                best, groups, idle = w, kept, rest
+        return [self.known[g][0] for g in groups], [self.devices[i] for i in sorted(idle)]
+
+
+def by_speed(devices, prof, slots, express: bool):
+    """Devices sorted by speed, and grouped until a group can hold the model. express: those that can hold it alone do."""
+    pool, chains = sorted(devices, key=lambda d: (d.unit_ms, d.id)), []
+    if express:
+        alone = {d.id: balance([d], prof, slots) for d in pool}
+        chains, pool = [c for c in alone.values() if c], [d for d in pool if not alone[d.id]]
+    more, idle = gather(pool, prof, slots)
+    return chains + more, idle
+
+
+def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: int = 0):
+    """Returns (chains, standby). A chain is a list of (device, l0, l1) covering layers [0, n_layer).
+    For a large network, now: the lines at work, None in the place of a device that left; turn: a number that grows from
+    one plan to the next."""
+    if len(devices) > SEARCH_MAX:
+        return windows(devices, prof, slots, now, turn)
+    search = Search(devices, prof, slots)
+    plans = [by_speed(devices, prof, slots, express) for express in (True, False)]
+    plans += [gather(search.rng.sample(search.devices, len(devices)), prof, slots) for _ in range(STARTS)]
+    plans.sort(key=lambda p: -value(p, prof, slots))
+    return max((search.improve(p, TRIES * len(devices)) for p in plans[:4]), key=lambda p: (value(p, prof, slots), -len(p[1])))
+
+
+def keep(devices: list[Device], prof: dict, slots: int, now):
+    """The lines at work, changed as little as possible: a line that lost a device goes on with others that take the layers it
+    held, among those without work. Returns them, and the devices still without work."""
+    by, chains, idle = {d.id: d for d in devices}, [], {d.id: d for d in devices}
+    now = [[(d and by.get(d.id), a, b) for d, a, b in c] for c in now]
+    for c in now:
+        for d, _, _ in c:
+            if d:
+                idle.pop(d.id, None)
+    for c in sorted(now, key=lambda c: -sum(d is not None for d, _, _ in c)):  # first those that miss the least
+        s, whole = slots, []
+        for d, a, b in c:
+            if d:
+                whole.append((d, a, b))
+                continue
+            fits = [x for x in idle.values() if shard_mib(prof, a, b, s) + prof["overhead_mib"] <= x.mem_mib]
+            if not fits:
+                break
+            d = min(fits, key=lambda x: x.ms(a, b, prof["n_layer"]) * (1 + x.read) + x.rtt_ms / 8)
+            whole.append((d, a, b))
+        else:
+            chains.append(whole)
+            for d, _, _ in whole:
+                idle.pop(d.id, None)
+            continue
+        idle.update((d.id, d) for d, _, _ in c if d)  # nobody can: its devices are free
+    return chains, list(idle.values())
+
+
 def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
-    """Plans a large network WINDOW devices at a time, of about the same speed, so that the time of a change does not
-    depend on its size. The first plan: each window is drawn, then neighbouring lines are improved together, twice, with
-    windows half a window apart. From then on nothing moves but what must: devices without work make lines or join the ones
-    of their window, and one window, each in turn, is drawn again if that is worth its devices loading other layers."""
-    by = {d.id: d for d in devices}
-    chains = [[(by[d.id], a, b) for d, a, b in c] for c in now if all(d.id in by for d, _, _ in c)]
+    """Plans a large network a few lines at a time, of about the same speed, so that the time of a change does not depend on
+    its size. The first plan: each window is drawn, then neighbouring lines are improved together, twice, with windows half a
+    window apart. From then on nothing moves but what must: devices without work take the place of those that left, make lines
+    or join the ones of their window, and one window, each in turn, is drawn again if that is worth its devices loading other
+    layers."""
+    chains, idle = keep(devices, prof, slots, now)
     for i, c in enumerate(chains):
         line = balance([d for d, _, _ in c], prof, slots)
         if line and line_value(line, prof, slots)[1] > DRIFT_GAIN * line_value(c, prof, slots)[1]:
             chains[i] = line
-    taken = {d.id for c in chains for d, _, _ in c}
-    idle = [d for d in devices if d.id not in taken]
     speed = lambda u: u.unit_ms if isinstance(u, Device) else sum(d.unit_ms for d, _, _ in u) / len(u)
+    m = shape(prof, slots)
+    team = len(devices) * m.mem[-1] / max(sum(d.mem_mib - m.overhead for d in devices), 1)  # devices of a line, more or less
+    size = max(WINDOW, round(4 * team))
 
-    def cut(units, first=WINDOW):
+    def cut(units, first=size):
         groups, left = [[]], first
         for u in sorted(units, key=speed):
-            size = 1 if isinstance(u, Device) else len(u)
-            if size > left and groups[-1]:
+            many = 1 if isinstance(u, Device) else len(u)
+            if many > left and groups[-1]:
                 groups.append([])
-                left = WINDOW
+                left = size
             groups[-1].append(u)
-            left -= size
+            left -= many
         return [([u for u in g if not isinstance(u, Device)], [u for u in g if isinstance(u, Device)]) for g in groups if g]
 
     def join(groups):
         return [c for g in groups for c in g[0]], [d for g in groups for d in g[1]]
 
-    made, idle = join([draw(g, prof, slots) for g in cut(idle)])
+    def better(g, **how):
+        them = [d for c in g[0] for d, _, _ in c] + g[1]
+        return Search(them, prof, slots).improve(g, TRIES * len(them) // 2, **how)
+
+    made, idle = join([draw(g[1], prof, slots) for g in cut(idle)])
     if not chains:
-        for size in (WINDOW // 2, WINDOW):
-            made, idle = join([improve(g, prof, slots) for g in cut([*made, *idle], size)])
+        for first in (size // 2, size):
+            made, idle = join([better(g) for g in cut([*made, *idle], first)])
         return made, idle
-    chains, idle = join([improve(g, prof, slots, only_idle=True) if g[1] else g for g in cut([*chains, *made, *idle])])
-    groups = cut([*chains, *idle], WINDOW // 2 if turn % 2 else WINDOW)
+    chains, idle = join([better(g, only_idle=True) if g[1] else g for g in cut([*chains, *made, *idle])])
+    groups = cut([*chains, *idle], size // 2 if turn % 2 else size)
     i = turn // 2 % len(groups)
-    groups[i] = draw(groups[i], prof, slots)
+    new = draw([d for c in groups[i][0] for d, _, _ in c] + groups[i][1], prof, slots)
+    if value(new, prof, slots) > REDRAW_GAIN * value(groups[i], prof, slots):
+        groups[i] = new
     return join(groups)
 
 
-def draw(p, prof: dict, slots: int):
-    """The lines of a window drawn from nothing, if they are worth it."""
-    devices = [d for c in p[0] for d, _, _ in c] + p[1]
-    new = improve(max((tiers(devices, prof, express, slots) for express in (True, False)), key=lambda q: value(q, prof, slots)),
-                  prof, slots)
-    return new if value(new, prof, slots) > REDRAW_GAIN * value(p, prof, slots) else p
-
-
-def improve(p, prof: dict, slots: int, only_idle: bool = False):
-    """Moves or swaps devices between lines (or with the idle ones) as long as the plan gets better. only_idle: just gives
-    work to the devices that have none."""
-    lines = {}  # group -> its balanced line and what it brings, None if it cannot hold the model
-
-    def line(group: frozenset):
-        if group not in lines:
-            c = balance(sorted(group, key=lambda d: (d.unit_ms, d.id)), prof, slots)
-            lines[group] = c and (c, line_value(c, prof, slots))
-        return lines[group]
-
-    def score(groups, idle):
-        return worth([line(g)[1] for g in groups], 1 - len(idle) / count, slots)
-
-    groups, idle = [frozenset(d for d, _, _ in c) for c in p[0]], frozenset(p[1])
-    count = max(sum(map(len, groups)) + len(idle), 1)
-    for g, c in zip(groups, p[0]):
-        lines[g] = c, line_value(c, prof, slots)
-    best = score(groups, idle)
-    while True:
-        sets, found = [*groups, frozenset(), idle], None  # an empty group: a line of its own; the last: idle
-        for i, a in enumerate(sets):
-            for d in a if i == len(sets) - 1 or not only_idle else ():
-                for j, b in enumerate(sets):
-                    for e in (None, *(b if j > i else ())):  # move d from a to b, or swap it with e
-                        if i == j:
-                            continue
-                        new = list(sets)
-                        new[i], new[j] = a - {d} | ({e} if e else set()), b - {e} | {d}
-                        kept, rest = [g for g in new[:-1] if g], new[-1]
-                        broken = [g for g in kept if line(g) is None]
-                        rest = rest.union(*broken)  # a line that can no longer hold the model waits
-                        kept = [g for g in kept if g not in broken]
-                        if (w := score(kept, rest)) > best + 1e-6:
-                            best, found = w, (kept, rest)
-        if not found:
-            return [line(g)[0] for g in groups], sorted(idle, key=lambda d: d.unit_ms)
-        groups, idle = found
-
-
-def capper(prof: dict, slots):
-    # shortcut: the average layer cost; attention layers cost ~9 MiB more, absorbed by OVERHEAD_MIB
-    per_layer = (sum(prof["layer_mib"]) + sum(prof["ctx_mib"]) * slots / prof["n_seq"]) / prof["n_layer"]
-    head = prof["head_mib"] + prof["head_ctx_mib"] * slots / prof["n_seq"]
-
-    def cap(mem_mib, first=False, last=False):
-        """Layers that fit in this memory for `slots` requests, with the token table if first and the output head if last."""
-        return (mem_mib - OVERHEAD_MIB - first * prof["embed_mib"] - last * head) // per_layer
-    return cap
-
-
-def balance(group: list[Device], prof: dict, slots: int = SLOTS):
-    """Splits the model over one group so that every stage takes about the same time: tries every
-    choice of token-table and head holders, and every number of requests (more of them take memory from
-    the layers), all at once in arrays. Returns the chain with the best capacity, or None if the group
-    cannot hold the model."""
-    n, g = prof["n_layer"], len(group)
-    ends = [(f, h) for f in range(g) for h in range(g) if (f == h) == (g == 1)]
-    s = np.arange(slots, MAX_SLOTS + 1) if slots > 1 else np.ones(1)
-    s, (f, h) = np.repeat(s, len(ends)), np.tile(np.array(ends).T, len(s))
-    cap, me = capper(prof, s[:, None]), np.arange(g)
-    caps = cap(np.array([d.mem_mib for d in group]), f[:, None] == me, h[:, None] == me)
-    fits = (caps.min(1) >= 1) & (caps.sum(1) >= n)
-    if g > n or not fits.any():
-        return None
-    s, f, h, caps = s[fits], f[fits], h[fits], caps[fits]
-    unit, rtt, lone = (np.array([getattr(d, k) for d in group]) for k in ("unit_ms", "rtt_ms", "lone"))
-    head = (h[:, None] == me) * np.array([d.head for d in group])
-    # water-filling: one layer each, then the n - g layers that make the shortest stages
-    layers, count = np.ones(caps.shape, int), np.arange(2, n + 1)
-    if n > g:
-        stage = np.where(count <= caps[..., None], (count + head[..., None]) * unit[:, None], np.inf)
-        longest = np.partition(stage.reshape(len(s), -1), n - g - 1)[:, n - g - 1, None]
-        layers += (stage <= longest[..., None]).sum(2)
-        tie = (stage == longest[..., None]).any(2)  # equal stages: one layer too many for some of them
-        layers -= tie & (tie.cumsum(1) <= layers.sum(1, keepdims=True) - n)
-    ms = (layers + head) * unit
-    alone, work = rtt.sum() + (ms * lone).sum(1), ms.sum(1)
-    X = s / round_trip(work, ms.max(1) + O_MS, rtt.sum(), alone, s)
-    i = np.lexsort((alone, -X.round(9)))[0]
-    f, h = int(f[i]), int(h[i])
-    chain, a = [], 0
-    for j in [f] + [j for j in range(g) if j not in (f, h)] + [h] * (h != f):
-        chain.append((group[j], a, a + int(layers[i, j])))
-        a += int(layers[i, j])
-    return chain
-
-
-def gather(devices: list[Device], prof: dict, slots: int = SLOTS):
-    """Lines made of the devices in the order given, each closed as soon as it holds the model."""
-    chains, group = [], []
-    for d in devices:
-        group.append(d)
-        if line := balance(group, prof, slots):
-            chains.append(line)
-            group = []
-    return chains, group
-
-
-def tiers(devices: list[Device], prof: dict, express: bool, slots: int = SLOTS):
-    """Speed tiers: whole-model devices alone (if express), then the others grouped by speed."""
-    n, cap = prof["n_layer"], capper(prof, slots)
-    pool = sorted(devices, key=lambda d: d.unit_ms)
-    chains = []
-    if express:
-        chains = [balance([d], prof, slots) for d in pool if cap(d.mem_mib, True, True) >= n]
-        pool = [d for d in pool if cap(d.mem_mib, True, True) < n]
-    lines, group = gather(pool, prof, slots)
-    chains += lines
-    standby = []
-    for d in group:  # too few to make one more line: join the line they speed up most
-        best, gain = None, 0.0
-        for i, c in enumerate(chains):
-            line = balance([x for x, _, _ in c] + [d], prof, slots)
-            if line and (more := line_value(line, prof, slots)[1] - line_value(c, prof, slots)[1]) > gain:
-                best, gain = (i, line), more
-        if best:
-            chains[best[0]] = best[1]
-        else:
-            standby.append(d)
-    return chains, standby
-
-
-def build(devices: list[Device], prof: dict, solo_first: bool, slots: int):
-    """Version 0: the head on the fastest device, the layers to the fastest devices first, each taking
-    as many as its memory allows. Best for one request per line, where latency is all that counts."""
-    n, cap = prof["n_layer"], capper(prof, slots)
-    pool = sorted(devices, key=lambda d: d.unit_ms)
-    chains = []
-    if solo_first:
-        chains = [[(d, 0, n)] for d in pool if cap(d.mem_mib, first=True, last=True) >= n]
-        pool = [d for d in pool if cap(d.mem_mib, first=True, last=True) < n]
-    while pool:
-        head = next((d for d in pool if cap(d.mem_mib, last=True) >= 1), None)
-        if head is None:
-            break
-        if cap(head.mem_mib, first=True, last=True) >= n:
-            chains.append([(head, 0, n)])
-            pool.remove(head)
-            continue
-        first = max((d for d in pool if d is not head and cap(d.mem_mib, first=True) >= 1),
-                    key=lambda d: cap(d.mem_mib, first=True), default=None)
-        if first is None:
-            break
-        count = {head.id: 1, first.id: 1}  # the first layer with the token table, the last with the head
-        left = n - 2
-        for d in pool:  # fastest first
-            room = int(cap(d.mem_mib, first=d is first, last=d is head)) - count.get(d.id, 0)
-            take = min(max(room, 0), left)
-            if take:
-                count[d.id] = count.get(d.id, 0) + take
-                left -= take
-            if not left:
-                break
-        if left:
-            break  # the remaining devices cannot hold one more copy of the model
-        order = [first] + [d for d in pool if d.id in count and d not in (first, head)] + [head]
-        chain, a = [], 0
-        for d in order:
-            chain.append((d, a, a + count[d.id]))
-            a += count[d.id]
-        chains.append(chain)
-        pool = [d for d in pool if d.id not in count]
-    return chains, pool
+def draw(devices: list[Device], prof: dict, slots: int):
+    """The lines of a window, from nothing."""
+    first = max((by_speed(devices, prof, slots, express) for express in (True, False)), key=lambda p: value(p, prof, slots))
+    return Search(devices, prof, slots).improve(first, TRIES * len(devices) // 2)

@@ -219,7 +219,7 @@ async def slow_a_line():
     da, db = (v.router.device(w) for w in (a, b))
     line, = plan([da, db], v.prof, SLOTS)[0]
     held = {d.id: l1 - l0 for d, l0, l1 in line}
-    assert held["b"] < 12 and capacity(line, 24, SLOTS) > capacity([(da, 0, 12), (db, 12, 24)], 24, SLOTS), held
+    assert held["b"] < 12 and capacity(line, v.prof, SLOTS) > capacity([(da, 0, 12), (db, 12, 24)], v.prof, SLOTS), held
 
 
 async def lie_about_memory():

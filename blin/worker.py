@@ -359,6 +359,8 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[
             await run(holder.reset, h["seq"], h.get("keep", False))
         elif h["op"] == "wake":
             await run(holder.wake)
+        elif h["op"] == "speed":  # of this connection
+            return [os.urandom(1024 * min(h["kb"], 4096))]
         elif h["op"] == "assign":
             print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
                   if h["l0"] is not None else "standby", flush=True)
@@ -397,7 +399,7 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
     while True:
         try:
             extra = headers() if headers else None
-            async with websockets.connect(url, max_size=None, additional_headers=extra, open_timeout=20,
+            async with websockets.connect(url, max_size=None, compression=None, additional_headers=extra, open_timeout=20,
                                           ping_interval=PING_S, ping_timeout=SILENT_S) as ws:
                 await ws.send(pack({"op": "hello", **hello, "shard": holder.info}))
                 print(f"connected to {url}", flush=True)

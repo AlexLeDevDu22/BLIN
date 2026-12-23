@@ -152,6 +152,8 @@ import os
         do {
             if frames[0]["op"] == "forward" {
                 for (i, y) in try await forward(frames).enumerated() { do { replies[i].1 = try y.get() } catch { refuse(i, error) } }
+            } else if frames[0]["op"] == "speed" {  // of this connection
+                replies[0].1 = Data(count: 1024 * min(max(frames[0]["kb"] ?? 0, 0), 4096))
             } else {
                 try await handle(frames[0], &replies[0].0)
             }

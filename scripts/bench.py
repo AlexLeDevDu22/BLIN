@@ -233,7 +233,7 @@ class Network:
         workers = {}
         for i, d in enumerate(devices):
             w = workers[d["name"]] = Worker(Link(d["rtt_ms"], d["up_mbit"]), {"name": d["name"], "gpu": d["like"] == "gpu", "mem_mib": d["mem_mib"]})
-            w.uid, w.unit_ms, w.base_ms = i, self.timing[d["name"]].layer_ms(1), d["rtt_ms"] + FRAME_MS
+            w.uid, w.unit_ms, w.base_ms, w.up_ms = i, self.timing[d["name"]].layer_ms(1), d["rtt_ms"] + FRAME_MS, 8.192 / d["up_mbit"]
         self.devices = {name: self.router.device(w) for name, w in workers.items()}
         if lines is None:
             chains, _ = plan(list(self.devices.values()), prof)

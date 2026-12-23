@@ -98,7 +98,8 @@ class Worker:
         self.most = math.inf  # passes per second that its line proved it can compute
         self.unpaid, self.since = 0.0, time.time()  # passes it had the time to compute until then, and was not paid for
         self.rtt_ms = 0.0
-        self.kb_ms = 0.0  # time of one more KB on its link, seen on prompts
+        self.kb_ms = 0.0  # time of one more KB on its link, seen on prompts: a burst, after a pause
+        self.up_ms = 0.0  # the same on a link that is busy, measured as it joins. 0: not known
         self.slow = 1.0  # how many times longer it takes when it has a queue, on our clock
         self.heard, self.stint = 0.0, (0.0, 0.0, 0)  # its last answer; time taken, time expected and passes, since that was seen
         self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
@@ -519,7 +520,7 @@ class Router:
         spec, together = "mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1
         layer, *rest = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
         return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0,
-                      (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest)
+                      (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms)
 
     def line_slots(self, chain: list[Worker]) -> int:
         """Requests this line carries at once: the sequence slots of its shards."""
@@ -528,12 +529,12 @@ class Router:
     def line(self, chain: list[Worker]) -> list[tuple[Device, int, int]]:
         return [(self.device(w), w.shard["l0"], w.shard["l1"]) for w in chain]
 
-    def _times(self, chain: list[Worker]) -> tuple[float, float, list[float]]:
+    def _times(self, chain: list[Worker]) -> tuple[float, float, np.ndarray]:
         key, now = tuple((id(w), w.shard["l0"]) for w in chain), time.perf_counter()
         until, times = self.paces.get(key, (-1e9, None))
         if now > until:  # measured times move slowly, and a choice among hundreds of lines asks for all of them
-            line, n = self.line(chain), chain[0].shard["n_layer"]
-            times = stage_ms(line, n), chain_ms(line, n), [pass_ms(line, n, b) for b in range(1, MAX_SLOTS + 1)]
+            line, prof = self.line(chain), {"n_layer": chain[0].shard["n_layer"], "cuts": {w.shard["l1"]: w.gives for w in chain}}
+            times = stage_ms(line, prof), chain_ms(line, prof), pass_ms(line, prof, np.arange(1, MAX_SLOTS + 1))
             self.paces[key] = now + random.uniform(2, 6), times
         return times
 
@@ -560,7 +561,7 @@ class Router:
         if now - at > 2:
             kb = [w.kb(self.dtype(w)) for w in chain]
             compute = np.array([[w.compute_ms(n, n - 1) for n in range(1, MAX_DRAFT + 2)] for w in chain])
-            rest = np.array([[w.base_ms - w.engine_ms + n * size * w.kb_ms for n in range(1, MAX_DRAFT + 2)]
+            rest = np.array([[w.base_ms - w.engine_ms + n * size * (w.up_ms or w.kb_ms) for n in range(1, MAX_DRAFT + 2)]
                              for w, size in zip(chain, kb)])
             draft_ms, line = chain[-1].compute_ms(1, 0, 1) - chain[-1].compute_ms(1), (compute + rest).sum(0)
             compute[-1] += draft_ms * np.arange(MAX_DRAFT + 1).clip(max=2 * self.draft)
@@ -1015,7 +1016,7 @@ def main():
     ap.add_argument("--wire", default="float16", choices=["float16", "float32"])
     args = ap.parse_args()
     uvicorn.run(make_app(Router(args.model, args.wire)), host=args.host, port=args.port, log_level="warning",
-                ws_max_size=64 * 1024 * 1024, ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S)
+                ws_max_size=64 * 1024 * 1024, ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S, ws_per_message_deflate=False)
 
 
 if __name__ == "__main__":

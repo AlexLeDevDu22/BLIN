@@ -150,7 +150,7 @@ async def region(devices: list[dict], churn: float, load: float, seconds: float,
         raise SystemExit("no line:\n" + "\n".join(f"{t:8.1f} {text}" for t, _, text in net.log[-12:]))
     lines = [v.router.line(c) for c in v.router.chains()]
     slots = [line_slots(c, v.prof) for c in lines]
-    promised = sum(capacity(c, net.n_layer, s) for c, s in zip(lines, slots))
+    promised = sum(capacity(c, v.prof, s) for c, s in zip(lines, slots))
     questions, done, made, failed, waits = itertools.cycle(PROMPTS.values()), [], [0, 0], [], []
     paid, owe = Counter(), v.owe  # tokens of each line that its devices are owed, those of validation included
     passes, credited, credit = Counter(), Counter(), Worker.credit  # of each device: its pay has a limit
@@ -309,11 +309,11 @@ def planned(devices: list[dict]) -> dict:
     """A region as the planner makes it."""
     prof = model_profile(MODEL, QUANT, CTX_PER_SEQ * SLOTS, SLOTS)
     chains, idle = plan([as_planned(d) for d in devices], prof)
-    n, slots = prof["n_layer"], [line_slots(c, prof) for c in chains]
+    slots = [line_slots(c, prof) for c in chains]
     return {"devices": len(devices), "idle": len(idle), "lines": len(chains), "places": sum(slots),
-            "passes_s": sum(capacity(c, n, s) for c, s in zip(chains, slots)), "rtt_ms": statistics.median(d["rtt_ms"] for d in devices),
-            "full_ms": [pass_ms(c, n, s) for c, s in zip(chains, slots) for _ in range(s)],  # a pass of each user, all places taken
-            "alone_ms": min((chain_ms(c, n) for c in chains), default=math.inf)}
+            "passes_s": sum(capacity(c, prof, s) for c, s in zip(chains, slots)), "rtt_ms": statistics.median(d["rtt_ms"] for d in devices),
+            "full_ms": [float(pass_ms(c, prof, s)) for c, s in zip(chains, slots) for _ in range(s)],  # a pass of each user, all places taken
+            "alone_ms": min((chain_ms(c, prof) for c in chains), default=math.inf)}
 
 
 def world(n: int, sample: int, pool, one_relay: bool = False) -> dict:

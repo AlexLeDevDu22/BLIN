@@ -43,7 +43,7 @@ from starlette.requests import HTTPConnection
 from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MODELS, crossing, gguf_path, model_profile
-from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SEARCH_MAX, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
+from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, keep, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
 
@@ -450,7 +450,7 @@ class Validator:
     def trial(self, mem_mib: float) -> list[tuple[int, int]]:
         """The layers a new device is measured on: as few as can be, then up to eight, in half of its memory if possible. Not
         the first ones, which are smaller in many large models. A device with room for a single layer is measured on it."""
-        p, room = self.prof, mem_mib - OVERHEAD_MIB
+        p, room = self.prof, mem_mib - self.prof["overhead_mib"]
         ends = [c for c in range(1, p["n_layer"]) if p["cuts"][c]]
         first = next(c for c in ends if p["reads_mib"][c] > statistics.median(p["reads_mib"]) / 2)
         size = lambda c: sum(p["layer_mib"][first:c]) + sum(p["ctx_mib"][first:c])
@@ -476,6 +476,7 @@ class Validator:
                 w.set_shard(h["shard"], role="probing")
                 async with self.probes:
                     *t[l1 - l0], calls = await self.measure(w)
+                    w.up_ms = w.up_ms or await self.upload(w)
             ok, why, seen = await self.replay(*many, calls)
             if w.role != "probing":  # it left meanwhile
                 return
@@ -497,6 +498,18 @@ class Validator:
             self.fail(w)
             self.event(f"{w.name} could not be measured: {e}", "fail", uid=w.uid)
         self.replan.set()
+
+    async def upload(self, w: Worker) -> float:
+        """What one more KB takes on the connection of a device, in ms: of two answers that leave one behind the other, the
+        second arrives when the connection has carried it. 0 if the device does not know how (a client older than 0.4)."""
+        async def ask(kb):
+            await w.call({"op": "speed", "kb": kb}, timeout=60)
+            return time.perf_counter()
+        try:
+            before, after = await asyncio.gather(ask(256), ask(1024))
+        except Exception:
+            return 0.0
+        return (after - before) * 1000 / 1024
 
     async def measure(self, w: Worker, n: int = 8) -> tuple[float, float, list]:
         """Decode time of a worker's shard on our clock (its own benchmark is not trusted), the compute time it reports
@@ -559,7 +572,7 @@ class Validator:
         self.promised = {}
         for c in self.router.chains():
             key = tuple((w.hotkey, w.shard["l0"], w.shard["l1"]) for w in c)
-            speed = capacity(self.router.line(c), self.prof["n_layer"], self.router.line_slots(c))
+            speed = capacity(self.router.line(c), self.prof, self.router.line_slots(c))
             promised, since = was.get(key, (speed, None))
             since = (since or now) if speed < SAG * promised else None
             if since and now - since >= SAG_S:
@@ -580,16 +593,20 @@ class Validator:
             self.lines = busy
             return
         dev, large = self.router.device, len(devs) > SEARCH_MAX
+        serving = lambda: {w.hotkey: (w.shard["l0"], w.shard["l1"], w.shard["n_seq"]) for w in devs if w.role == "serve"}
         if self.manual is None:
-            now = [self.router.line(c) for c in self.router.chains() if not any(w.hotkey in apart for w in c)]
+            planned, current = {w.hotkey: dev(w) for w in devs}, serving()
+            now = [[(planned[hk] if current.get(hk, ())[:2] == (a, b) else None, a, b) for hk, a, b in line]
+                   for line in self.lines if line not in busy]
+            now = [line for line in now if any(d for d, _, _ in line)]
             self.turn += 1
-            chains, standby = await self.compute_plan(large, [dev(w) for w in devs], self.prof, self.a.slots, now, self.turn)
+            chains, standby = await self.compute_plan(large, [*planned.values()], self.prof, self.a.slots, now, self.turn)
             anew, self.anew = self.anew, False
             if now and not gain and not large and not anew:  # a device left: the lines that work do not move for it, unless it pays a lot
-                kept = {d.id for c in now for d, _, _ in c}
-                more, rest = await self.compute_plan(False, [dev(w) for w in devs if w.hotkey not in kept], self.prof, self.a.slots)
-                if value((chains, standby), self.prof, self.a.slots) < REOPTIMIZE_GAIN * value((now + more, rest), self.prof, self.a.slots):
-                    chains, standby = now + more, rest
+                same, rest = keep([*planned.values()], self.prof, self.a.slots, now)
+                more, rest = await self.compute_plan(False, rest, self.prof, self.a.slots)
+                if value((chains, standby), self.prof, self.a.slots) < REOPTIMIZE_GAIN * value((same + more, rest), self.prof, self.a.slots):
+                    chains, standby = same + more, rest
         else:  # a line that lost a device goes on without it if the others can hold the model
             lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof, self.a.slots) for line in self.manual]
             chains = [c for c in lines if c]
@@ -603,8 +620,15 @@ class Validator:
             lost = {d.id for c in chains if any(d.id in gone for d, _, _ in c) for d, _, _ in c} | gone
             devs = [w for w in devs if w.hotkey not in lost]  # in a large network somebody always leaves: the others go on
             chains, standby = [c for c in chains if c[0][0].id not in lost], [d for d in standby if d.id not in lost]
-        target = {d.id: (a, b, line_slots(c, self.prof, self.a.slots)) for c in chains for d, a, b in c}
-        current = {w.hotkey: (w.shard["l0"], w.shard["l1"], w.shard["n_seq"]) for w in devs if w.role == "serve"}
+            placed = {d.id for c in chains for d, _, _ in c}  # the next plan repairs the lines they were on
+            busy += [line for line in self.lines if line not in busy and any(hk in lost for hk, _, _ in line)
+                     and not any(hk in placed for hk, _, _ in line)]
+        target, current = {}, serving()
+        for c in chains:  # a device that keeps its layers also keeps about the same number of requests: it loads nothing
+            s = line_slots(c, self.prof, self.a.slots)
+            for d, a, b in c:
+                l0, l1, had = current.get(d.id, (None, None, 0))
+                target[d.id] = a, b, had if (l0, l1) == (a, b) and s / 2 < had < 2 * s else s
         # moving layers costs a reload: only for a clear gain, from the same measured values, or to give
         # work to a device that has none. A large network weighs it as it plans (REDRAW_GAIN)
         if gain and not large and target != current and len(standby) >= sum(w.role == "standby" for w in devs):
@@ -629,7 +653,7 @@ class Validator:
         for w in self.router.workers:
             w.line = line_of.get(w.hotkey)
         for c in chains:  # the passes that these devices proved they can compute in a second
-            most = capacity([(dev(by[d.id], proved=True), a, b) for d, a, b in c], self.prof["n_layer"], line_slots(c, self.prof, self.a.slots))
+            most = capacity([(dev(by[d.id], proved=True), a, b) for d, a, b in c], self.prof, min(target[d.id][2] for d, _, _ in c))
             for d, _, _ in c:
                 by[d.id].most = most
         if target == current:
@@ -968,7 +992,7 @@ class Validator:
             "network": common.NETWORK, "netuid": self.netuid, "testnet_netuid": common.TESTNET_NETUID,
             "ui": max(int(p.stat().st_mtime) for p in STATIC.iterdir()),  # a page older than this reloads itself
             "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit,
-            "need_mib": round(shard_mib(self.prof, 0, self.prof["n_layer"], self.a.slots) + OVERHEAD_MIB),
+            "need_mib": round(shard_mib(self.prof, 0, self.prof["n_layer"], self.a.slots) + self.prof["overhead_mib"]),
             "block": self.block, "model": self.a.model,
             "model_name": MODELS[self.a.model]["hf"].split("/")[-1], "quant": self.a.quant,
             "n_layer": self.prof["n_layer"], "wire": self.a.wire, "n_embd": self.prof["n_embd"],
@@ -1188,6 +1212,7 @@ class Validator:
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
         config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,
                                 ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S,
+                                ws_per_message_deflate=False,  # hidden states: 5 % smaller, for 70 times the work
                                 timeout_graceful_shutdown=2)  # live feeds never end
         try:
             await uvicorn.Server(config).serve()

@@ -44,57 +44,64 @@ written would go on paying devices that left.
 
 ## 2. A line carries several requests at once
 
-A line is one copy of the model spread over a few devices ([ARCHITECTURE.md](ARCHITECTURE.md)). In
-version 0 it served one request at a time: while one device computed, every other device of the line
-waited, and every network round trip was added to every token. The demo's Raspberry Pi held one
-layer and was busy 4 % of the time.
+A line is one copy of the model spread over a few machines ([ARCHITECTURE.md](ARCHITECTURE.md)). If it served one request at a
+time, every machine would wait while another one computes, and every round trip would be added to every token.
 
-Now every shard holds **8 to 16 sequence slots** (llama.cpp `n_seq_max`, 1 024 tokens each): as many as
-the memory of the line's devices allows once they hold their layers. A request
-takes one slot on every device of its line, so the line works like an assembly line: while the
-tablet computes a pass of request A, the Pi computes a pass of request B (a pass: one token and the
-drafts of the next ones). Passes that wait for the same device are computed together. With u_i the
-measured time of one layer on device i for one request of a batch, a_i how many times longer it is for a
-request alone, k_i its layers and rtt_i its fixed hop cost (network, engine):
+So every shard holds **8 to 64 sequence slots** (llama.cpp `n_seq_max`, 1,024 tokens each): as many as fit in the memory that
+the machines of the line have left once they hold their layers, as long as a pass on a full line takes at most twice what it
+takes on an empty one. A request takes one slot on every machine of its line, which then works like an assembly line: while
+one machine computes a pass of request A, the next one computes a pass of request B (a pass: one token and the drafts of the
+next ones). Passes that wait for the same machine are computed together.
+
+What a line makes follows from what the validator measures of each machine: the time of a layer, how many times longer it is
+for a request alone, its round trip, the speed of its upload (of two answers that leave one behind the other, the second
+arrives when the connection has carried it). For a machine with k layers:
 
 ```
-work        w_i = (k_i + 16 · head_i) · u_i
-bottleneck  c   = max_i w_i + 0.8 ms                   the slowest device sets the pace of a full line
-alone       L   = Σ_i (w_i · a_i + rtt_i)              a pass of a request that has the line for itself
-full        T   = W + Z + (S − 1) · c · W / (W + Z)    a pass with S requests on the line (W = Σ w_i, Z = Σ rtt_i)
-capacity    X   = S / T                                passes per second
+work      w    = (k + head) · u                          u: time of a layer, for one request of a full batch
+batch     B(b) = 0.8 ms + w · (lone + (b − 1)(3 − lone)/2)    b requests computed together
+question  r    = its share of the reading of the question, for each pass
+link      l    = the numbers it sends on, on its own connection
+alone     L    = Σ (w · lone + l + rtt)                  a pass of a request that has the line for itself
+stage     c    = max (w + 0.8 ms, l)                     the slowest machine sets the pace of a full line
 ```
 
-T is the balanced-job bound of a closed queueing network. Against the 65 ways to make lines of the
-demo's six devices, each run on the virtual network of `scripts/bench.py`, X follows the tokens each line
-really makes with a correlation of 0.98.
+When the line makes X passes per second, a machine finds b = X · B(b) requests to compute together each time it comes back to
+its queue. A request stays there for that batch, a quarter of the one under way, and r. The times of all the machines, added
+up and multiplied by X, give the number of requests on the line (Little's law): the planner solves this for X. On 36 lines of
+1 to 20 devices with 1 to 64 requests, run by the real router and the real miner's loop on a virtual clock
+(`scripts/capacity.py`), the formula says 1.24 times what the line makes, within 17 %, whatever the number of requests: a
+factor common to all the lines changes nothing to a choice between them.
 
-Network time overlaps with computing, so a Pi on a home connection loses nothing to its round trip.
-Slots are exact: a shard serving 6 interleaved sequences returns bit-identical logits and hidden
-states to a shard serving one, on CPU and on Metal, and resetting one slot leaves the others
-untouched (`tests/test_pipeline.py`: difference 0.0000).
+Slots are exact: a shard that serves 6 interleaved sequences returns bit-identical logits and hidden states to a shard that
+serves one, on CPU and on Metal, and resetting one slot leaves the others untouched (`tests/test_pipeline.py`: difference 0.0000).
 
 ## 3. Balanced lines
 
-Within a line, every device gets as many layers as it computes in the same stage time c
-(water-filling). The planner searches the smallest c for which the line holds the whole model, for
-every choice of which devices hold the token table and the output head, and for every number of slots
-(more of them take memory from the layers). Memory is a hard limit. Lines are formed by speed tiers: a
-device that can hold the whole model serves alone; the others, sorted by speed, are grouped until a group
-holds the model; a device left over joins the line it speeds up most. The version 0 plan and a few
-random ones are built too, then each is improved by moving or swapping one device at a time.
+**Inside a line, every machine takes the same time.** Each gets as many layers as it computes in c milliseconds, among those
+that fit in its memory, and the planner searches the smallest c for which the line holds the whole model. A cut falls only
+where the model can be cut: our engine finds these places, and what crosses each of them, from the header of the file. Layers
+are counted one by one, because those of a large model differ (2 to 17 GB in the same one). The end of the model, with the
+output head and the drafts, goes to one of the fastest machines, the token table to one with room to spare.
 
-The best plan has the highest *capacity × √(speed users see) × share of the devices that have work*. Who
-shares a line with whom hardly changes the capacity, since each device works at its own pace anyway, but
-changes a lot what a user gets: fast devices together make an express line. Users take the fastest lines
-first, so a line counts by how often the load reaches it. A device waits only if it would cost the network
-more than its share: without work it would earn nothing and leave. On the demo network the result equals the
-best of all 203 ways to group the devices, and stays the best when any one of them leaves
-(`tests/test_planner.py`).
+So a slow machine never caps a fast line, and a fast one never leaves a slow one a scrap of one layer. In a balanced, full
+line every stage takes about c, and a machine earns about its own measured speed, whoever its line-mates are.
 
-So a slow device never caps a fast line, and a fast device never leaves a slow one a one-layer
-scrap. In a balanced, full line every stage takes about c, and a device earns about its own measured
-speed in layer-tokens per second, whoever its line-mates are.
+**Who shares a line with whom** hardly changes what the network makes in all, since each machine works at its own pace anyway,
+but changes a lot what a user gets: fast machines together make an express line. The best plan has the highest *capacity ×
+√(speed users see) × share of the machines that have work*. Users take the fastest lines first, so a line counts by how often
+the load reaches it, and the reading of their question counts as well. A machine waits only if it would cost the network more
+than its share: without work it would earn nothing and leave.
+
+Finding the best groups is a hard problem (bin covering). The search starts from machines sorted by speed, each line closed as
+soon as it holds the model, then changes one or two lines at a time, at random, and keeps what makes the plan better: swap two
+machines, move one, deal the machines of two lines again. On the demo network the result equals the best of all 203 ways to
+group the devices, and stays the best when any one of them leaves (`tests/test_planner.py`).
+
+**A large network is planned a few lines at a time**, among machines of about the same speed: 100 large machines and a model of
+1.56 TB take 2 seconds. When one leaves, a machine without work takes exactly the layers it held, and nobody else moves; a
+machine without work joins the line it helps the most; and one group of lines, each in its turn, is drawn again when that
+brings 10 %. When 30 devices out of 100 leave and 30 others join, 5 of those that stay load other layers.
 
 **Traffic keeps every line full.** Every 0.2 s, a line with fewer than d = min(S − 1, ⌈L / c⌉) requests in
 flight gets one more validation request (64 tokens, random prompt and seed). A user request takes a
@@ -120,23 +127,19 @@ included (validation alone has that line make 48):
 A user alone would have 29.2 without any validation. One who wanted to lower the pay of a line could take 17 % from it at
 most, by asking all the time. Miners are not told which passes are validation.
 
-Demo network, modelled from `docker/compose.yml` (pay: `tests/test_planner.py` prints it; "busy now":
-the devices' engines on the virtual network of `scripts/bench.py`, every slot taken):
+**Pay follows the computing that a device brings.** The six very different devices of the demo network (`docker/compose.yml`),
+as the planner shares the work out (`tests/test_planner.py` prints it):
 
-| Device | Pay v0 | Pay now | Compute share | Busy v0 | Busy now |
-|---|---:|---:|---:|---:|---:|
-| gaming-pc | 53.3 % | 40.1 % | 33.9 % | 40 % | 96 % |
-| laptop | 11.3 % | 19.3 % | 25.5 % | 15 % | 82 % |
-| phone | 22.1 % | 18.3 % | 17.0 % | 30 % | 81 % |
-| raspberry-pi | 13.3 % | 12.2 % | 12.1 % | 30 % | 96 % |
-| tablet | 0 % | 8.1 % | 8.5 % | 0 % | 95 % |
-| pi-zero | 0 % | 2.0 % | 3.0 % | 0 % | 71 % |
+| Device | Share of the pay | Share of the computing power |
+|---|---:|---:|
+| gaming-pc | 39.9 % | 35.0 % |
+| laptop | 24.9 % | 26.2 % |
+| phone | 17.6 % | 17.5 % |
+| raspberry-pi | 8.4 % | 10.0 % |
+| tablet | 7.6 % | 8.7 % |
+| pi-zero | 1.7 % | 2.5 % |
 
-The four small devices go from 35 % to 41 % of the rewards, matching their 41 % of the computing power, and
-the two smallest had no work at all. The gaming-pc earns a little more than its share and the laptop a
-little less: the laptop's memory holds no more layers, so its line-mate computes them. The whole network
-makes 150 tokens per second, measured in Docker, where version 0 made 23 (modelled): how, step by step, is
-in [PERFORMANCE.md](PERFORMANCE.md).
+The slowest devices earn a little less than their share, because fixed costs weigh more on them. No device is left out.
 
 ### Why pay stays linear
 
@@ -152,10 +155,10 @@ farmed by a big operator splitting itself:
 | Cap per coldkey | coldkeys are free |
 
 With linear pay and the same planner (`tests/test_planner.py`, demo network): the gaming-pc split
-into two half-speed hotkeys sharing its memory earns 15.0 % instead of 40.1 %; 33.7 % if each of them
-claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 35.1 % split
-into three; announcing itself 2× slower earns 16.7 %; a Pi announcing itself 2× slower earns 6.4 %
-instead of 12.2 %. Small devices win because version 1 removed what starved them, not because of a bonus.
+into two half-speed hotkeys sharing its memory earns 15.0 % instead of 39.9 %; 29.6 % if each of them
+claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 37.5 % split
+into three; announcing itself 2× slower earns 17.4 %; a Pi announcing itself 2× slower earns 4.8 %
+instead of 8.4 %.
 
 ## 4. Verification (Q6)
 
@@ -270,8 +273,8 @@ brackets are its own tests.
 | Flood the network, or tax a rival line with long prompts (reading is unpaid) | 1,024 tokens per request, and a longer text is refused before it is read; limits for each client (§4) | `tests/test_api.py` |
 | Ask, and leave before the answer | It stops at once; the devices are owed what they made | `tests/test_api.py` |
 | Answers known by heart: identical questions, or our validation questions, whose list is public | A line is never paid for more passes than its devices proved they can compute | `tests/test_attacks.py` (`known_answers`) |
-| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −63 %, −16 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | `tests/test_planner.py` |
-| Look slower than it is | It gets fewer layers and earns less (Pi faking 2× slower: 6.4 % instead of 12.2 %) | `tests/test_planner.py` |
+| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −62 %, −26 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | `tests/test_planner.py` |
+| Look slower than it is | It gets fewer layers and earns less (Pi faking 2× slower: 4.8 % instead of 8.4 %) | `tests/test_planner.py` |
 | Look faster than it is: slow down once in place, report small times, come back to be measured again | The validator's own clock; the speed in service counts, and is remembered for an hour | `tests/test_attacks.py` (`look_fast`), `tests/test_assign.py` |
 | Claim more memory than it has | It fails to load, earns nothing, and waits longer each time | `tests/test_attacks.py` (`lie_about_memory`) |
 | Slow down a line of small devices, to harm them | A line below 0.8 × the speed its plan promised, for 10 s, is cut again | `tests/test_attacks.py` (`slow_a_line`) |
@@ -293,9 +296,10 @@ changed gets around it; the limit on the pay does not care).
 
 | Parameter | Value | Why |
 |---|---|---|
-| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 16 | requests a line carries at once, at least and at most; one is always free for a user; `--slots 1` runs version 0 |
+| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 64 | requests a line carries at once, at least and at most; one is always free for a user |
+| `CROWD` | 2 | a pass on a full line takes at most this many times what it takes alone: beyond, more requests only make everybody wait |
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
-| `O_MS` | 0.8 ms | fixed device cost per hop in the stage model |
+| `O_MS`, `WAIT` | 0.8 ms, 0.25 | fixed cost of a hop, and share of the batch under way that a pass waits for: they fit 288 runs of lines (§2) |
 | `VALIDATION_TOKENS` | 64 | long enough to fill a line, short enough to vary prompts |
 | `LATE` | 0.05 | share of a pass that validation may make a user wait on a device: at 0.3 a user alone loses 15 % of its speed and the line makes 23 % more, at 0 the user gains 5 % and the line loses 10 % |
 | `--audit-rate` | 0.3 | audits of paid miners per completed request, at most: a small network does not keep the auditor busy for nothing |

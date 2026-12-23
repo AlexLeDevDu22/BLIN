@@ -137,18 +137,17 @@ the same low-latency network.
   whatever it says: one that gets slower under load shows there. A line that loses a fifth of the speed its plan
   promised, for 10 s, is cut again, and the speed of a device that leaves is remembered for an hour.
 - **Lines carry several requests at once.** A line is a full copy of the model spread over a few
-  devices. Every shard holds 8 to 16 sequence slots (llama.cpp `n_seq_max`, 1 024 tokens each, bit-exact:
+  devices. Every shard holds 8 to 64 sequence slots (llama.cpp `n_seq_max`, 1,024 tokens each, bit-exact:
   `tests/test_pipeline.py`), as many as its line has memory for, so that many requests ride the line
   together, like an assembly line. A full line makes a pass every `c = max stage` ms, not every
   `L = Σ stages + hops` ms: network time overlaps with computing.
 - **Passes that wait for the same device are computed together** (batching): the weights are read from
   memory once for all of them. A device groups the passes that cost less together than apart, from its
   measured times, and takes turns between them and the pieces of a long prompt.
-- **Balanced lines (water-filling).** Every device of a line gets as many layers as it computes in
-  the same stage time; the planner (`blin/planner.py`) searches the smallest such time that holds
-  the model, for every choice of token-table and head holders and every number of slots. Who shares a line
-  with whom is chosen for the capacity of the network and for the speed its users see, the reading of their
-  question included: fast devices together make an express line. On the demo network the plan equals the best of all 203 groupings.
+- **Balanced lines.** Every device of a line gets as many layers as it computes in the same time, cut only where the model can
+  be cut, layer by layer: those of a large model go from 2 to 17 GB. Who shares a line with whom is chosen for the capacity of
+  the network and for the speed its users see, the reading of their question included: fast devices together make an express
+  line. The planner (`blin/planner.py`) tries thousands of groupings; on the demo network it finds the best of all 203.
 - **Traffic.** Validation requests keep every line at its depth `min(slots − 1, ⌈L / c⌉)`; a user request
   takes the line that should end its answer first. Users go first: validation passes only fill the time they leave
   on each device, and validation gives its places to them. When users hold all the places, the next ones wait in order:
@@ -163,11 +162,11 @@ the same low-latency network.
   others stay as they are, unless making them all again is worth 25 % more. A device
   that joins is placed if the plan gains at least 10 %, and a replan for the gain alone (25 %)
   happens at most every 5 minutes: each move costs a reload.
-- **Beyond 16 devices, the network is planned 32 at a time**, among devices of about the same speed. Only
-  the lines that broke are made again, and one group of 32, each in its turn, is drawn again if that brings
-  10 %. A change takes 0.4 s to plan whatever the size of the network, and makes 7 devices load other layers
-  out of 100 when one leaves and another joins; after 60 such changes the plan is still worth 96 % of a new one
-  (`tests/test_planner.py`).
+- **A device that leaves is replaced, not planned around.** One without work takes exactly the layers it held, and the others of
+  the line load nothing. Beyond 16 devices, the network is planned a few lines at a time, among devices of about the same
+  speed, and one group of lines, each in its turn, is drawn again if that brings 10 %. A change takes 0.12 s to plan for a
+  hundred devices; when 30 of them leave and 30 others join, 5 of those that stay load other layers, and after four such storms
+  the plan is still worth 96 % of a new one (`tests/test_planner.py`).
 - **Answers move, they are not lost.** When the lines change or a device disappears, the requests in
   progress stop at the next token and go on, from the words already made, on another line. Each line is
   credited for the tokens it made, and each part is audited on its own. An answer can lose any number of devices as
