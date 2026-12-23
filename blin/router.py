@@ -115,6 +115,7 @@ class Worker:
     def __init__(self, ws, hello: dict):
         self.ws, self.hello, self.name = ws, hello, str(hello.get("name") or "device")[:40]  # chosen by the miner
         self.pending: dict[int, asyncio.Future] = {}
+        self.heard = 0.0  # when it last answered
         self.uid = self.hotkey = None
         self.seqs: set[int] = set()  # sequence slots taken by requests in flight
         self.runs: dict[int, asyncio.Task] = {}  # what writes the answer of each of them
@@ -138,6 +139,7 @@ class Worker:
         self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
         self.at, self.high = (), 0.0  # where it is on the network, once measured, and what it takes to reach it (blin/links.py, locate)
         self.trips, self.located = {None: 0.0}, 0.0  # round trips to other devices, None being the validator, and when they were measured
+        self.load_ms = 0.0  # per MiB of the layers it loaded last, its download included if it did not have them
         self.addr = None  # (host, port) where the device before it may call it, if it opened a port
         self.way: Way | None = None  # its link to the device after it
         self.way_ms = None  # network time of a hop to it on a direct link, from the device before: seen on its present line
@@ -235,6 +237,26 @@ class Worker:
         if not h["ok"]:
             raise Refused(h)
         return h, body
+
+    @contextlib.asynccontextmanager
+    async def patiently(self, limit: float):
+        """Waits so long for an answer. A device with many requests before this one is late, not gone, as long as it answers the
+        others: it has six times longer. A timer looks at it: one more task here would delay every pass by a turn of the loop."""
+        loop, start = asyncio.get_running_loop(), time.perf_counter()
+
+        def look():
+            nonlocal timer
+            more = min(self.heard + limit, start + 6 * limit) - time.perf_counter()
+            if more > 0:
+                timer = loop.call_later(more, look)
+            else:
+                deadline.reschedule(loop.time())
+        async with asyncio.timeout(None) as deadline:
+            timer = loop.call_later(limit, look)
+            try:
+                yield
+            finally:
+                timer.cancel()
 
     async def show(self, calls: list) -> list:
         """The calls of a request with the states that went straight from a device to the next: this one kept them, and
@@ -582,6 +604,7 @@ class Router:
         try:
             while True:
                 h, body = unpack(await w.ws.receive_bytes())
+                w.heard = time.perf_counter()
                 fut = w.pending.get(h.get("id"))
                 if fut and not fut.done():
                     fut.set_result((h, body))
@@ -602,7 +625,7 @@ class Router:
         layer, *rest = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
         return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0,
                       (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms,
-                      at=w.at, port="direct" in self.on and w.addr is not None)
+                      at=w.at, mib_ms=w.load_ms, port="direct" in self.on and w.addr is not None)
 
     def line_slots(self, chain: list[Worker]) -> int:
         """Requests this line carries at once: the sequence slots of its shards."""
@@ -996,8 +1019,7 @@ class Router:
                 if w.last:
                     h |= {"out": "s", **asked, "temperature": req.temperature, "seed": seed} if room else {"out": "k"}
                 return h, tokens.tobytes() if w.first or w.last and room else b""
-            # a decode hop that waits behind other requests (a prompt being read takes long) gets more time
-            ahead = {i: asyncio.ensure_future(w.call(*order(i), timeout=120 if prompt or w.pending else 20))
+            ahead = {i: asyncio.ensure_future(w.call(*order(i)))
                      for i, w in enumerate(chain) if user and direct[i]}
             for call in ahead.values():
                 call.add_done_callback(lambda t: t.cancelled() or t.exception())  # one that fails before its turn says so then
@@ -1020,7 +1042,9 @@ class Router:
                         queued = len(w.pending) > (i in ahead)  # frames of other requests ahead of this one: the hop time includes waiting
                         t0 = time.perf_counter()
                         try:
-                            h, body = await (ahead[i] if i in ahead else w.call(header, payload, timeout=120 if prompt or queued else 20))
+                            # a decode hop that waits behind other requests (a prompt being read takes long) gets more time
+                            async with w.patiently(120 if prompt or queued else 20):
+                                h, body = await (ahead[i] if i in ahead else w.call(header, payload))
                             if before and h.get("x") != given:
                                 raise Refused({**h, "error": "it did not get what the device before says it sent"})
                             if w.last:

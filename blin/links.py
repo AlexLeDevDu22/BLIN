@@ -30,6 +30,9 @@ from websockets.protocol import State
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
 
 KEPT_S = 30  # a machine keeps the states of a request this long after its end: the validator asks for them at once, or never
+# After a pause, TCP sends 14 KB, then waits for a round trip, and so on: the states of one word of a giant would take two or three
+# instead of one. A few bytes this often keep a connection as fast as it was, for a while after its last states (docs/MEASURES.md)
+BEAT_S, WARM_S = 0.1, 10
 NEAR = 16  # machines to which one measures its round trip, to know where it is
 MOST = 2**26  # bytes of a message between two machines
 quiet = logging.getLogger("blin.links")  # a port opened only to measure the way to it is no error
@@ -164,6 +167,9 @@ class Peers:
         except (ValueError, KeyError, TypeError, TimeoutError, websockets.WebSocketException):
             pass  # a stranger, or a connection that ended
 
+    async def reach(self, others: list) -> dict:
+        return {"ms": await asyncio.gather(*(knock(*to) for to in others[:NEAR]))}
+
     async def dial(self, h: dict) -> dict:
         """Calls the next machine, and tells the round trip to it."""
         self.leave()
@@ -182,10 +188,16 @@ class Peers:
         queue = asyncio.Queue()
 
         async def pump():
+            used = -WARM_S
             try:
                 while True:
-                    p, states = await queue.get()
+                    try:
+                        p, states = await asyncio.wait_for(queue.get(), BEAT_S if time.monotonic() - used < WARM_S else None)
+                    except TimeoutError:
+                        await ws.pong()
+                        continue
                     await ws.send(seal(key, pack({"pass": p}, states)))
+                    used = time.monotonic()
             except websockets.WebSocketException:
                 pass
             finally:

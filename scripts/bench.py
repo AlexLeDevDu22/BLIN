@@ -17,18 +17,20 @@ import selectors
 import statistics
 import sys
 from pathlib import Path
+from functools import partial
 from types import SimpleNamespace
 
 import numpy as np
+from websockets.protocol import State
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import blin.router  # noqa: E402
 import blin.worker  # noqa: E402
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, model_profile  # noqa: E402
+from blin.links import WARM_S, Peers  # noqa: E402
 from blin.planner import CTX_PER_SEQ, SLOTS, line_slots, plan  # noqa: E402
 from blin.router import GAP, OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
-from blin.wire import vector  # noqa: E402
 from scripts.bench_network import CHAT, LONG, PROMPTS, TOKENS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -123,13 +125,14 @@ def record(model: str, quant: str, path: Path):
 
 class Engine:
     """A shard that computes nothing: the hidden state of a token is its id, in base 16, which every device hands on."""
-    n_embd = w_in = w_out = 1024
     n_vocab, max_draft, drafts = 248320, MAX_DRAFT, True
 
-    def __init__(self, trace: Trace, l0: int, l1: int, n_layer: int, timing: Timing):
-        self.trace, self.l0, self.l1, self.n_layer, self.timing = trace, l0, l1, n_layer, timing
-        self.first, self.last = l0 == 0, l1 == n_layer
-        self.takes, self.gives = (vector(l, n_layer, self.n_embd) for l in (l0, l1))
+    def __init__(self, trace: Trace, l0: int, l1: int, prof: dict, timing: Timing):
+        self.trace, self.l0, self.l1, self.n_layer, self.timing = trace, l0, l1, prof["n_layer"], timing
+        self.first, self.last, self.n_embd, self.moe = l0 == 0, l1 == self.n_layer, prof["n_embd"], prof["moe"]
+        self.takes, after = (tuple(prof["cuts"][l] or ()) if 0 < l < self.n_layer else () for l in (l0, l1))
+        self.gives = tuple(p for p in after if p not in self.takes)  # the others only go through it
+        self.w_in, self.w_out = (sum(p.width for p in parts) for parts in (self.takes, self.gives))
         self.texts: dict[int, list[int]] = {}
         self.due = self.busy = 0.0  # ms of compute: not waited for yet, and in all
         self.passes = 0
@@ -147,15 +150,14 @@ class Engine:
 
     def one(self, j):
         x = j["x"]
-        if self.first:
-            ids = np.asarray(x)
-            h = np.zeros((len(ids), self.n_embd), np.float32)
-            h[:, :5] = ids[:, None] >> np.arange(0, 20, 4) & 15
-        else:
-            h = x
+        ids = np.asarray(x) if self.first else (np.rint(x[:, :5]).astype(int) << np.arange(0, 20, 4)).sum(1)
         text = self.texts.setdefault(j["seq"], [])
-        text[j["pos"]:] = (np.rint(h[:, :5]).astype(int) << np.arange(0, 20, 4)).sum(1).tolist()
+        text[j["pos"]:] = ids.tolist()
         if not self.last:
+            h, at = np.zeros((len(ids), self.w_out), np.float32), 0
+            for part in self.gives:
+                h[:, at:at + 5] = ids[:, None] >> np.arange(0, 20, 4) & 15
+                at += part.width
             return h
         check, rows = j.get("check", 0), []
         if check < 0:  # a piece of prompt
@@ -180,13 +182,16 @@ class Engine:
 
 
 class Link:
-    """A device's connection: what it sends waits its turn on the upload, then travels for a round trip, as in Docker."""
+    """A device's connection: what it sends waits its turn on the upload, then travels for half a round trip."""
 
     def __init__(self, rtt_ms: float, up_mbit: float):
         self.inbox, self.outbox, self.rtt, self.up, self.free, self.bytes = asyncio.Queue(), asyncio.Queue(), rtt_ms, up_mbit, 0.0, 0
+        self.down, self.windows = 0.0, {}
 
     async def send_bytes(self, data):  # the router's side
-        self.inbox.put_nowait(data)
+        loop = asyncio.get_running_loop()
+        self.down = max(loop.time() + (self.rtt + FRAME_MS) / 2000, self.down + 1e-9)  # frames keep their order
+        loop.call_at(self.down, self.inbox.put_nowait, data)
 
     async def receive_bytes(self):
         return await self.outbox.get()
@@ -198,13 +203,54 @@ class Link:
         return await self.inbox.get()
 
     async def send(self, data):
-        loop, left, window, waits = asyncio.get_running_loop(), len(data), 14600, 0.0
-        self.bytes += left
-        if self.free < loop.time():  # TCP starts slowly after a pause: 14 KB, then twice as much after each round trip
-            while left > window and window * 8 / self.up / 1e3 < self.rtt:
-                left, window, waits = left - window, window * 2, waits + self.rtt / 1000
+        size = self.size(data)
+        self.bytes += size
+        self.leave(size, self.rtt, partial(self.outbox.put_nowait, data))
+
+    size = staticmethod(len)
+
+    def leave(self, left: int, rtt: float, arrive, to=None):
+        """So many bytes go to the validator, or to another device. A connection starts slowly: 14 KB, then twice as much after each
+        round trip; it loses half of that each time it stays silent for longer than TCP waits for an answer. Between two
+        devices, a beat prevents it (blin/links.py)."""
+        loop, waits = asyncio.get_running_loop(), 0.0
+        window, last = self.windows.get(to, (14600, 0.0))
+        pause = (loop.time() - last) / (WARM_S if to else 0.2 + rtt / 1000)
+        window = max(window / 2 ** min(int(pause), 20), 14600)
+        if self.free < loop.time():
+            while left > window and window * 8 / self.up / 1e3 < rtt:
+                left, window, waits = left - window, window * 2, waits + rtt / 1000
         self.free = max(loop.time(), self.free) + waits + left * 8 / self.up / 1e6
-        loop.call_at(self.free + (self.rtt + FRAME_MS) / 1000, self.outbox.put_nowait, data)
+        self.windows[to] = window, self.free
+        loop.call_at(self.free + (rtt + FRAME_MS) / 2000, arrive)
+
+
+class Direct(Peers):
+    """The direct links of a simulated device (blin/links.py): the states take the same upload, then the way to the next one."""
+
+    def __init__(self, name: str, link: Link, known: dict, trip):
+        """known: the links of all devices, by name. trip(a, b): the round trip between two of them, in ms."""
+        super().__init__()
+        self.name, self.link, self.known, self.trip = name, link, known, trip
+        known[name] = self
+
+    async def reach(self, others):
+        ms = [self.trip(self.name, host) for host, _ in others]
+        await asyncio.sleep(max(ms, default=0) / 1000)
+        return {"ms": ms}
+
+    async def dial(self, h):
+        self.leave()
+        other, ms = self.known[h["host"]], self.trip(self.name, h["host"])
+        await asyncio.sleep(3 * ms / 1000)
+
+        def put(what):
+            p, states = what
+            self.link.leave(len(states), ms, lambda: other.caller == caller and other.arrive(p, 1, states), h["link"])
+        if not (caller := other.caller) or caller[0] != h["link"]:
+            raise ConnectionError("it expects somebody else")
+        self.way = h["link"], SimpleNamespace(state=State.OPEN), SimpleNamespace(put_nowait=put)
+        return {"rtt_ms": ms}
 
 
 def compose_devices() -> list[dict]:
@@ -243,7 +289,7 @@ class Network:
         for i, (line, slots) in enumerate(zip(lines, self.slots)):
             for name, l0, l1 in line:
                 t, w = self.timing[name], workers[name]
-                engine = self.engines[name] = Engine(self.trace, l0, l1, prof["n_layer"], t)
+                engine = self.engines[name] = Engine(self.trace, l0, l1, prof, t)
                 holder = blin.worker.Holder()
                 holder.engine = engine
                 holder.info = blin.worker.shard_info(engine, "trace", model, quant, (l1 - l0) * t.layer_ms(1), slots)

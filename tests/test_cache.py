@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from blin.audit import Auditor  # noqa: E402
-from blin.engines import MAX_DRAFT, TOP_K  # noqa: E402
+from blin.engines import MAX_DRAFT, TOP_K, model_profile  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
 from blin.wire import Packed  # noqa: E402
@@ -22,6 +22,7 @@ from scripts.bench import Engine  # noqa: E402
 from test_speculation import Pipe  # noqa: E402
 
 
+PROF = model_profile("qwen3.5-0.8b", "Q8_0")
 TOK = Router("qwen3.5-0.8b").tok
 WORDS = [i for i in range(1000, 9000) if re.fullmatch(" [a-z]{4,}", TOK.decode([i]))]  # written one after the other, they
 # are read as the same tokens: a conversation that comes back as text is the one that was written
@@ -48,7 +49,7 @@ QUESTIONS = ["How do I start running?", "How often?", "And what do I eat?", "My 
 async def network(without=(), slots=3):
     router, tasks, engines = Router("qwen3.5-0.8b", slots=slots, without=without), [], []
     for l0, l1 in ((0, 10), (10, 24)):
-        engine, holder = Engine(Model(), l0, l1, 24, Timing("gpu")), Holder()
+        engine, holder = Engine(Model(), l0, l1, PROF, Timing("gpu")), Holder()
         holder.engine, holder.info = engine, shard_info(engine, "fake", "qwen3.5-0.8b", "Q8_0", 1.0, slots)
         holder.batcher = Batcher(Timing("gpu"), engine, slots)
         w = Worker(Pipe(), {"name": f"layers {l0}-{l1}", "gpu": True, "shard": holder.info})
@@ -100,7 +101,7 @@ async def main():
     assert words(got) == words(want), "the cache changed an answer"
     assert got[0]["cached_tokens"] == 0 and all(a["cached_tokens"] > 0.8 * b["prompt_tokens"] for a, b in zip(got[1:], got))
     auditor, invent = Auditor(""), lambda y: y._replace(data=bytes(len(y.data))) if isinstance(y, Packed) else y + (np.arange(len(y)) > 1)
-    auditor.layers = lambda l0, l1: Reference(Model(), l0, l1, 24, Timing("gpu"))
+    auditor.layers = lambda l0, l1: Reference(Model(), l0, l1, PROF, Timing("gpu"))
     for _, l0, l1, calls, _ in log:  # an audit starts from the text the device held, and sees what it answers next
         assert calls[0][3] is None and calls[-1][3] is not None
         assert (found := auditor.replay(l0, l1, calls))[0], found

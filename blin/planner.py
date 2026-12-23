@@ -62,6 +62,7 @@ DEAL, SWAP = .15, .6  # share of the tries that deal two lines again; below SWAP
 SEARCH_MAX = 16  # devices up to which the plan is searched as a whole, from several starts
 WINDOW = 32  # devices planned together in a large network, at least four lines of them
 REDRAW_GAIN = 1.10  # what drawing the lines of a window again must bring: its devices stop to load other layers
+LASTS_S = 3600  # what a line must load before it works counts against it, out of this time
 DRIFT_GAIN = 1.25  # a line at work is cut again when the times of its devices have changed so much that it gains this
 
 
@@ -76,6 +77,7 @@ class Device:
     read: float = 0.0  # what reading the question adds to each pass of a request, in times of unit_ms
     kb_ms: float = 0.0  # time of one more KB that it sends on
     at: tuple[float, ...] = ()  # where it is on the network, the validator at the centre: a ms between two devices is one of round trip
+    mib_ms: float = 0.0  # time to load one more MiB of layers
     port: bool = False  # whether the device before it can hand it its states directly (blin/links.py)
 
     def ms(self, l0: int, l1: int, n_layer: int) -> float:
@@ -117,7 +119,9 @@ def link_ms(d: Device, l1: int, prof: dict) -> float:
 def shortcut_ms(a: Device, b: Device) -> float:
     """What a pass saves when a hands its states straight to b: the way through the validator, less the way between them. What
     each one takes to reach the network at all is the same both ways."""
-    return (math.hypot(*a.at) + math.hypot(*b.at) - math.dist(a.at, b.at)) / 2 if b.port and a.at and b.at else 0.0
+    if not b.port or not a.at or not b.at:
+        return 0.0
+    return min(math.hypot(*a.at) + math.hypot(*b.at) - math.dist(a.at, b.at), a.rtt_ms + b.rtt_ms) / 2  # where it is and rtt_ms are two measures
 
 
 def net_ms(chain) -> float:
@@ -212,9 +216,20 @@ def worth(lines: list[tuple[float, float]], at_work: float, slots: int = SLOTS) 
     return round(total * math.sqrt(speed) * at_work, 6)
 
 
-def value(p, prof: dict, slots: int = SLOTS) -> float:
-    used = sum(map(len, p[0]))
-    return worth([line_value(c, prof, slots) for c in p[0]], used / max(used + len(p[1]), 1), slots)
+def held(lines) -> set:
+    """What the devices of these lines have loaded."""
+    return {(d.id, a, b) for c in lines for d, a, b in c if d}
+
+
+def ready(chain, prof: dict, at_work) -> float:
+    """Share of the next hour that a line works: it first waits for the devices that have other layers to load."""
+    load = max((sum(prof["layer_mib"][a:b]) * d.mib_ms for d, a, b in chain if (d.id, a, b) not in at_work), default=0.0)
+    return max(1 - load / 1000 / LASTS_S, 0.1)
+
+
+def value(p, prof: dict, slots: int = SLOTS, at_work=()) -> float:
+    used, lines = sum(map(len, p[0])), [(*line_value(c, prof, slots), ready(c, prof, at_work)) for c in p[0]]
+    return worth([(L, X * r) for L, X, r in lines], used / max(used + len(p[1]), 1), slots)
 
 
 def fill(order: list[Device], m: Shape, under: float = math.inf) -> tuple[float, list[int]] | None:
@@ -350,7 +365,8 @@ def gather(devices: list[Device], prof: dict, slots: int = SLOTS):
 class Search:
     """Looks for better groups: changes one or two lines at a time, at random, and keeps what makes the plan better."""
 
-    def __init__(self, devices: list[Device], prof: dict, slots: int):
+    def __init__(self, devices: list[Device], prof: dict, slots: int, at_work=()):
+        self.at_work = at_work  # what the devices have loaded (held)
         self.devices = sorted(devices, key=lambda d: (d.unit_ms, d.id))  # a group is a set of places in this list
         self.at = {d.id: i for i, d in enumerate(self.devices)}
         self.prof, self.slots, self.rng, self.known = prof, slots, random.Random(0), {}
@@ -359,14 +375,18 @@ class Search:
         """(the chain of a group, what it brings), None if it cannot hold the model."""
         if group not in self.known:
             c = balance([self.devices[i] for i in sorted(group)], self.prof, self.slots)
-            self.known[group] = c and (c, line_value(c, self.prof, self.slots))
+            self.known[group] = c and self.weigh(c)
         return self.known[group]
+
+    def weigh(self, chain):
+        L, X = line_value(chain, self.prof, self.slots)
+        return chain, (L, X * ready(chain, self.prof, self.at_work))
 
     def learn(self, chain) -> frozenset:
         """The group of a line made elsewhere: in another order, its devices may not have held the model."""
         g = frozenset(self.at[d.id] for d, _, _ in chain)
         if not self.known.get(g):
-            self.known[g] = chain, line_value(chain, self.prof, self.slots)
+            self.known[g] = self.weigh(chain)
         return g
 
     def improve(self, p, tries: int, only_idle: bool = False):
@@ -415,15 +435,16 @@ def by_speed(devices, prof, slots, express: bool):
 
 def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: int = 0):
     """Returns (chains, standby). A chain is a list of (device, l0, l1) covering layers [0, n_layer).
-    For a large network, now: the lines at work, None in the place of a device that left; turn: a number that grows from
-    one plan to the next."""
+    now: the lines at work, None in the place of a device that left: moving their layers has a price (ready). turn: for a large
+    network, a number that grows from one plan to the next."""
     if len(devices) > SEARCH_MAX:
         return windows(devices, prof, slots, now, turn)
-    search = Search(devices, prof, slots)
-    plans = [by_speed(devices, prof, slots, express) for express in (True, False)]
+    search = Search(devices, prof, slots, at_work := held(now))
+    plans = [keep(devices, prof, slots, now)] if at_work else []
+    plans += [by_speed(devices, prof, slots, express) for express in (True, False)]
     plans += [gather(search.rng.sample(search.devices, len(devices)), prof, slots) for _ in range(STARTS)]
-    plans.sort(key=lambda p: -value(p, prof, slots))
-    return max((search.improve(p, TRIES * len(devices)) for p in plans[:4]), key=lambda p: (value(p, prof, slots), -len(p[1])))
+    plans.sort(key=lambda p: -value(p, prof, slots, at_work))
+    return max((search.improve(p, TRIES * len(devices)) for p in plans[:4]), key=lambda p: (value(p, prof, slots, at_work), -len(p[1])))
 
 
 def keep(devices: list[Device], prof: dict, slots: int, now):
@@ -462,6 +483,7 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
     or join the ones of their window, and one window, each in turn, is drawn again if that is worth its devices loading other
     layers."""
     chains, idle = keep(devices, prof, slots, now)
+    at_work = held(now)
     for i, c in enumerate(chains):
         line = balance([d for d, _, _ in c], prof, slots)
         if line and line_value(line, prof, slots)[1] > DRIFT_GAIN * line_value(c, prof, slots)[1]:
@@ -496,7 +518,7 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
 
     def better(g, **how):
         them = [d for c in g[0] for d, _, _ in c] + g[1]
-        return Search(them, prof, slots).improve(g, TRIES * len(them) // 2, **how)
+        return Search(them, prof, slots, at_work).improve(g, TRIES * len(them) // 2, **how)
 
     located = all(d.at for d in devices) and any(d.port for d in devices)
     if not chains:
@@ -513,7 +535,7 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
     groups = cut([*chains, *idle], size // 2 if turn % 2 else size, near)
     i = turn // 2 % len(groups)
     new = draw([d for c in groups[i][0] for d, _, _ in c] + groups[i][1], prof, slots)
-    if value(new, prof, slots) > REDRAW_GAIN * value(groups[i], prof, slots):
+    if value(new, prof, slots, at_work) > REDRAW_GAIN * value(groups[i], prof, slots, at_work):
         groups[i] = new
     return join(groups)
 

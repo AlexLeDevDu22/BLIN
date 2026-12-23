@@ -21,7 +21,7 @@ import numpy as np
 import websockets
 
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
-from blin.links import NEAR, BadStates, Peers, knock
+from blin.links import BadStates, Peers
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
@@ -344,7 +344,7 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
 
     async def reach(h):
         try:
-            told = await peers.dial(h) if h["op"] == "dial" else {"ms": await asyncio.gather(*(knock(*to) for to in h["to"][:NEAR]))}
+            told = await (peers.dial(h) if h["op"] == "dial" else peers.reach(h["to"]))
             told["ok"] = True
         except Exception as e:
             told = {"ok": False, "error": f"{type(e).__name__}: {e}"}

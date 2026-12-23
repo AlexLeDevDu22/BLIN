@@ -18,8 +18,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import model_profile
 from blin.links import NEAR, locate
-from blin.planner import (CTX_PER_SEQ, HEAD_UNITS, SLOTS, WINDOW, Device, balance, chain_ms, keep, line_slots, plan, shard_mib,
-                          stage_ms, units, value)
+from blin.planner import (CTX_PER_SEQ, HEAD_UNITS, SLOTS, WINDOW, Device, balance, chain_ms, held, keep, line_slots, plan,
+                          shard_mib, stage_ms, units, value)
 from blin.planner import capacity as capacity_
 from blin.router import Router, Worker
 from blin.timing import Timing
@@ -275,9 +275,25 @@ others = [(i, j) for i in place for j in place if i < j and 7 not in (i, j)]
 wrong = statistics.median(abs(said[p] / trip[p] - 1) for p in others)
 prof, gains = giants()["deepseek-v4-pro"], []
 reads = sum(prof["reads_mib"]) / prof["n_layer"] / 1024
-fleet = [Device(str(i), gb * 953.7, 1000 * reads / (bw * 0.4), trip[0, i], *moe, 0.05, place[i][0], True)
+fleet = [Device(str(i), gb * 953.7, 1000 * reads / (bw * 0.4), trip[0, i], *moe, 0.05, at=place[i][0], port=True)
          for i, (gb, bw) in enumerate(rng.choices(KINDS, k=100), 1)]
 worths = [value(check(f, prof), prof) for f in (fleet, [replace(d, at=()) for d in fleet])]
 print(f"   100 machines over the world, placed within {wrong:.0%}: plans worth {worths[0] / worths[1]:.2f} times as much with direct links")
 assert wrong < 0.15 and worths[0] > 1.2 * worths[1]
+
+# 14. the layers of a giant take minutes to load: lines at work stay as they are when the measures of their devices only wander a
+# little, and are drawn again when the time to load costs nothing
+few = [replace(d, mib_ms=0.35) for d in fleet[:14]]
+now, _ = plan(few, prof)
+wander, moves = random.Random(5), []
+for mib_ms in (0.35, 0.0):
+    moved = 0
+    for _ in range(4):
+        again = [replace(d, unit_ms=d.unit_ms * wander.uniform(.96, 1.04), rtt_ms=d.rtt_ms * wander.uniform(.9, 1.1), mib_ms=mib_ms) for d in few]
+        of = {d.id: d for d in again}
+        new, _ = plan(again, prof, now=[[(of[d.id], a, b) for d, a, b in c] for c in now])
+        moved += len(held(new) - held(now))
+    moves.append(moved)
+print(f"   14 machines at work, their measures wander: {moves[0] / 4:.1f} load other layers, {moves[1] / 4:.1f} if loading were free")
+assert moves[0] < moves[1]
 print("ok")

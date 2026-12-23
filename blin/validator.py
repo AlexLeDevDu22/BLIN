@@ -43,7 +43,7 @@ from starlette.requests import HTTPConnection
 from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MODELS, crossing, gguf_path, model_profile
-from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, keep, line_slots, plan, shard_mib, units, value
+from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, Remote, knock, locate
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
@@ -58,6 +58,7 @@ LOCATED_S = 600  # where a device is on the network is measured again this often
 IDLE_AUDIT_S = 10  # however few the requests, a paid device is audited this often, so that pay is released steadily
 REOPTIMIZE_S = 300  # replans for a gain alone (no device joined or broke) at most this often: a reload costs
 JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving layers: a device joined, or nothing did
+WORK_GAIN = 1.02  # the same, when it gives work to a device that had none
 SAG, SAG_S = 0.8, 10  # a line that makes less than this share of what its plan promised, for this long, is cut again
 PROBES = 32  # new devices measured at once
 VALIDATION_TOKENS = 64  # per validation request: long enough to fill a line, short enough to vary prompts
@@ -430,6 +431,10 @@ class Validator:
         return {"op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
                 "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots}
 
+    def patience(self, l0: int, l1: int) -> float:
+        """How long a device may take to load these layers, in s: half an hour, or what 100 Mbit/s take to download them."""
+        return max(1800.0, sum(self.prof["layer_mib"][l0:l1]) / 12)
+
     def check_shard(self, shard: dict, l0: int, l1: int, slots: int):
         """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
         n, takes, gives = self.prof["n_layer"], *([list(p) for p in some] for some in crossing(self.a.model, self.a.quant, l0, l1))
@@ -477,7 +482,9 @@ class Validator:
             self.event(f"measuring {w.name} on layers {many[0]}–{many[1] - 1} of the model", "probe", uid=w.uid)
             j, k, t = few[1] - few[0], many[1] - many[0], {}
             for l0, l1 in (few, many):
-                h, _ = await w.call(self.assign(l0, l1, self.a.slots), timeout=1800)
+                t0 = time.perf_counter()
+                h, _ = await w.call(self.assign(l0, l1, self.a.slots), timeout=self.patience(l0, l1))
+                w.load_ms = (time.perf_counter() - t0) * 1000 / sum(self.prof["layer_mib"][l0:l1])
                 self.check_shard(h["shard"], l0, l1, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probes:
@@ -502,6 +509,7 @@ class Validator:
                 w.unit_ms = max(w.unit_ms, self.score(w).measured[0])
             w.base_ms = max(h1 - j * w.unit_ms, 0.0)
             w.engine_ms = max(min(c1 - j * w.unit_ms, ck - k * w.unit_ms), 0.0)  # its fixed compute cost, as it reports it
+            w.rtt_ms = max(w.base_ms - w.engine_ms, 0.0)
             w.ms, w.slow, w.role = hk, 1.0, "standby"
             self.event(f"{w.name}: {w.unit_ms:.2f} ms per layer, plus {w.base_ms:.1f} ms per hop", "probe", uid=w.uid)
         except Exception as e:
@@ -643,12 +651,13 @@ class Validator:
                    for line in self.lines if line not in busy]
             now = [line for line in now if any(d for d, _, _ in line)]
             self.turn += 1
+            has = held(now)
             chains, standby = await self.compute_plan(large, [*planned.values()], self.prof, self.a.slots, now, self.turn)
             anew, self.anew = self.anew, False
             if now and not gain and not large and not anew:  # a device left: the lines that work do not move for it, unless it pays a lot
                 same, rest = keep([*planned.values()], self.prof, self.a.slots, now)
                 more, rest = await self.compute_plan(False, rest, self.prof, self.a.slots)
-                if value((chains, standby), self.prof, self.a.slots) < REOPTIMIZE_GAIN * value((same + more, rest), self.prof, self.a.slots):
+                if value((chains, standby), self.prof, self.a.slots, has) < REOPTIMIZE_GAIN * value((same + more, rest), self.prof, self.a.slots, has):
                     chains, standby = same + more, rest
         else:  # a line that lost a device goes on without it if the others can hold the model
             lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof, self.a.slots) for line in self.manual]
@@ -672,15 +681,18 @@ class Validator:
             for d, a, b in c:
                 l0, l1, had = current.get(d.id, (None, None, 0))
                 target[d.id] = a, b, had if (l0, l1) == (a, b) and s / 2 < had < 2 * s else s
-        # moving layers costs a reload: only for a clear gain, from the same measured values, or to give
+        # moving layers costs a reload: only for a clear gain, from the same measured values, or a smaller one if it gives
         # work to a device that has none. A large network weighs it as it plans (REDRAW_GAIN)
-        if gain and not large and target != current and len(standby) >= sum(w.role == "standby" for w in devs):
+        if gain and not large and target != current:
+            if len(standby) < sum(w.role == "standby" for w in devs):
+                gain = min(gain, WORK_GAIN)
             now = [self.router.line(c) for c in self.router.chains()], [w for w in devs if w.role == "standby"]
-            if value((chains, standby), self.prof, self.a.slots) < gain * value(now, self.prof, self.a.slots):
+            has = held(now[0])
+            if value((chains, standby), self.prof, self.a.slots, has) < gain * value(now, self.prof, self.a.slots, has):
                 return
         by = {w.hotkey: w for w in devs}
         # a phone downloads only the layers it will hold: before anything moves, while the lines go on working
-        fetch = [by[hk].call({**self.assign(*want), "op": "fetch"}, timeout=1800) for hk, want in target.items()
+        fetch = [by[hk].call({**self.assign(*want), "op": "fetch"}, timeout=self.patience(*want[:2])) for hk, want in target.items()
                  if by[hk].hello.get("partial") and current.get(hk, ())[:2] != want[:2]]
         if fetch:
             fetching = asyncio.gather(*fetch, return_exceptions=True)
@@ -755,8 +767,10 @@ class Validator:
         while w.seqs:
             await asyncio.sleep(0.05)
         try:
-            h, _ = await w.call(self.assign(*(want or (None, None, self.a.slots))), timeout=1800)
+            t0 = time.perf_counter()
+            h, _ = await w.call(self.assign(*(want or (None, None, self.a.slots))), timeout=self.patience(*want[:2]) if want else 60)
             if h["shard"]:
+                w.load_ms = (time.perf_counter() - t0) * 1000 / sum(self.prof["layer_mib"][want[0]:want[1]])
                 self.check_shard(h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
                 self.event(f"{w.name} serves layers [{want[0]},{want[1]})"

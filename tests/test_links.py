@@ -9,6 +9,7 @@ import json
 import math
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -246,7 +247,29 @@ async def troubles(path: Path):
     links.time.monotonic = was
 
 
+async def late_or_gone():
+    """A machine with a long queue is late, and has more time as long as it answers the others. One that says nothing is gone."""
+    w = Worker(None, {"name": "busy"})
+
+    async def waits(answers: int, after: float) -> str:
+        beat = asyncio.create_task(beats(answers))
+        try:
+            async with w.patiently(0.05):
+                return await asyncio.sleep(after, "done")
+        except TimeoutError:
+            return "gone"
+        finally:
+            beat.cancel()
+
+    async def beats(n):
+        for _ in range(n):
+            w.heard = time.perf_counter()
+            await asyncio.sleep(0.02)
+    assert [await waits(0, 0.01), await waits(0, 0.2), await waits(20, 0.2), await waits(99, 1.0)] == ["done", "gone", "done", "gone"]
+
+
 async def main():
+    await late_or_gone()
     if not (TINY / "kimi-k31-moe.gguf").exists():
         sys.exit("no model: scripts/tiny_models.sh makes them")
     for file, name in MODELS.items():
