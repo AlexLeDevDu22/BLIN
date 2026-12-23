@@ -48,7 +48,8 @@ import numpy as np
 
 from blin.wire import row_bytes
 
-HEAD_UNITS = 16  # pay for the output head and the drafts, in layers: what they cost (14 to 18 layers, on a GPU or a CPU)
+HEAD_UNITS = 16  # pay for the output head and the drafts of Qwen3.5-0.8B, in layers: what they cost (14 to 18 layers, on a GPU or a
+# CPU). Another model has its own (blin/engines.py, head_units): 1 for a giant without drafts
 SLOTS, MAX_SLOTS = 8, 64  # requests a line carries at once, at least and at most: one is always left for a user
 CTX_PER_SEQ = 1024  # tokens per request, prompt and answer: what each slot's memory is sized for
 CROWD = 2.0  # a pass on a full line takes at most this many times what it takes alone, if the line has more than SLOTS requests
@@ -80,9 +81,9 @@ class Device:
         return (l1 - l0 + self.head * (l1 == n_layer)) * self.unit_ms
 
 
-def units(l0: int, l1: int, n_layer: int) -> int:
+def units(l0: int, l1: int, n_layer: int, head: int = HEAD_UNITS) -> int:
     """Work of a shard, in layers: what a miner is paid for per generated token."""
-    return (l1 - l0) + (HEAD_UNITS if l1 == n_layer else 0)
+    return (l1 - l0) + (head if l1 == n_layer else 0)
 
 
 class Shape:

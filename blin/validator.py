@@ -45,6 +45,7 @@ from blin.audit import RNG, Auditor
 from blin.engines import MODELS, crossing, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, keep, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
+from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
@@ -364,6 +365,8 @@ class Validator:
             return
         hello, _ = unpack(await ws.receive_bytes())
         w = Worker(ws, {**hello, "shard": None})  # whatever it holds, it is measured and assigned again
+        if self.prof["moe"]:
+            w.timing = Timing("moe")
         w.hotkey, w.uid = hk, self.uids[hk]
         s = self.score(w)
         s.uid, s.name, s.device = w.uid, w.name, hello.get("device", "")
@@ -780,7 +783,7 @@ class Validator:
         it proved it can be (Worker.credit). Of all the requests it worked on since its last audit, one is kept for the next,
         drawn at random: each unit of work has the same chance to be the one checked, however rare the audits and whenever it
         was done."""
-        s, work = self.score(w), units(l0, l1, self.prof["n_layer"]) * made
+        s, work = self.score(w), units(l0, l1, self.prof["n_layer"], self.prof["head_units"]) * made
         if s.banned:
             return
         share = w.credit(sum(y is not None for _, _, _, y, _ in calls))

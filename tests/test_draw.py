@@ -18,7 +18,7 @@ class Auditor(Validator):
     """A validator without a network, which audits when it is told to."""
 
     def __init__(self, lines: list[int], proven=True):
-        self.a, self.prof, self.scores = Namespace(audit_rate=0.3, ban=600), {"n_layer": 24}, {}
+        self.a, self.prof, self.scores = Namespace(audit_rate=0.3, ban=600), {"n_layer": 24, "head_units": 16}, {}
         self.credit, self.paid_draw, self.paid_turn, self.audits = 0.0, 1e12, False, 0  # 1e12: it is never idle
         self.totals, self.replan, self.lines = {"audits": 0, "caught": 0}, asyncio.Event(), []
         self.router = Namespace(chains=lambda: self.lines, trusted=lambda w: self.score(w).streak >= PROBATION, notify=lambda: None)

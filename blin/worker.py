@@ -259,7 +259,7 @@ class Holder:
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
         self.info = shard_info(engine, backend, model, quant, ms, n_seq)
-        self.batcher = Batcher(self.timing or Timing("gpu" if "metal" in backend else "cpu"), engine, n_seq)
+        self.batcher = Batcher(self.timing or Timing("moe" if getattr(engine, "moe", False) else "gpu" if "metal" in backend else "cpu"), engine, n_seq)
         self.used = time.monotonic()
         return self.info
 

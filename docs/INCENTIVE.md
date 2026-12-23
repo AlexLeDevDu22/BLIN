@@ -15,7 +15,7 @@ the ones assigned, answers known by heart, devices that slow down or leave again
 ## 1. Price
 
 ```
-units(miner) = layers it holds  (+ HEAD_UNITS = 16 if it holds the output head)
+units(miner) = layers it holds  (+ head_units if it holds the output head)
 work         = Σ units over the tokens of the answers it worked on, released by a passed audit (§4)
 score       ← 0.3 · work / epoch_seconds + 0.7 · score        (0 while banned)
 weights      ∝ score
@@ -24,7 +24,9 @@ weights      ∝ score
 The last device projects hidden states onto the 248k-word vocabulary, checks the drafts of the pass and
 proposes the next ones (speculation, [PERFORMANCE.md](PERFORMANCE.md)). For a pass of three tokens and
 three drafts this costs as much as 15.5 layers of Qwen3.5-0.8B on an M5 and 15.9 on a Raspberry Pi 5
-(`blin/timing.py`, measured). Only tokens kept in the answer are paid: refused drafts are the line's own
+(`blin/timing.py`, measured), so `head_units` is 16 there. **Each model has its own**, computed from what its head and its
+layers read (`blin/engines.py`, `head_units`): the layers of a giant are so heavy that its head costs less than half of one.
+There `head_units` is 1. Paying 16 would give the last machine of a line the pay of 17 layers for the work of one. Only tokens kept in the answer are paid: refused drafts are the line's own
 cost, so nobody gains by proposing bad ones. User tokens and validation tokens pay the same. Prompt
 processing is not paid: its cost depends on prompt length, which the requester controls. The first word of an answer comes
 with the prompt, and is not paid either.
@@ -317,7 +319,7 @@ changed gets around it; the limit on the pay does not care).
 | `CREDIT_S` | 10 min | passes that a line had the time to compute and was not paid for: it may catch up on them, no more |
 | `AT_ONCE`, `TOKENS`, `TOKENS_S` | 8, 12,000, 50 | what one client may ask: a busy reader never sees these limits, and one address cannot take a line for itself |
 | Replan gate | 1.1 × the value of the present lines when a device joins (`JOIN_GAIN`), 1.25 × for a gain alone, at most every 5 min (`REOPTIMIZE_S`); none for a broken line, nor to give work to a device that has none | moving layers costs a reload; on the demo, the cheater adds 24 % |
-| `ALPHA`, `HEAD_UNITS` | 0.3, 16 | one epoch moves a score by 30 % at most; measured cost of the head and the drafts |
+| `ALPHA`, `HEAD_UNITS` | 0.3, 16 | one epoch moves a score by 30 % at most; measured cost of the head and the drafts of Qwen3.5-0.8B (another model has its own, §1) |
 
 ## 7. Limits we know of
 

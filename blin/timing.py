@@ -1,7 +1,8 @@
 """How long a device takes for a pass of its shard: the times measured on a real one (scripts/calibrate.py), in
-blin/calibration, scaled to its speed. The router expects these times of a device, a GPU or a CPU, before it has
-measured its own. The simulated devices take them, in Docker (blin/worker.py, Slow) and on a virtual clock
-(scripts/bench.py).
+blin/calibration, scaled to its speed. gpu and cpu: a model that reads all its weights for each token. moe: a mixture of
+experts, here a layer of DeepSeek V4 Flash at its true size on a GPU, experts drawn at random. The router expects these
+times of a device before it has measured its own. The simulated devices take them, in Docker (blin/worker.py, Slow) and
+on a virtual clock (scripts/bench.py).
 
 A pass is not n times one token: the weights are read from memory once for all its tokens. On a Raspberry Pi 5, four
 tokens cost a quarter more than one.
@@ -39,7 +40,8 @@ class Timing:
             b, n = map(int, key.split("x"))
             self.layer.setdefault(b, {})[n] = ms
         self.base, self.head, self.draft = points(c["base_ms"]), points(c["head_ms"]), points(c["draft_ms"])
-        self.lone = self.typical(3, 3, 3)[1]  # how many times longer a request takes alone than among three
+        _, self.lone, end, _ = self.typical(3, 3, 3)  # how many times longer a request takes alone than among three
+        self.end = round(end)  # the output head and the drafts, in layers
 
     def typical(self, tokens: int, drafts: int, together: int) -> tuple[float, float, float, float]:
         """What the planner needs to know of a device whose passes carry `tokens` tokens, the last shard proposing

@@ -3,6 +3,9 @@ sends it: 1 to 512 tokens, one or several sequences, logits for some of the toke
 
     uv run python scripts/calibrate.py --label gpu                 # a MacBook Air M5
     uv run python scripts/calibrate.py --label cpu --gpu-layers 0  # a Raspberry Pi 5
+    LLAMA_MOE_RANDOM_ROUTING=1 uv run python scripts/calibrate.py --label moe --gguf .localnet/giants/deepseek-v4-flash.gguf \
+        --layers 3 4 5 42 --vocab -1 --rounds 2                    # layers of a giant at their true size: holes for weights,
+                                                                   # experts drawn at random (scripts/giants.py)
 
 Writes blin/calibration/<label>.json: the simulated devices take these times (blin/timing.py).
 """
@@ -72,7 +75,9 @@ def main():
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--runs", type=int, default=9)
     ap.add_argument("--rounds", type=int, default=3)
-    ap.add_argument("--vocab", type=int, default=DRAFT_VOCAB)
+    ap.add_argument("--vocab", type=int, default=DRAFT_VOCAB, help="-1: no draft head")
+    ap.add_argument("--layers", type=int, nargs=4, default=[8, 12, 16, 20], metavar=("A", "B", "C", "D"),
+                    help="times [A, B), [B, C) and both together, then the last ones from D on")
     ap.add_argument("--unit-ms", type=float, help="ms per layer for one token that a device's speed factor refers to "
                                                   "(default: this run's): an engine that gets faster must not move it")
     a = ap.parse_args()
@@ -81,24 +86,28 @@ def main():
            "gpu": a.gpu_layers > 0, "threads": a.threads, "draft_vocab": a.vocab}
 
     single, together = [(n, 1) for n in SIZES], [(n, b) for b, n in TOGETHER]
-    shapes = {(8, 12): single + together, (8, 16): single + together,  # both hold one attention layer out of four
-              (20, 24): [(17, 1, o) for o in OUTPUTS] + [(3, b, 3, g) for b in DRAFTING for g in (0, 4)]}  # and the head
+    A, B, C, D = a.layers  # of Qwen3.5-0.8B, one layer out of four has attention
+    shapes = {(A, B): single + together, (B, C): single + together, (A, C): single + together,
+              (D, -1): [(17, 1, o) for o in OUTPUTS] + [(3, b, 3, g) for b in DRAFTING for g in (0, 4) if a.vocab >= 0 or not g]}
     ms = {}
     for i in range(a.rounds):  # whatever else the device does only adds time: the best round is the right one
         for layers, todo in shapes.items():
-            shard = Shard(gguf, *layers, a, draft_vocab=a.vocab if layers[1] == 24 else -1)
+            shard = Shard(gguf, *layers, a, draft_vocab=a.vocab if layers[0] == D else -1)
+            tail = shard.sh.l1 - shard.sh.l0
             for shape in todo:
                 ms[layers, shape] = min(ms.get((layers, shape), 1e9), shard.ms(*shape))
             shard.sh.close()
         print(f"round {i + 1} of {a.rounds} done", flush=True)
-    per_layer = lambda shape: round((ms[(8, 16), shape] - ms[(8, 12), shape]) / 4, 4)
+    fixed = lambda shape: max(ms[(A, B), shape] + ms[(B, C), shape] - ms[(A, C), shape], 0.0)
+    per_layer = lambda shape: round((ms[(A, C), shape] - fixed(shape)) / (C - A), 4)
     layer = res["layer_ms"] = {n: per_layer((n, 1)) for n in SIZES}
-    base = res["base_ms"] = {n: round(max(2 * ms[(8, 12), (n, 1)] - ms[(8, 16), (n, 1)], 0.0), 3) for n in SIZES}
+    base = res["base_ms"] = {n: round(fixed((n, 1)), 3) for n in SIZES}
     res["unit_ms"] = a.unit_ms or layer[1]
     res["batch_ms"] = {f"{b}x{n}": per_layer((n, b)) for b, n in TOGETHER}
-    last = lambda *shape: ms[(20, 24), shape]
-    res["head_ms"] = {o: round(last(17, 1, o) - 4 * layer[17] - base[17], 3) for o in OUTPUTS}
-    res["draft_ms"] = {b: round((last(3, b, 3, 4) - last(3, b, 3, 0)) / 4, 3) for b in DRAFTING}
+    last = lambda *shape: ms[(D, -1), shape]
+    res["head_ms"] = {o: round(last(17, 1, o) - tail * layer[17] - base[17], 3) for o in OUTPUTS}
+    res["draft_ms"] = {b: round((last(3, b, 3, 4) - last(3, b, 3, 0)) / 4, 3) for b in DRAFTING} if a.vocab >= 0 else {
+        b: round(res["batch_ms"].get(f"{b}x1", layer[1]) + min(v for o, v in res["head_ms"].items() if o >= b), 3) for b in DRAFTING}  # what it is made of: a layer and the head
     for n in SIZES:
         print(f"{n:4} tokens: {layer[n]:8.3f} ms per layer ({layer[n] / n:.3f} per token), {base[n]:.2f} ms per pass")
     print("one layer, several sequences at once:", res["batch_ms"], "\nhead for 1, 2... tokens:", res["head_ms"],

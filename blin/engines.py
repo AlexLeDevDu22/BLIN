@@ -16,6 +16,7 @@ import functools
 import json
 import os
 import socket
+import statistics
 import subprocess
 from pathlib import Path
 from typing import NamedTuple
@@ -51,6 +52,19 @@ def gguf_path(model: str, quant: str | None = None) -> str:
 HEAD_OUTPUTS = 64  # tokens of a pass whose logits the last shard can give (blin_engine.cpp): sizes its buffer
 
 
+def experts(layers: list) -> bool:
+    """Whether a token goes through a small part of the weights only (a mixture of experts), from the costs of the layers."""
+    return 2 * sum(c[2] for c in layers) < sum(c[0] for c in layers)
+
+
+def head_units(layers: list, head_bytes: int, drafts: bool) -> int:
+    """What the output head and the drafts cost, in layers. Measured on Qwen3.5-0.8B: its head reads the memory of 12.2 layers and
+    takes the time of 12.1, the drafts take 4 more. On a layer of DeepSeek V4 Flash at its true size: 2.4 and 0.4, a layer with
+    experts being six times slower than what it reads for one token."""
+    reads = head_bytes / statistics.median(c[2] for c in layers)
+    return max(1, round(reads / (6 if experts(layers) else 1) + 4 * drafts))
+
+
 def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> dict:
     """What every part of a model costs, in MiB, and where it can be cut: asked to an engine that loads nothing, so that it
     works for any model and only needs the first megabytes of the file.
@@ -65,10 +79,13 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
         # numbers only: which cache cells a layer looks at (GLM 5.3) makes sense on the device that chose them
         cuts = [[Part(name, width) for name, width, _ in c[3]] if c[3] and not any(ids for _, _, ids in c[3]) else None for c in layers]
         memory = [c[1] * mib for c in layers]
+        table = costs[0][0]  # the head is as large, whether it is this table used again or not. The rest: a draft layer, if any
+        rest = head[0] - (table if head[0] >= table else 0)
         return {"model": model, "quant": quant, "n_layer": n, "n_embd": e.n_embd, "n_seq": n_seq, "cuts": cuts,
                 "layer_mib": [c[0] * mib for c in layers], "ctx_mib": memory, "reads_mib": [c[2] * mib for c in layers],
                 # the miner (~75), the engine and what it computes with, measured on Qwen3.5-0.8B (200) and on one layer of the
                 # giants: it grows with the numbers that a token is made of between two layers
+                "moe": experts(layers), "head_units": head_units(layers, table, rest > layers[-1][0] / 2),
                 "overhead_mib": 130 + 70 * min(sum(p.width for p in c) for c in cuts if c) / 1024,
                 "embed_mib": costs[0][0] * mib, "head_mib": head[0] * mib + e.n_vocab * HEAD_OUTPUTS * 4 * mib,
                 "head_ctx_mib": head[1] * mib}
@@ -166,6 +183,10 @@ class LlamaCppShard:
     def _text(self, request: str):
         n, = self._ask(request.encode())
         return json.loads(self.p.stdout.read(n))
+
+    @functools.cached_property
+    def moe(self) -> bool:
+        return experts(self.costs()[1:-1])
 
     def costs(self) -> list:
         """What the whole model costs, whatever the layers it computes: the token table, each layer, then the output head with

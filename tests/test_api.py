@@ -50,7 +50,7 @@ class Device(Worker):
 
 def validator() -> Validator:
     v = Validator.__new__(Validator)
-    v.a, v.prof, v.scores = Namespace(model=MODEL, demo=False, lab=None, audit_rate=0.3), {"n_layer": 24}, {}
+    v.a, v.prof, v.scores = Namespace(model=MODEL, demo=False, lab=None, audit_rate=0.3), {"n_layer": 24, "head_units": 16}, {}
     v.router, v.limits, v.paused = Router(MODEL, slots=8), api.Limits(), False
     v.router.max_ctx, v.router.workers = 1024, [Device(v.router.tok)]
     v.ids, v.requests, v.tok_times, v.subs = itertools.count(1), deque(maxlen=30), deque(maxlen=9), set()

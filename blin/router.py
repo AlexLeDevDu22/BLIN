@@ -132,7 +132,7 @@ class Worker:
 
     @property
     def units(self) -> int:
-        return units(self.shard["l0"], self.shard["l1"], self.shard["n_layer"])
+        return units(self.shard["l0"], self.shard["l1"], self.shard["n_layer"], self.timing.end)
 
     def kb(self, dtype: str) -> float:
         """KB that it sends on for each token."""

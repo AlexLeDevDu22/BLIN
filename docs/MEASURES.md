@@ -419,6 +419,21 @@ things a device sends is caught:
 **Cost.** Same speed as our previous engine within 3 % on Qwen3.5-0.8B, on the GPU and on the CPU. A machine opens a model with
 93 layers to plan it in 0.06 s, without loading any weight. Each pass spends 0.1 to 1.6 ms to keep its part of such a deep graph.
 
+**How long a layer of a giant takes.** Layers of DeepSeek V4 Flash at their true size (3.6 GB each), on the GPU of an M5 that
+reads 153 GB/s. The weights are holes in a file, so nothing is downloaded, and the experts are drawn at random for each token, the
+worst case (`scripts/calibrate.py --label moe`). The answer means nothing; the time does, since a chip takes as long to multiply
+zeros:
+
+| Tokens computed together | 1 | 2 | 3 | 8 | 32 | 128 | 512 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ms per layer | 4.6 | 5.6 | 6.4 | 10.9 | 45.8 | 73.8 | 115.5 |
+| ms per token | 4.62 | 2.78 | 2.14 | 1.37 | 1.43 | 0.58 | 0.23 |
+
+- Tokens share less than on a small model, because each one goes through its own experts: three requests together cost
+  1.84 times one request, against 1.58 on Qwen3.5-0.8B.
+- For one token, the chip reads at a third of the speed its memory allows. We have not found yet where the rest of the time goes.
+- The output head takes 0.5 of a layer. On Qwen3.5-0.8B it takes 12.
+
 **Not checked:** real weights of a mixture of experts, NVIDIA cards.
 
 ## Reproduce
