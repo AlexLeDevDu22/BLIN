@@ -67,7 +67,9 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
         memory = [c[1] * mib for c in layers]
         return {"model": model, "quant": quant, "n_layer": n, "n_embd": e.n_embd, "n_seq": n_seq, "cuts": cuts,
                 "layer_mib": [c[0] * mib for c in layers], "ctx_mib": memory, "reads_mib": [c[2] * mib for c in layers],
-                "overhead_mib": 60 + 140 * e.n_embd / 1024,  # the miner (~75), the engine and what it computes with: 200 for 1,024 numbers per token, 1,040 for 7,168
+                # the miner (~75), the engine and what it computes with, measured on Qwen3.5-0.8B (200) and on one layer of the
+                # giants: it grows with the numbers that a token is made of between two layers
+                "overhead_mib": 130 + 70 * min(sum(p.width for p in c) for c in cuts if c) / 1024,
                 "embed_mib": costs[0][0] * mib, "head_mib": head[0] * mib + e.n_vocab * HEAD_OUTPUTS * 4 * mib,
                 "head_ctx_mib": head[1] * mib}
     finally:

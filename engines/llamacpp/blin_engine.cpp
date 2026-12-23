@@ -181,7 +181,10 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
     cp.n_ubatch        = N_BATCH;
     cp.n_outputs_max   = std::max(MAX_OUT, n_seq);  // logits for all 512 tokens would take 485 MiB (248k vocabulary)
     cp.n_seq_max       = n_seq;
-    cp.kv_unified      = true;  // lets any sequences share a micro-batch
+    // Sequences share one pool of cells. DeepSeek V4 keeps a cache for each of them, as long as the context: each gets its part
+    char arch[64] = "";
+    llama_model_meta_val_str(model, "general.architecture", arch, sizeof arch);
+    cp.kv_unified      = strncmp(arch, "deepseek4", 9) != 0;
     cp.n_rs_seq        = BLIN_MAX_DRAFT;
     cp.n_threads       = threads;
     cp.n_threads_batch = threads;
@@ -212,7 +215,7 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
         e->mtp_batch = llama_batch_ext_init(e->mtp);
         e->n_draft_vocab = draft_vocab > 0 ? std::min(draft_vocab, f.n_vocab) : f.n_vocab;
     }
-    e->n_ctx = n_ctx;
+    e->n_ctx = cp.kv_unified ? n_ctx : n_ctx / n_seq;
     e->seqs.resize(n_seq);
     describe(e, e->l0, e->l1);
     fprintf(stderr, "blin-engine: layers [%d, %d) of %d, takes %d numbers per token, gives %d, drafts %d, threads %d\n",

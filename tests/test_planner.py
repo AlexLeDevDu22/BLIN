@@ -232,6 +232,8 @@ assert len(lines) == len(after[0]) - 1 and {d.id for d in idle} == {"gaming-pc",
 # to cut GLM 5.3, up to nine vectors at a cut of Kimi K3.1 Pro
 KINDS = [(94, 1790), (78, 3350), (480, 819), (230, 819), (62, 3000), (31, 1790), (118, 273)]  # GB for BLIN, GB/s
 for name, prof in giants().items():
+    if "deepseek" in name:  # its first three layers read the words themselves: only the first machine knows them
+        assert not prof["cuts"][1] and not prof["cuts"][2] and prof["cuts"][3]
     rng, reads = random.Random(1), sum(prof["reads_mib"]) / prof["n_layer"] / 1024
     fleet = [Device(f"{gb} GB, no. {i}", gb * 953.7, 1000 * reads / (bw * 0.5), rng.uniform(5, 60), 1.5, 8, 0.05, rng.uniform(0.01, 0.1))
              for i, (gb, bw) in enumerate(rng.choices(KINDS, k=100))]

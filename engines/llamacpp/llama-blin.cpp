@@ -103,6 +103,7 @@ struct blin_graph {
     std::vector<int> top;     // the last layer it depends on: -1 = the input tables only, n_layer = the output head,
                               // NONE = nothing that a machine alone would hold: every machine makes its own
     std::vector<std::string> id;  // the same on every machine and for every size of batch
+    std::vector<char> words;  // reads the words themselves, which only the first machine knows
 
     blin_graph(ggml_cgraph * gf, int n_layer, int64_t n_tokens) : n_layer(n_layer), n_tokens(n_tokens) {
         const int n = gf->n_nodes;
@@ -113,6 +114,7 @@ struct blin_graph {
         hi.assign(n, NONE);
         top.assign(n, NONE);
         id.resize(n);
+        words.assign(n, 0);
         std::unordered_map<const ggml_tensor *, int> at;
         std::unordered_map<std::string, int> times;
         at.reserve(n);
@@ -139,6 +141,7 @@ struct blin_graph {
                 }
                 const auto it = at.find(s);
                 if (it == at.end()) {
+                    words[i] = words[i] || strcmp(root(s)->name, "inp_tokens") == 0;
                     use(root(s));
                 } else if (src[i].empty() || src[i].back() != it->second) {
                     src[i].push_back(it->second);
@@ -218,6 +221,12 @@ std::vector<int> blin_graph::cut(int c, std::string & why, const std::vector<lla
     for (int i = n - 1; i >= 0; --i) {
         for (int u : user[i]) {
             to[i] = to[i] || right[u] || to[u];
+        }
+    }
+    for (int i = 0; i < n; ++i) {  // DeepSeek V4 chooses the experts of its first layers by the word
+        if (words[i] && (right[i] || (to[i] && !from[i]))) {
+            why = format("the layers from %d on read the words themselves (%s)", c, nodes[i]->name);
+            return {};
         }
     }
 

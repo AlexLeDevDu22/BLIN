@@ -411,7 +411,7 @@ things a device sends is caught:
 |---|---|---|
 | Amazon Ergo, Qwen 3.5 MoE | 1 vector | before every layer |
 | GLM 5.3 | 1 vector | before layers 1, 2, 6, 10, …: the layers between share the choice of what they attend to |
-| DeepSeek V4 | 4 vectors | before every layer |
+| DeepSeek V4 | 4 vectors | before every layer from the fourth on: the first three choose their experts by the word itself |
 | Kimi K3.1 | 1 vector, plus one per finished block of layers | before every layer |
 | DeepSeek V4.1 | 4 vectors, or many small tables | before some layers |
 | Mistral Large 4 | 1 vector | before some layers |
