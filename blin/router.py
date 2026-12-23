@@ -57,6 +57,7 @@ LATE = 0.05  # validation may make a user wait, on a device, for this share of a
 STINT_MS = 5000  # work of a device with a queue, on which its speed is checked
 CHARS = 32  # of a text, for each token of a request: any that is longer does not fit
 CREDIT_S = 600  # requests are paid when they end: those of the last minutes may all end now
+READ_PAID = 10  # a decision writes nothing: so many tokens of its question pay what one of an answer does. To read them costs a device 6 to 8 times less
 KEEP_S = 600  # a conversation is kept this long after its last answer, if no other request needs its place
 GAP = "a gap"  # what an engine says when it no longer holds the text a pass goes on from (blin_engine.cpp)
 SAMPLE, SHORT = 64, 4  # lines looked at for a request, and weighed in full: the best of 64 is almost the best of a thousand
@@ -385,9 +386,13 @@ class GenerateRequest(BaseModel):
     stop: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field([], max_length=4)  # the answer ends before one of these
     seed: int | None = None
     chat: bool = True
+    options: list[Annotated[str, Field(min_length=1, max_length=8)]] | None = Field(None, min_length=2, max_length=TOP_K // 2)
+    # a decision: nothing is written, the answer is how likely each of these is to be the next word
 
     @model_validator(mode="after")
     def question(self):
+        if self.options:
+            self.max_tokens, self.temperature = 1, 0.0
         if self.messages is not None:
             roles = [m.role for m in self.messages]
             roles = roles[1:] if roles[:1] == ["system"] else roles
@@ -873,6 +878,12 @@ class Router:
                 turn = []
         return text
 
+    def likely(self, options: list[str], row: np.ndarray) -> list[float]:
+        """How likely each option is to be the next word, among the TOP_K words that the last device tells: 0 for one that is not."""
+        ids, p = row[:TOP_K].astype(int), np.exp(row[TOP_K:2 * TOP_K] - row[TOP_K])
+        same = lambda o: [t for v in (o, " " + o) if len(t := self.tok(v, add_special_tokens=False)["input_ids"]) == 1]
+        return [round(float(p[np.isin(ids, same(o))].sum() / p.sum()), 6) for o in options]
+
     def encode(self, req: GenerateRequest) -> list[int]:
         return self.tok(self.text(req))["input_ids"]
 
@@ -906,11 +917,12 @@ class Router:
                 for w in c:
                     if not w.work or time.time() - w.work[-1][0] > WAKE_AFTER_S:
                         asyncio.create_task(self._wake(w))
-            before, had = timing["decoded"], len(out)
+            before, had, timing["read"] = timing["decoded"], len(out), 0
 
             def owed(*but: Worker):
                 if audit is not None:
-                    audit.extend((w, w.shard["l0"], w.shard["l1"], calls, timing["decoded"] - before) for w, calls in log.items() if w not in but)
+                    made = timing["decoded"] - before + (timing["read"] / READ_PAID if req.options else 0)
+                    audit.extend((w, w.shard["l0"], w.shard["l1"], calls, made) for w, calls in log.items() if w not in but)
             run = asyncio.ensure_future(self._run(c, k, ids, out, req, seed, emit, log, timing, hops, organic, stop, kept))
             for w in c:
                 w.runs[k] = run
@@ -926,7 +938,7 @@ class Router:
                     done = False
                     if gone := next((w for w in c if w not in self.workers), None):
                         raise HopError(gone, ConnectionError("disconnected"))
-                if done and organic and not chain and "cache" in self.on and all(w.shard.get("max_draft") for w in c):
+                if done and organic and not chain and not req.options and "cache" in self.on and all(w.shard.get("max_draft") for w in c):
                     kept_now = Kept(c, k, text + self.tok.decode(out), ids + out, timing["held"], log)
                 owed()
                 if done or not organic:
@@ -967,14 +979,14 @@ class Router:
             "prompt_tokens": len(ids),
             "cached_tokens": timing["cached"],
             "tokens": len(out),
-            "cut": len(out) >= req.max_tokens and not stopped,
+            "cut": (len(out) >= req.max_tokens or not done) and not stopped,
             "ttft_ms": round((t_first - timing["t0"]) * 1000, 1),
             "decode_tok_s": round(timing["decoded"] / timing["decode_s"], 2) if timing["decoded"] else None,
             "tokens_per_pass": round(timing["decoded"] / timing["passes"], 2) if timing["passes"] else None,
             "wire_bytes_per_token_per_hop": round(max(w.kb(self.dtype(w)) for w in c) * 1024),
             "failovers": failovers,
             "chain": per_worker,
-        }
+        } | ({"options": self.likely(req.options, timing["first"])} if req.options and "first" in timing else {})
 
     async def _run(self, chain, k, ids, out, req, seed, emit, log, timing, hops, user, stop=None, kept=None) -> bool:
         """Prefills the prompt and the tokens made so far, but for those the line holds already (kept), then decodes until
@@ -989,7 +1001,7 @@ class Router:
         x, pos, drafts, text = np.array(ids + out, np.int32), 0, [], Copy()
         text.add(ids + out)
         copying, per_pass, prompt = False, 2.0, True
-        seen = shown(self.tok.decode(out), req.stop)[0]
+        seen, told = shown(self.tok.decode(out), req.stop)[0], len(out)
         if kept:
             x, pos = x[kept.held:], kept.held
             if log is not None:  # an audit starts from what the devices held; their answers were open to one back then
@@ -1123,6 +1135,7 @@ class Router:
                 emit("prefill", n=n, cached=pos, detail=[{**d, "compute": round(sum(hop[i]["compute"] for _, hop in done), 1)}
                                                          for i, d in enumerate(detail)])
             # the tokens this pass proved: the drafts that were right, and the one that follows them
+            timing["read"] += n if prompt else 0
             at, made, end = pos + n - len(drafts), [], False
             for i, row in enumerate(spec.topk):
                 tok = choose(row, req.temperature, seed, at + i, req.top_p)
@@ -1137,7 +1150,7 @@ class Router:
             made = made[:req.max_tokens - len(out)]
             timing["held"] = at + sum(t == d for t, d in zip(made, drafts))
             if timing["t_first"] is None:
-                timing["t_first"] = time.perf_counter()
+                timing["t_first"], timing["first"] = time.perf_counter(), spec.topk[0]
             elif not prompt:
                 timing["decode_s"] += time.perf_counter() - t_step
                 timing["decoded"] += len(made) + end
@@ -1149,8 +1162,8 @@ class Router:
             if made:
                 answer, stopped = shown(self.tok.decode(out), req.stop)
                 if not answer.endswith("\ufffd"):  # wait for the rest of a multi-byte character
-                    emit("token", text=answer[len(seen):], detail=detail, n=n, made=len(made))
-                    seen = answer
+                    emit("token", text=answer[len(seen):], detail=detail, n=n, made=len(out) - told)
+                    seen, told = answer, len(out)
                 end |= stopped
             if end or not made:
                 break

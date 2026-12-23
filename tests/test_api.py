@@ -14,15 +14,17 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import bittensor as bt
 import numpy as np
 import uvicorn
 import websockets
+from bittensor.sp_core import Keypair
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin import api
-from blin.engines import TOP_K
-from blin.router import Router, Worker
-from blin.validator import PROBATION, Validator
+from blin.engines import TOP_K, model_profile
+from blin.router import READ_PAID, Router, Worker
+from blin.validator import PROBATION, RIGHT, WEEK_S, Validator
 
 MODEL, TEXT = "qwen3.5-0.8b", "One, two, three: the lighthouse 🌊 keeper counts the waves.\n\nThen he sleeps until the morning comes."
 VISITOR = {"cf-connecting-ip": "203.0.113.7"}  # what the tunnel adds: the request comes from someone else
@@ -33,7 +35,7 @@ class Device(Worker):
         super().__init__(None, {"name": "a", "shard": {"model": MODEL, "engine": "fake", "l0": 0, "l1": 24, "n_layer": 24, "n_embd": 4, "in": (), "out": (),
                                                       "first": True, "last": True, "ms_per_token": 1.0}})
         self.uid, self.hotkey, self.line = 1, "a", 0
-        self.words, self.start, self.pause = [*tok(TEXT)["input_ids"], tok.eos_token_id], {}, 0.0
+        self.words, self.start, self.pause, self.finds = [*tok(TEXT)["input_ids"], tok.eos_token_id], {}, 0.0, {}
 
     async def call(self, header, payload=b"", timeout=None):
         if header["op"] != "forward":
@@ -45,6 +47,9 @@ class Device(Worker):
         y = np.zeros(2 * TOP_K, np.float32)
         y[:TOP_K] = self.words[end - self.start[header["seq"]]], *range(200_000, 200_000 + TOP_K - 1)
         y[TOP_K] = 50.0  # it is sure of itself, whatever the temperature
+        if self.finds:  # {token: how likely}
+            y[TOP_K:], y[:len(self.finds)] = -30.0, [*self.finds]
+            y[TOP_K:TOP_K + len(self.finds)] = np.log([*self.finds.values()])
         return {"ok": True, "ms": 1.0}, y.tobytes()
 
 
@@ -55,6 +60,7 @@ def validator() -> Validator:
     v.router.max_ctx, v.router.workers = 1024, [Device(v.router.tok)]
     v.ids, v.requests, v.tok_times, v.subs = itertools.count(1), deque(maxlen=30), deque(maxlen=9), set()
     v.credit, v.unseen, v.totals = 0.0, asyncio.Event(), {"requests": 0, "tokens": 0}
+    v.hotkey, v.phones, v.secret = Keypair.create_from_uri("//validator").ss58_address, {}, b"secret"
     v.score(v.router.workers[0]).streak = PROBATION
     return v
 
@@ -141,6 +147,29 @@ async def main():
         assert "too large" in await ws.recv()
     assert v.requests[0] is last, "none of them reached the network"
 
+    # ---- decisions: one pass, nothing written, paid for the reading ----
+    token = lambda t: v.router.tok(t, add_special_tokens=False)["input_ids"][0]
+    device.finds, owed = {token("B"): .6, token(" C"): .2, token(" B"): .1, token("The"): .1}, score.earned
+    questions = {"route": {"type": "choice", "instructions": "Which team?", "criteria": {"billing": None, "shipping": "parcels", "technical": None}},
+                 "angry": {"type": "noul", "instructions": "Is the customer angry?"},
+                 "urgency": {"type": "score", "instructions": "How urgent?", "criteria": ["can wait", "today", "now"]}}
+    status, out, _ = await ask("/v1/systemone", state={"message": "I was charged twice."}, questions=questions)
+    got = json.loads(out)
+    route, angry, urgency = got["answers"]["route"], got["answers"]["angry"], got["answers"]["urgency"]
+    close = lambda a, b: abs(a - b) < 1e-3
+    assert status == 200 and route["choice"] == "shipping" and close(route["probabilities"]["shipping"], 7 / 9) and close(route["confidence"], 2 / 3), out
+    assert close(route["label_mass"], .9) and close(angry["noul"], 0) and close(urgency["score"], 11 / 9) and urgency["legend"]["2"] == "now", out
+    read = v.router.tok.decode(device.read)
+    assert '{"message": "I was charged twice."}' in read and "How urgent?\n\nA. can wait\nB. today\nC. now\n\nAnswer with one letter.<" in read, read
+    await asyncio.sleep(0.05)
+    assert got["usage"]["output_tokens"] == 0 and close(score.earned - owed, got["usage"]["input_tokens"] / READ_PAID * (24 + 16)), (score.earned, owed)
+    for wrong in ({}, {"q": {"type": "choice", "instructions": "?", "criteria": {"only": None}}}, {"q": {"type": "score", "instructions": "?"}},
+                  {"q": {"type": "box", "instructions": "?"}}, {str(i): questions["angry"] for i in range(api.AT_ONCE + 1)}):
+        assert (await ask("/v1/systemone", state="x", questions=wrong))[0] == 400, wrong
+    assert (await ask("/v1/systemone", state="x", questions=questions, images=["data:"]))[0] == 400
+    assert (await ask("/v1/systemone", model="gpt-9", state="x", questions=questions))[0] == 404
+    device.finds = {}
+
     # ---- the limits ----
     device.pause = 0.05
     asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(api.AT_ONCE + 3))  # a computer with 4 cores would only ask 8 at once
@@ -180,6 +209,72 @@ async def main():
     full.clients = {f"old {i}": (0, 0.0, time.time() - 3600) for i in range(1000)}
     full.enter("new")
     assert list(full.clients) == ["new"]
+
+    # ---- a miner who asks ----
+    miner, other = Keypair.create_from_uri("//miner"), Keypair.create_from_uri("//other")
+    asker = Device(v.router.tok)
+    asker.uid, asker.hotkey, asker.name, asker.line, asker.role, asker.shard = 2, miner.ss58_address, "b", None, "standby", None
+    v.router.workers.append(asker)
+    mine = v.score(asker)
+
+    def by(key):
+        return {"authorization": f"Bearer {key}", **VISITOR}
+    # what an audit clears gives half as many tokens; the same work in two pieces gives the same
+    whole = 24 + 16
+    for units_paid in (whole * 1000,), (whole * 250, whole * 750):
+        mine.right = 0.0
+        for u in units_paid:
+            mine.add_right(u / whole * RIGHT)
+        assert abs(mine.left() - 500) < 0.1
+    mine.right_at -= WEEK_S
+    assert abs(mine.left() - 500 / np.e) < 0.1, "it fades"
+    mine.right, mine.right_at = 500.0, time.time()
+    key = v.key(bt.http_auth.sign(miner, method="POST", path="/api/key", receiver_ss58=v.hotkey), b"")
+    assert key["tokens"] in (499, 500)
+    earned, paid, v.limits.clients = score.earned, mine.earned, {}
+    status, out, _ = await ask(headers=by(key["key"]), model=MODEL, messages=hello)
+    assert status == 200 and json.loads(out)["choices"][0]["message"]["content"] == TEXT, out
+    await asyncio.sleep(0.05)
+    used = json.loads(out)["usage"]
+    assert abs(500 - mine.left() - used["completion_tokens"] - 1 - used["prompt_tokens"] / READ_PAID) < 1.5, (mine.left(), used)
+    assert v.requests[0]["kind"] == "miner" and mine.earned == paid and abs(score.earned - earned - n * whole) <= whole, "who answers is paid as for a test"
+    # nobody else sees what was asked, but the operator
+    v.__dict__.update(dict.fromkeys(("netuid", "curve", "block", "my_uid", "manual", "last_audit", "weights_block")), auditing=False, started=0.0,
+                      lines=[], events=[], uids={}, onchain={}, incentive={}, prof=model_profile(MODEL, "Q8_0"))
+    v.a.__dict__.update(slots=8, quant="Q8_0", wire="int8")
+    state = json.loads((await ask("/api/state", VISITOR))[1])["requests"]
+    assert {r["prompt"] for r in state if r["kind"] != "validation"} == {"A private question"} and not any(r["text"] for r in state if r["kind"] != "validation")
+    assert json.loads((await ask("/api/state"))[1])["requests"][0]["text"] == TEXT
+    async with websockets.connect(f"ws://127.0.0.1:{port}/api/live", additional_headers=VISITOR) as live:
+        await live.recv()
+        await chat("My secret")
+        heard = [await live.recv() for _ in range(25)]
+        assert any(x.startswith("pulse") for x in heard) and not any("secret" in x or "lighthouse" in x for x in heard), heard
+    # a user who arrives takes its place, when there is no other
+    device.pause, v.router.testing = 0.05, True
+    v.router.line_slots = lambda line: 1
+    waits = asyncio.create_task(ask(headers=by(key["key"]), model=MODEL, messages=hello))
+    while not (v.requests[0]["kind"] == "miner" and v.requests[0]["status"] == "running" and v.requests[0]["tokens"] >= 3):
+        await asyncio.sleep(0.01)
+    device.pause = 0.0
+    assert (await chat())["choices"][0]["message"]["content"] == TEXT
+    status, out, _ = await waits
+    assert status == 200 and json.loads(out)["choices"][0]["finish_reason"] == "length" and len(json.loads(out)["choices"][0]["message"]["content"]) < len(TEXT), out
+    del v.router.line_slots
+    # what is refused: a key made up, too old, of a machine that left, that has nothing left, or caught cheating
+    late = f"blin-{miner.ss58_address}-{int(time.time()) - 1}"
+    for want, bad in (401, f"{key['key'][:-1]}{'0' if key['key'][-1] != '0' else '1'}"), (401, f"{late}-{v.seal(late)}"), (401, "blin-"), (401, "blin-x-y-z"), (401, "blin-é-1-é"), \
+            (403, v.key(bt.http_auth.sign(other, method="POST", path="/api/key", receiver_ss58=v.hotkey), b"")["key"]):
+        assert (await ask(headers=by(bad), model=MODEL, messages=hello))[0] == want, bad
+    for headers in {}, bt.http_auth.sign(miner, method="POST", path="/api/key", receiver_ss58=other.ss58_address), bt.http_auth.sign(miner, method="POST", path="/ws", receiver_ss58=v.hotkey):
+        assert (await ask("/api/key", headers, x=1))[0] == 401
+    mine.right = 0.5
+    assert (await ask(headers=by(key["key"]), model=MODEL, messages=hello))[0] == 429
+    v.router.testing, mine.right = False, 500.0
+    assert (await ask(headers=by(key["key"]), model=MODEL, messages=hello))[0] == 503, "its places are for users"
+    v.router.testing = True
+    v.router.workers.remove(asker)
+    v.limits.clients.clear()
 
     # ---- clients that leave ----
     async def left(what):

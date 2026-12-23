@@ -123,6 +123,15 @@ several answers at once) is refused with a reason, never ignored in silence. An 
 leaves. Each client, known by its address, has 8 answers at once at most, and 12,000 tokens then 50 per second
 (`tests/test_api.py`).
 
+`POST /v1/systemone` answers questions whose answer is a choice, in the format that llama.cpp and vLLM share. Each question is
+one pass through the line: the last machine returns the scores of the 20 likeliest next words, and the validator reads the
+probability of each choice there. Its layers are audited like those of any request. On 12 easy questions, the small test
+model cut in three gave the same 12 choices as the whole model, 11 of them right.
+
+**What people ask is not for everyone.** The public page and the live feed say that someone asks, not what. The machines of
+the line are not told who asks, but they can read what: the first one receives the words, and the numbers that the others
+compute can be turned back into words. So BLIN is not for confidential text.
+
 A chain mode (miner → miner with signed activation receipts) is designed for groups of miners on
 the same low-latency network.
 

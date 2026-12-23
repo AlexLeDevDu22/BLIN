@@ -7,7 +7,7 @@ from bittensor._generated import calls
 from bittensor.wallet import Wallet
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC_VERSION = 3  # sent with the weights; the subnet's weights_version rejects validators running older scoring
+SPEC_VERSION = 4  # sent with the weights; the subnet's weights_version rejects validators running older scoring
 TESTNET_NETUID = 733  # BLIN's subnet on the public testnet
 URL_MARK = "blin:"  # what the address of a BLIN validator starts with, in its on-chain commitment
 NETWORK = os.environ.get("BLIN_NETWORK", "local")
@@ -49,6 +49,13 @@ def local_ip() -> str:
         return s.getsockname()[0]
 
 
+def hidden(entry: dict) -> dict:
+    """A request, or a word of its answer, as everyone may see it: what people ask is only for them."""
+    if entry.get("kind") not in ("user", "miner"):
+        return entry
+    return {**entry, **({"prompt": "A private question"} if "prompt" in entry else {}), **({"text": ""} if "text" in entry else {})}
+
+
 def around(state: dict, hotkey: str) -> dict:
     """What concerns one device in the state of the network: itself, its line, the questions they work on, and totals for the
     rest. As short with thousands of devices as with three. Applied by the validator, or by the client if the validator is older."""
@@ -63,7 +70,7 @@ def around(state: dict, hotkey: str) -> dict:
     return {**{k: state[k] for k in ("block", "model", "model_name", "quant", "n_layer", "stats") if k in state},
             "devices": [d for d in online if d["uid"] in near] if me else [], "lines": [line] if line else [], 
             # a question of a user is not for the eyes of who computes it
-            "requests": [{**{k: r[k] for k in ("id", "kind", "status", "tokens", "chain")}, "prompt": "" if r["kind"] == "user" else r["prompt"][:200],
-                          "text": "" if r["kind"] == "user" else r["text"][-200:]} for r in mine[:8]],
+            "requests": [{**{k: r[k] for k in ("id", "kind", "status", "tokens", "chain")}, "prompt": r["prompt"][:200] if r["kind"] == "validation" else "",
+                          "text": r["text"][-200:] if r["kind"] == "validation" else ""} for r in mine[:8]],
             "total": {"devices": len(online), "lines": len(state["lines"]),
                       "rank": 1 + sum((d.get("pay_share") or 0) > (me.get("pay_share") or 0) for d in online) if me else None}}

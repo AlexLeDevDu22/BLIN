@@ -12,6 +12,7 @@ import asyncio
 import json
 import os
 import platform
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 
@@ -46,6 +47,18 @@ async def find_validator(netuid: int, url: str | None) -> tuple[str, str]:
     return url, hotkey
 
 
+def ask_key(url: str, key: Keypair, validator: str) -> str:
+    """What to type for a miner to use the whole model: half of the tokens it computed, and that were checked, are its own."""
+    base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]
+    h = bt.http_auth.sign(key, method="POST", path="/api/key", receiver_ss58=validator)
+    try:
+        r = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/api/key", b"", {**h, "User-Agent": "BLIN"}), timeout=30))
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"the validator refused: {json.loads(e.read() or b'{}').get('detail', e.reason)}") from e
+    return (f"This machine may ask for {r['tokens']:,} tokens now. In any program that speaks OpenAI's API, for an hour:\n"
+            f"  address  {base}/v1\n  key      {r['key']}")
+
+
 def handshake(key: Keypair, validator: str) -> tuple[Callable, Callable]:
     """Both sides prove their hotkey: the device signs its request, and the validator what was in that signature. Returns the
     headers of a request, and the check of the validator's answer."""
@@ -68,6 +81,9 @@ async def run(a):
     wallet = common.wallet(a.wallet, a.hotkey)
     me = wallet.hotkey.ss58_address
     netuid = common.netuid()
+    if a.key:
+        url, validator = await find_validator(netuid, a.validator)
+        return print(ask_key(url, wallet.hotkey, validator))
     cpus = device_resources()[0]
     gpu = platform.system() == "Darwin" and platform.machine() == "arm64" or bool(os.environ.get("BLIN_ENGINE"))
     # shortcut: miners serve GGUF weights with llama.cpp only; MLX miners need an MLX auditor (stage 3)
@@ -113,6 +129,8 @@ def main():
                                                    "or half of this machine's memory)")
     ap.add_argument("--port", type=int, default=0, help="a port of this machine that can be reached from the internet: the other "
                                                        "machines of its line then send it their results directly, which makes it faster")
+    ap.add_argument("--key", action="store_true", help="print a key to ask the network's model your own questions, on what this miner "
+                                                       "computed; the miner itself runs elsewhere")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: the cores available)")
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU")
     ap.add_argument("--like", help="SIMULATION ONLY: take the time of another device for every pass: cpu or gpu, as "

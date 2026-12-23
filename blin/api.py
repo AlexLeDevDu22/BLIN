@@ -10,7 +10,7 @@ import math
 import time
 import uuid
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -20,6 +20,8 @@ from starlette.requests import HTTPConnection
 LARGEST = 1 << 20  # bytes of a request: far more than the longest question
 AT_ONCE = 8  # answers a client may be waiting for
 TOKENS, TOKENS_S = 12_000, 50  # tokens it may use in one go, its questions included, and how many it gets back in a second
+LETTERS = "ABCDEFGHIJ"
+MOST = len(LETTERS)  # options of a decision: the last device of a line tells its 20 likeliest words, twice as many
 # parameters of OpenAI's that would change the answer, and that this network cannot follow
 CANNOT = ("tools", "functions", "response_format", "logprobs", "logit_bias", "frequency_penalty", "presence_penalty", "audio",
           "web_search_options")
@@ -135,6 +137,56 @@ class ChatRequest(BaseModel):
                 "stop": [self.stop] if isinstance(self.stop, str) else self.stop or []}
 
 
+class Question(BaseModel):
+    type: Literal["choice", "score", "noul"]
+    instructions: Any
+    criteria: dict[str, Any] | list[Any] | None = None
+
+    def options(self) -> dict[str, Any]:
+        """The possible answers, and what each one means."""
+        of = self.criteria
+        if self.type == "noul" and (of is None or isinstance(of, dict) and set(of) <= {"true", "false"}):
+            return {"true": "Yes", "false": "No"} | {k: f"{'Yes' if k == 'true' else 'No'}: {written(v)}" for k, v in (of or {}).items() if v}
+        if self.type == "score" and isinstance(of, list) and 2 <= len(of) <= MOST:
+            return {str(i): v for i, v in enumerate(of)}
+        if self.type == "choice" and isinstance(of, dict) and 2 <= len(of) <= MOST:
+            return {k: f"{k}: {written(v)}" if v else k for k, v in of.items()}
+        raise HTTPException(400, f"criteria: 2 to {MOST} named options for a choice, a list of 2 to {MOST} levels for a score, "
+                                 "nothing or what true and false mean for a noul")
+
+    def answer(self, p: list[float]) -> dict:
+        """What TypeSafe's API says of an answer, from how likely the model finds each option."""
+        names, n = list(self.options()), len(p)
+        mass = sum(p)
+        p = [v / mass for v in p] if mass else [1 / n] * n
+        by, best, more = {k: round(v, 6) for k, v in zip(names, p)}, max(range(n), key=p.__getitem__), {"label_mass": round(mass, 6)}
+        if self.type == "noul":
+            return {"type": "noul", "noul": by["true"], **more}
+        if self.type == "choice":
+            return {"type": "choice", "choice": names[best], "probabilities": by, "confidence": round((p[best] - 1 / n) / (1 - 1 / n), 6), **more}
+        far = sum(v * abs(i - best) for i, v in enumerate(p)) / (sum(abs(i - (n - 1) / 2) for i in range(n)) / n)
+        return {"type": "score", "score": round(sum(i * v for i, v in enumerate(p)), 6), "legend": self.options(), "probabilities": by,
+                "confidence": round(max(1 - far, 0.0), 6), **more}
+
+
+class Decisions(BaseModel):
+    """A request to /v1/systemone, the format of TypeSafe's API, which llama.cpp and vLLM speak too: questions about a text, whose
+    answers are choices. The model reads and writes nothing: it goes through the line once."""
+    model_config = ConfigDict(extra="allow")
+    model: str | None = None
+    state: str | dict | list
+    questions: dict[str, Question] = Field(min_length=1, max_length=AT_ONCE)
+
+    def asked(self, q: Question) -> dict:
+        lines = [f"{letter}. {written(v)}" for letter, v in zip(LETTERS, q.options().values())]
+        text = "\n".join([written(self.state), "", written(q.instructions), "", *lines, "", "Answer with one letter."])
+        return {"messages": [{"role": "user", "content": text}], "options": list(LETTERS[:len(lines)])}
+
+
+def written(v) -> str:
+    return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+
+
 def error(status: int, message: str) -> dict:
     kind = "server_error" if status >= 500 else "rate_limit_error" if status == 429 else "invalid_request_error"
     return {"error": {"message": message, "type": kind, "param": None,
@@ -149,18 +201,47 @@ def add(app: FastAPI, model: str, answer: Callable):
     def models():
         return {"object": "list", "data": [{"id": model, "object": "model", "created": 0, "owned_by": "blin"}]}
 
+    @app.exception_handler(ValidationError)
+    async def malformed(_, e: ValidationError):
+        why = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}".removeprefix(": ") for x in e.errors()[:3])
+        return JSONResponse(error(400, why), 400)
+
+    def refused(e: HTTPException):
+        return JSONResponse(error(e.status_code, e.detail), e.status_code, e.headers)
+
+    def runs(asked: str):
+        if asked != model:
+            raise HTTPException(404, f"the model {asked!r} does not exist here: this network runs {model!r}")
+
+    @app.post("/v1/systemone")
+    async def decide(r: Request):
+        ask = Decisions.model_validate_json(await r.body())
+        try:
+            runs(ask.model or model)
+            if any((ask.model_extra or {}).get(k) for k in ("files", "images", "audio")):
+                raise HTTPException(400, "this network reads text only")
+            asked = [ask.asked(q) for q in ask.questions.values()]
+            waits = [answer(q, r) for q in asked]  # all at once: none depends on the others
+        except HTTPException as e:
+            return refused(e)
+        found = []
+        for q in waits:
+            while (what := await q.get() or ("error", {"status": 499, "message": "nobody waits for the answer any more"}))[0] not in ("done", "error"):
+                pass
+            if what[0] == "error":
+                return JSONResponse(error(what[1]["status"], what[1]["message"]), what[1]["status"])
+            found.append(what[1])
+        return {"model": model, "answers": {k: q.answer(d["options"]) for (k, q), d in zip(ask.questions.items(), found)},
+                "usage": {"input_tokens": sum(d["prompt_tokens"] for d in found), "output_tokens": 0}}
+
     @app.post("/v1/chat/completions")
     async def chat(r: Request):
+        ask = ChatRequest.model_validate_json(await r.body())
         try:
-            ask = ChatRequest.model_validate_json(await r.body())
-            if ask.model != model:
-                raise HTTPException(404, f"the model {ask.model!r} does not exist here: this network runs {model!r}")
+            runs(ask.model)
             q = answer(ask.question(), r)
-        except ValidationError as e:
-            why = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}".removeprefix(": ") for x in e.errors()[:3])
-            return JSONResponse(error(400, why), 400)
         except HTTPException as e:
-            return JSONResponse(error(e.status_code, e.detail), e.status_code, e.headers)
+            return refused(e)
         async def told():
             return await q.get() or ("error", {"status": 499, "message": "nobody waits for the answer any more"})
         kind, d = await told()

@@ -31,7 +31,7 @@ billion tokens a day. This is a calculation, with its formula and its limits: [d
 - machines join with their key, are measured, and receive the layers they can hold and compute in time;
 - several answers cross a line at once, and an answer goes on when a machine disappears;
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
-- each of the 30 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
+- each of the 34 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
 - programs use it through an API compatible with OpenAI's.
 
 The next stage is a model that no machine of the line could hold. The engine we build on (llama.cpp) already knows the
@@ -133,6 +133,20 @@ for part in network.chat.completions.create(model="qwen3.5-0.8b", messages=quest
 
 Conversations, streaming, `temperature`, `top_p`, `seed`, `stop` and `max_tokens` work as usual; a request holds 1,024
 tokens, question and answer together. Tools, images and several answers at once are refused with a clear message.
+
+**To choose instead of writing**, ask for a decision: the model reads the text once and says how likely each choice is
+(`choice`, `score`, or `noul` for yes or no). Nothing is written, so it takes one trip through the line instead of one per
+word. The format is the one that llama.cpp and vLLM also speak.
+
+```bash
+curl http://localhost:8765/v1/systemone -H "Content-Type: application/json" -d '{
+  "state": "I was charged twice for my order.",
+  "questions": {"team": {"type": "choice", "instructions": "Which team should handle this message?",
+                         "criteria": {"billing": null, "shipping": null, "technical": null}}}}'
+```
+
+**A miner may use the model it serves**: for every token it computed, once checked, it may ask for half a token.
+`blin --key` prints the address and a key for the program of your choice ([INCENTIVE.md](docs/INCENTIVE.md) §1).
 
 The switches of the Lab stop the validator's automatic questions, or the whole network: every device then
 frees its memory without closing its container. A network without work does the same after a minute. The

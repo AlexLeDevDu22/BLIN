@@ -6,11 +6,13 @@ A machine that holds a tenth of a giant model earns what it computes, no more an
 `blin/validator.py`, `blin/router.py`, `blin/audit.py` and `blin/planner.py`, and each attack we know of has an
 automatic test (§5).
 
-This is version 2, `SPEC_VERSION` 3. Version 0 paid the same price but served one request per line, so a line's fast
+This is version 3, `SPEC_VERSION` 4. Version 0 paid the same price but served one request per line, so a line's fast
 devices did nearly all the work and every device waited most of the time: on the six-device demo, the
 two smallest had no work at all and the fastest was busy 40 % of the time. Version 1 changed who gets to
 work and when work counts as verified, not the price. Version 2 closes what our red team had found: weights lighter than
 the ones assigned, answers known by heart, devices that slow down or leave again and again, users who flood the network.
+Version 3 pays the reading of a question whose answer is a choice, where nothing is written, and lets miners use the model
+they serve.
 
 ## 1. Price
 
@@ -30,6 +32,18 @@ There `head_units` is 1. Paying 16 would give the last machine of a line the pay
 cost, so nobody gains by proposing bad ones. User tokens and validation tokens pay the same. Prompt
 processing is not paid: its cost depends on prompt length, which the requester controls. The first word of an answer comes
 with the prompt, and is not paid either.
+
+**A decision is paid for its reading.** Some questions have a choice for an answer: which team, how urgent, yes or no
+(`POST /v1/systemone`). The line reads the text once, the last machine says how likely each choice is, and nothing is
+written. So ten tokens read are paid as one token written (`READ_PAID`). To read ten costs a graphics card 1.2 to 1.7 times
+what it costs to write one that is kept (`blin/calibration`): the price stays just under the cost, and nobody gains by
+asking such questions to itself.
+
+**A miner may use the model it serves.** For every token whose computing an audit has cleared, whole model counted, it may ask
+for half a token (`blin --key` gives it a key for any program that speaks OpenAI's API). Its questions take the place of the
+validator's own tests: paid and audited like them, never in the place of a user, stopped when one arrives, and on a line
+the miner is not part of when there is one. So the right moves nobody's pay and costs nothing that would have been sold. It
+is not a token: it cannot be given or sold, what is not used fades over a week, and a failed audit erases it.
 
 **Never more than the devices proved they can compute.** The validator times each device itself before it gives it work,
 and audits the answers of that test. From it comes the number of passes per second that a line can make at best, and
@@ -273,6 +287,10 @@ brackets are its own tests.
 | Crowd the auditor with new identities | Newcomers take at most every other audit | `tests/test_draw.py` |
 | Steer paid traffic through the public API | Validation keeps every line at its depth whatever users do; a visitor cannot pick a line | `tests/test_attacks.py` (`steer`), `tests/test_api.py` |
 | Flood the network, or tax a rival line with long prompts (reading is unpaid) | 1,024 tokens per request, and a longer text is refused before it is read; limits for each client (§4) | `tests/test_api.py` |
+| Ask oneself for decisions, whose reading is paid | Ten tokens read pay one, less than they cost; the limits of each client; the pay of a line never passes what it proved it can compute | `tests/test_api.py` |
+| Use the right of the miners to earn more, or to pass before users | The questions of a miner only replace the validator's tests; they start on proven lines when tests may run, and stop when a user needs the place. The right counts work, so splitting a machine gives nothing more | `tests/test_api.py` |
+| Make up a key, use an old one, go on asking after leaving | Sealed by the validator for one hotkey that signed for it, valid for an hour, refused as soon as that machine is not at work | `tests/test_api.py` |
+| Read on the public page what other people ask | Only the operator's own computer gets the text of a question and of its answer; everyone else sees that there is one | `tests/test_api.py` |
 | Ask, and leave before the answer | It stops at once; the devices are owed what they made | `tests/test_api.py` |
 | Answers known by heart: identical questions, or our validation questions, whose list is public | A line is never paid for more passes than its devices proved they can compute | `tests/test_attacks.py` (`known_answers`) |
 | Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −62 %, −26 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | `tests/test_planner.py` |
@@ -322,6 +340,8 @@ changed gets around it; the limit on the pay does not care).
 | `CREDIT_S` | 10 min | passes that a line had the time to compute and was not paid for: it may catch up on them, no more |
 | `AT_ONCE`, `TOKENS`, `TOKENS_S` | 8, 12,000, 50 | what one client may ask: a busy reader never sees these limits, and one address cannot take a line for itself |
 | Replan gate | 1.1 × the value of the present lines when a device joins (`JOIN_GAIN`), 1.25 × for a gain alone, at most every 5 min (`REOPTIMIZE_S`); none for a broken line, nor to give work to a device that has none | moving layers costs a reload; on the demo, the cheater adds 24 % |
+| `READ_PAID` | 10 | tokens read that are paid as one written, for a decision: just under what they cost |
+| `RIGHT`, `WEEK_S` | 0.5, 168 hours | what a miner may ask for, for each token it computed, and how long it takes to fade: at half, the promise holds even when paid users fill two thirds of the network |
 | `ALPHA`, `HEAD_UNITS` | 0.3, 16 | one epoch moves a score by 30 % at most; measured cost of the head and the drafts of Qwen3.5-0.8B (another model has its own, §1) |
 
 ## 7. Limits we know of
@@ -337,11 +357,11 @@ changed gets around it; the limit on the pay does not care).
    Commit-reveal and multi-homed miners reduce it; validators also earn as paid API gateways.
 3. **The pay waits for the audit.** The larger the region, the longer: about 2 minutes for 500 devices on two CPU cores.
    Weights are set every 20 minutes at most, so this hardly shows. Auditor miners are on the roadmap.
-4. **The validator relays every activation.** One process on one core of a MacBook Air relays the hops of
+4. **The validator relays every activation of the machines that cannot be reached** (`--port` opens a machine to its
+   neighbours, which then hand it their states directly, [ARCHITECTURE.md](ARCHITECTURE.md)). One process on one core of a MacBook Air relays the hops of
    about 575 devices at full load (measured: 18,400 hops per second, a device makes 32), so a region is 500
    devices at most, and a million devices need 2,000 such processes. Each token written costs about 11 KB of
-   traffic at the relay: nothing on a server with a flat rate, a lot at the price of cloud egress. Forwarding
-   between miners with signed receipts would halve it: on the roadmap.
+   traffic at the relay: nothing on a server with a flat rate, a lot at the price of cloud egress.
 5. **Big operators earn their verified compute share** (40 % on the demo). This is deliberate: any
    rule that gives them less is beaten by splitting.
 6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
@@ -355,5 +375,7 @@ changed gets around it; the limit on the pay does not care).
 9. **Chips we have not measured.** The limits on small errors come from an Apple GPU, an Apple processor, and that
    processor running the engine as it is built for a Raspberry Pi 5. On an NVIDIA or an AMD card,
    `scripts/calibrate_audit.py` must say first that an honest one is not taken for a cheater.
+   **A decision gives the auditor one word to check**, not 32, on the last machine of a line. Its layers are checked on the
+   whole text like the others, and its other work is in the same draw.
 10. **The demo numbers in §3 are a model** of `docker/compose.yml`, where devices sleep instead of
    computing; [MEASURES.md](MEASURES.md) publishes what is measured live.

@@ -119,7 +119,7 @@ function tick() {  // which question each line shows, and the others it works on
     else if ((!cur || now > l.hold) && run.length) focus(l, run.reduce((a, b) => b.tokens < a.tokens ? b : a));
     else if (cur && now > l.hold + 9000) focus(l, null);
     const r = reqs.get(l.focus), others = run.filter((x) => x !== r).sort((a, b) => a.id - b.id);
-    html(l.q, r ? `${r.kind === "user" ? `<span class="yours">Your question</span>` : ""}<p class="fade" data-id="${r.id}">${esc(r.prompt)}</p>
+    html(l.q, r ? `${r.kind === "user" ? `<span class="yours">${S.validator.operator ? "Your question" : "A person asks"}</span>` : ""}<p class="fade" data-id="${r.id}">${esc(r.prompt)}</p>
       <div class="more"></div>` : `<p class="wait">${l.ready ? "Ready for a question" : "The devices load their layers"}</p>`);
     const more = l.q.querySelector(".more");
     if (more) html(more, others.length ? others.map((x) => `<i class="${x.kind === "user" ? "me" : ""}" style="--p:${Math.min(100, 5 * Math.round(x.tokens / 64 * 20))}%"></i>`).join("") + `<span>${others.length} more question${others.length > 1 ? "s" : ""}</span>` : "");

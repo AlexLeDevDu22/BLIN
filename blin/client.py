@@ -39,7 +39,7 @@ from bittensor.sp_core import Keypair  # noqa: E402
 
 from blin.common import around  # noqa: E402
 from blin.engines import gguf_path  # noqa: E402
-from blin.miner import find_validator, handshake  # noqa: E402
+from blin.miner import ask_key, find_validator, handshake  # noqa: E402
 from blin.worker import Holder, capabilities, device_name, device_resources, serve  # noqa: E402
 
 HOME = Path(os.environ.get("BLIN_HOME", Path.home() / ".config" / "blin"))
@@ -458,9 +458,14 @@ def main():
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: all cores)")
     ap.add_argument("--port", type=int, default=0, help="a port of this machine that can be reached from the internet: the machines "
                                                        "of its line then talk to it directly, which is faster")
+    ap.add_argument("--key", action="store_true", help="print a key to ask the network's model your own questions, while blin runs in "
+                                                       "another window: half of the tokens this computer computed are yours")
     ap.add_argument("--version", action="version", version=f"BLIN {VERSION}")
     ap.add_argument("--validator", help="wss://HOST/ws, to skip looking the validator up on chain")
     a = ap.parse_args()
+    if a.key:
+        url, validator = asyncio.run(find_validator(int(os.environ["BLIN_NETUID"]), a.validator))
+        return print(ask_key(url, identity(), validator))
     from rich.console import Console
     out = sys.stdout
     console = Console(file=out)  # not the current sys.stdout: the log lines go elsewhere

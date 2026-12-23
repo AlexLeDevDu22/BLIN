@@ -17,10 +17,13 @@ Miners dial in over a WebSocket and prove their hotkey; the validator proves its
 import argparse
 import asyncio
 import contextlib
+import hmac
 import itertools
 import json
+import math
 import os
 import random
+import secrets
 import statistics
 import time
 import urllib.error
@@ -42,10 +45,10 @@ from starlette.requests import HTTPConnection
 
 from blin import api, common, devices
 from blin.audit import RNG, Auditor
-from blin.engines import MODELS, crossing, gguf_path, model_profile
+from blin.engines import MAX_DRAFT, MODELS, crossing, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, Remote, knock, locate
-from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
+from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
 
@@ -62,12 +65,13 @@ WORK_GAIN = 1.02  # the same, when it gives work to a device that had none
 SAG, SAG_S = 0.8, 10  # a line that makes less than this share of what its plan promised, for this long, is cut again
 PROBES = 32  # new devices measured at once
 VALIDATION_TOKENS = 64  # per validation request: long enough to fill a line, short enough to vary prompts
+RIGHT, WEEK_S = 0.5, 7 * 86400  # a miner may ask for this share of the tokens it computed; what it does not use fades over a week
 PROBATION_TOKENS = 16  # on a line with a device on probation: its 3 audits come 4 times sooner (it is unpaid)
 JOINS_PER_HOUR = 20  # phones registered on chain at the subnet's expense, at most: a registration costs 0.0005 test TAO
 CURVE = [1, 2, 3, 4, 6, 8, 12, 16, 24]  # questions asked at once when measuring how the network takes load
 CURVE_TOKENS = 32
 ED25519, SR25519 = 0, 1  # signature schemes of the hotkeys
-KEPT = "name", "device", "score", "audits_ok", "audits_failed", "streak", "banned_until", "drops", "wait_until", "measured"
+KEPT = "name", "device", "score", "audits_ok", "audits_failed", "streak", "banned_until", "drops", "wait_until", "measured", "right", "right_at"
 STATIC = Path(__file__).parent / "static"
 FRESH = {"Cache-Control": "no-cache"}  # or a browser keeps an old version
 # validation traffic: random task and topic, sampled with a fresh seed. Short questions people ask, in matched languages:
@@ -108,6 +112,8 @@ class Score:
     wait_until: float = 0.0  # it does it too often
     measured: tuple[float, float] = (0.0, 0.0)  # time of a layer when it was last in service, and when that was
     doubt: bool = False  # its last audit found what lighter weights look like
+    right: float = 0.0  # tokens that it may ask the network for, at that time: they fade (left)
+    right_at: float = 0.0
 
     @property
     def pending(self) -> float:
@@ -116,6 +122,12 @@ class Score:
     @property
     def banned(self) -> bool:
         return time.time() < self.banned_until
+
+    def left(self) -> float:
+        return self.right * math.exp((self.right_at - time.time()) / WEEK_S)
+
+    def add_right(self, tokens: float):
+        self.right, self.right_at = max(self.left() + tokens, 0.0), time.time()
 
     def doubtful(self, ok: bool, seen: dict, own: bool) -> bool:
         """Whether this audit says neither yes nor no: small errors everywhere are lighter weights, or a text that suits no
@@ -194,6 +206,7 @@ class Validator:
         self.load()
         self.joining: dict[str, asyncio.Task] = {}
         self.joins, self.limits = deque(maxlen=JOINS_PER_HOUR), api.Limits()
+        self.secret = secrets.token_bytes(32)  # seals the keys of the miners, which last an hour
         self.sponsor = common.wallet(a.sponsor, "mac") if a.sponsor else None
         self.router.testing = a.tests == "on"
         self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
@@ -786,10 +799,56 @@ class Validator:
         finally:
             self.router.notify()
 
+    # ---- the right of the miners ---------------------------------------------------------------
+    # A miner may ask the whole model its own questions, for half of the tokens it computed and that an audit cleared, over
+    # about a week. Its questions take the place of the validator's own requests: paid and audited like them, so they change
+    # nobody's pay, and stopped like them when a user needs the place. The right cannot be given or sold, and it fades.
+
+    def key(self, headers, body: bytes) -> dict:
+        """A key for the clients' API, for the hotkey that signed this request: it works for an hour."""
+        scheme = ED25519 if headers.get(bt.http_auth.HEADER_HOTKEY) in self.phones else SR25519
+        try:
+            hk = bt.http_auth.verify(headers, body, method="POST", path="/api/key", self_hotkey_ss58=self.hotkey,
+                                     expected_crypto_type=scheme).hotkey_ss58
+        except bt.http_auth.AuthError as e:
+            raise HTTPException(401, f"authentication failed: {e}") from e
+        name = f"blin-{hk}-{int(time.time()) + 3600}"
+        return {"key": f"{name}-{self.seal(name)}", "tokens": int(self.scores[hk].left()) if hk in self.scores else 0}
+
+    def seal(self, name: str) -> str:
+        return hmac.digest(self.secret, name.encode(), "sha256").hex()[:40]
+
+    def asking(self, r: HTTPConnection) -> str | None:
+        """The miner whose key comes with this request, if it has one: at work now, and with tokens left."""
+        key = r.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        if not key.startswith("blin-"):
+            return None
+        name, _, seal = key.rpartition("-")
+        if not hmac.compare_digest(seal.encode(), self.seal(name).encode()) or int(name.rpartition("-")[2]) < time.time():
+            raise HTTPException(401, "this key is not valid any more: ask for another one")
+        hk = name.split("-")[1]
+        if not any(w.hotkey == hk and w.role in ("serve", "standby") for w in self.router.workers):
+            raise HTTPException(403, "this machine is not at work on the network")
+        if self.scores[hk].left() < 1:
+            raise HTTPException(429, "no tokens left: they come back with the work of this machine", {"Retry-After": "600"})
+        return hk
+
+    async def ask_for(self, hk: str, req: GenerateRequest, emit) -> dict:
+        """A question of a miner, on a line that is proven and that it is not a part of, if there is one."""
+        busy = HTTPException(503, "the network keeps its places for its users: try again later", {"Retry-After": "60"})
+        lines = [c for c in self.router.chains() if all(map(self.router.trusted, c)) and self.router.tests_on(c)]
+        if not lines:
+            raise busy
+        line = random.choice([c for c in lines if all(w.hotkey != hk for w in c)] or lines)
+        res = await self.run_request(req, organic=False, emit=emit, want=[w.uid for w in line], miner=True)
+        if res["cut"] and not res["tokens"]:  # a user took its place before the first word
+            raise busy
+        return res
+
     # ---- requests ------------------------------------------------------------------------------
 
-    async def run_request(self, req: GenerateRequest, organic: bool, emit=None, want: list[int] | None = None) -> dict:
-        entry = {"id": next(self.ids), "t": time.time(), "kind": "user" if organic else "validation",
+    async def run_request(self, req: GenerateRequest, organic: bool, emit=None, want: list[int] | None = None, miner: bool = False) -> dict:
+        entry = {"id": next(self.ids), "t": time.time(), "kind": "user" if organic else "miner" if miner else "validation",
                  "prompt": req.prompt[:400], "status": "running", "text": "", "tokens": 0}
         self.requests.appendleft(entry)
         self.publish("request", dict(entry))
@@ -840,7 +899,7 @@ class Validator:
         s, work = self.score(w), units(l0, l1, self.prof["n_layer"], self.prof["head_units"]) * made
         if s.banned:
             return
-        share = w.credit(sum(y is not None for _, _, _, y, _ in calls))
+        share = w.credit(max(sum(y is not None for _, _, _, y, _ in calls), made / (MAX_DRAFT + 1)))  # what a pass can make at most
         if self.router.trusted(w):
             s.earned += work * share
             if share < 1:
@@ -928,7 +987,8 @@ class Validator:
         if ok:
             s.audits_ok += 1
             s.streak += 1
-            s.work += max(mark - s.released, 0.0)
+            s.work += (paid := max(mark - s.released, 0.0))
+            s.add_right(paid / units(0, self.prof["n_layer"], self.prof["n_layer"], self.prof["head_units"]) * RIGHT)
             s.released = max(s.released, mark)
             if s.streak == PROBATION:  # its line may serve users who wait
                 self.router.notify()
@@ -945,7 +1005,7 @@ class Validator:
         s.streak = 0
         ban = self.a.ban * 2 ** (s.audits_failed - 1)
         s.banned_until = time.time() + ban
-        s.released, s.score, s.work, s.sample, s.doubt = s.earned, 0.0, 0.0, None, False
+        s.released, s.score, s.work, s.sample, s.doubt, s.right = s.earned, 0.0, 0.0, None, False, 0.0
         if w.role != "gone":
             w.role = "banned"
         self.save()  # to restart the validator does not forgive it
@@ -1044,7 +1104,7 @@ class Validator:
                             "audits_ok": s.audits_ok, "audits_failed": s.audits_failed, "banned": s.banned,
                             "wait_s": max(round(s.wait_until - now), 0),  # it left too often: until it gets a place again
                             "probation": max(PROBATION - s.streak, 0), "in_flight": len(w.seqs),
-                            "pending": round(s.pending), "earned": round(s.earned),
+                            "pending": round(s.pending), "earned": round(s.earned), "right": round(s.left()),
                             "phone": w.hotkey in self.phones,
                             "busy_share": self.busy(w, now),
                             "pay_share": round(s.score / total_score, 4),
@@ -1077,7 +1137,7 @@ class Validator:
                           "manual": self.manual is not None,
                           "lab": bool(self.a.lab)},
             "devices": listed, "curve": self.curve, "chains": [self.line_info(c) for c in chains],
-            "requests": list(self.requests)[:20], "events": list(self.events)[-40:],
+            "requests": [r if operator else common.hidden(r) for r in list(self.requests)[:20]], "events": list(self.events)[-40:],
             "stats": {**self.totals, "tok_s": round(len(recent) / 5, 1), "weights_block": self.weights_block,
                       "uptime_s": round(now - self.started)},
         }
@@ -1138,7 +1198,8 @@ class Validator:
                         await ws.send_text(message("state", self.snapshot(op)))
                         next_state = time.time() + every
                     try:
-                        await ws.send_text(message(*await asyncio.wait_for(q.get(), max(next_state - time.time(), 0.01))))
+                        kind, data = await asyncio.wait_for(q.get(), max(next_state - time.time(), 0.01))
+                        await ws.send_text(message(kind, data if op else common.hidden(data)))
                     except TimeoutError:
                         pass
             except (WebSocketDisconnect, RuntimeError):
@@ -1156,6 +1217,10 @@ class Validator:
         @app.post("/api/join")
         async def join(request: Request):
             return await self.join(request.headers, await request.body())
+
+        @app.post("/api/key")
+        async def key(request: Request):
+            return self.key(request.headers, await request.body())
 
         @app.post("/api/curve", dependencies=operator_only)
         async def curve(_: dict = Body()):
@@ -1214,26 +1279,31 @@ class Validator:
             then None."""
             if self.paused:
                 raise HTTPException(409, "the network is stopped: start it first")
-            operator, who, used = self.operator(r), api.client(r), 0
+            miner, used, cost = self.asking(r), 0, 0.0
+            operator, who = not miner and self.operator(r), miner or api.client(r)
             if not operator:  # picking a line or running the whole model here are for tests
                 req.line, req.compare = None, False
                 self.limits.enter(who)
             q: asyncio.Queue = asyncio.Queue()
 
             def emit(kind, **d):
-                nonlocal used
+                nonlocal used, cost
                 used += d.get("made", d.get("n", 0))  # tokens written, or read
+                cost += d.get("made", d.get("n", 0) / READ_PAID)
                 q.put_nowait((kind, d))
 
             async def run():
                 try:
-                    q.put_nowait(("done", await self.run_request(req, organic=True, emit=emit, want=req.line)))
+                    q.put_nowait(("done", await (self.ask_for(miner, req, emit) if miner else
+                                                 self.run_request(req, organic=True, emit=emit, want=req.line))))
                     if req.compare:
                         q.put_nowait(("reference", await self.reference(req)))
                 except Exception as e:
                     q.put_nowait(("error", {"message": str(getattr(e, "detail", e)) or type(e).__name__,
                                             "status": getattr(e, "status_code", 500)}))
                 finally:
+                    if miner:
+                        self.scores[miner].add_right(-cost)
                     if not operator:
                         self.limits.leave(who, used)
                     gone.cancel()
