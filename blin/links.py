@@ -1,0 +1,203 @@
+"""Direct links: a machine hands the states of a pass to the next one of its line, instead of sending them through the validator.
+
+    relayed   V > 1 > V > 2 > V > 3 > V    the validator carries every state, and each machine costs a round trip to it
+    direct    V > 1 > 2 > 3 > V            it tells all of them at once what is coming, and carries nothing
+
+The validator introduces two neighbours: it gives both the same secret, over the connections where it knows who they are. The
+first one calls the second, which must have a port open (blin/miner.py, --port); the validator gives the address it sees itself, never
+one that a machine claims. Everything on the link is encrypted and authenticated with that secret (XChaCha20-Poly1305).
+
+Nobody has to be trusted for it. For each pass, a machine tells the validator the digest of what it received and of what it sent.
+If two neighbours disagree, their states go through the validator again, which then sees by itself. Each machine keeps its states
+until the request is over and the validator has drawn what it audits: it then asks for them, and the digests say whether these are
+the ones that were used (Remote). A link that breaks changes nothing for the reader: the machine gives its states to the validator.
+"""
+
+import asyncio
+import hashlib
+import json
+import os
+import time
+from collections import deque
+from typing import NamedTuple
+
+import websockets
+from Crypto.Cipher import ChaCha20_Poly1305
+from websockets.protocol import State
+
+from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
+
+KEPT_S = 30  # a machine keeps the states of a request this long after its end: the validator asks for them at once, or never
+MOST = 2**26  # bytes of a message between two machines
+
+
+def digest(data: bytes) -> str:
+    return hashlib.blake2b(data, digest_size=16).hexdigest()
+
+
+def seal(key: bytes, data: bytes) -> bytes:
+    c = ChaCha20_Poly1305.new(key=key, nonce=os.urandom(24))
+    body, tag = c.encrypt_and_digest(data)
+    return c.nonce + tag + body
+
+
+def unseal(key: bytes, frame: bytes) -> bytes:
+    """Raises ValueError if anybody else wrote it."""
+    return ChaCha20_Poly1305.new(key=key, nonce=frame[:24]).decrypt_and_verify(frame[40:], frame[24:40])
+
+
+class Remote(NamedTuple):
+    """States that the validator did not see: a machine keeps them, and has told their digest."""
+    at: int  # the pass
+    side: str  # "x": what it received, "y": what it sent
+    digest: str
+    n: int  # tokens
+    dtype: str
+    parts: tuple[Part, ...]  # all that crossed the cut
+    of: tuple[Part, ...]  # those the machine reads, or made
+
+    @property
+    def size(self) -> int:
+        return self.n * row_bytes(self.dtype, self.parts)
+
+    def opened(self, data: bytes) -> Packed:
+        if digest(data) != self.digest:
+            raise ValueError("these are not the states it used")
+        return Packed(data, self.dtype, self.parts).check(self.n).pick(self.of)
+
+
+class BadStates(ValueError):
+    """What the machine before sent cannot be read."""
+
+
+class Peers:
+    """The links of a machine, one from the machine before it and one to the next, and the states it keeps for the validator."""
+
+    def __init__(self, port: int = 0):
+        self.port, self.server = port, None
+        self.caller: tuple[int, bytes] | None = None  # (link, secret) of the machine that may call
+        self.way = None  # (link, connection, what waits to leave) to the next machine
+        self.pump = None
+        self.parked: dict[int, list] = {}  # pass -> [what the validator asks, the states, since when]: whichever comes first waits
+        self.states: dict[int, tuple] = {}  # pass -> (what it received, what it sent), if the validator has not seen them
+        self.texts: dict[int, list[int]] = {}  # sequence -> its passes
+        self.over: deque[tuple[float, int]] = deque()  # passes to forget, and when
+        self.deliver = lambda frame: None  # where a pass goes once it is complete
+
+    async def listen(self):
+        if self.port and not self.server:
+            self.server = await websockets.serve(self.called, None, self.port, max_size=MOST, max_queue=4, compression=None,
+                                                 ping_interval=PING_S, ping_timeout=SILENT_S)
+
+    def close(self):
+        self.caller = None
+        self.leave()
+        if self.server:
+            self.server.close()
+            self.server = None
+
+    def leave(self):
+        """Nothing more goes straight to the next machine."""
+        self.way = None
+        if self.pump:
+            self.pump.cancel()
+
+    # ---- the two ends of a link -----------------------------------------------------------------
+
+    async def called(self, ws):
+        """The machine before calls. We prove that we have the secret, then only read what was sealed with it."""
+        try:
+            first = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            caller = self.caller
+            if not caller or first["link"] != caller[0]:
+                return
+            await ws.send(seal(caller[1], bytes.fromhex(first["nonce"])))
+            async for frame in ws:
+                if self.caller != caller:  # the line has changed
+                    return
+                h, states = unpack(unseal(caller[1], frame))
+                self.arrive(h["pass"], 1, states)
+        except (ValueError, KeyError, TypeError, TimeoutError, websockets.WebSocketException):
+            pass  # a stranger, or a connection that ended
+
+    async def dial(self, h: dict) -> dict:
+        """Calls the next machine, and tells the round trip to it."""
+        self.leave()
+        key, nonce = bytes.fromhex(h["key"]), os.urandom(16)
+        host = f"[{h['host']}]" if ":" in h["host"] else h["host"]
+        ws = await websockets.connect(f"ws://{host}:{int(h['port'])}", open_timeout=5, max_size=2**16, compression=None,
+                                      ping_interval=PING_S, ping_timeout=SILENT_S)
+        try:
+            await ws.send(json.dumps({"link": h["link"], "nonce": nonce.hex()}))
+            if unseal(key, await asyncio.wait_for(ws.recv(), 5)) != nonce:
+                raise PermissionError("this is not the machine the validator named")
+            rtt = min([await (await ws.ping()) for _ in range(4)])
+        except BaseException:
+            await ws.close()
+            raise
+        queue = asyncio.Queue()
+
+        async def pump():
+            try:
+                while True:
+                    p, states = await queue.get()
+                    await ws.send(seal(key, pack({"pass": p}, states)))
+            except websockets.WebSocketException:
+                pass
+            finally:
+                await ws.close()
+        self.way, self.pump = (h["link"], ws, queue), asyncio.create_task(pump())
+        return {"rtt_ms": rtt * 1000}
+
+    def send(self, link: int, p: int, states: bytes) -> bool:
+        if not self.way or self.way[0] != link or self.way[1].state is not State.OPEN:
+            return False
+        self.way[2].put_nowait((p, states))
+        return True
+
+    # ---- passes ---------------------------------------------------------------------------------
+
+    def arrive(self, p: int, side: int, what):
+        """side 0: what the validator asks, 1: the states."""
+        both = self.parked.setdefault(p, [None, None, time.monotonic()])
+        both[side] = what
+        if both[0] is not None and both[1] is not None:
+            del self.parked[p]
+            h, rest = both[0]
+            self.deliver((h, both[1] + rest))
+
+    def forget(self, seq: int | None, keep: bool = False):
+        """A request is over (None: all of them, other layers are coming). keep: its text may go on."""
+        now = time.monotonic()
+        self.parked = {p: b for p, b in self.parked.items() if seq is not None and (b[0][0]["seq"] != seq if b[0] else now - b[2] < KEPT_S)}
+        for s in [] if keep else [seq] if seq is not None else list(self.texts):
+            self.end(s)
+
+    def end(self, seq: int):
+        """Nothing follows the text of a sequence any more."""
+        now = time.monotonic()
+        self.over.extend((now + KEPT_S, p) for p in self.texts.pop(seq, ()))
+        while self.over and self.over[0][0] < now:
+            self.states.pop(self.over.popleft()[1], None)
+
+    def hand(self, h: dict, payload: bytes, y: bytes | Exception) -> tuple[dict, bytes]:
+        """A pass is computed: what the validator is told of it, once the states are on their way to the next machine."""
+        told, x, failed = {}, None, isinstance(y, Exception)
+        if h.get("from"):
+            x = payload[:-4 * h["n"]] if h["out"] == "s" else payload
+            told["x"] = digest(x)
+        if failed:
+            return told | {"bad": isinstance(y, BadStates)}, b""
+        if h.get("to"):
+            told |= {"y": digest(y), "sent": self.send(h["to"], h["pass"], y)}
+        if h["pos"] == 0:
+            self.end(h["seq"])  # another text begins there
+        gone = told.get("sent", False)
+        if gone or x is not None:
+            self.states[h["pass"]] = x, y if gone else None
+            self.texts.setdefault(h["seq"], []).append(h["pass"])
+        return told, b"" if gone else y
+
+    def show(self, what: list) -> bytes:
+        """The states that the validator asks for: [[pass, side]]."""
+        return b"".join(self.states[p][side == "y"] for p, side in what)

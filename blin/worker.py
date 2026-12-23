@@ -21,8 +21,9 @@ import numpy as np
 import websockets
 
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
+from blin.links import BadStates, Peers
 from blin.timing import Timing
-from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
+from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
 
 def device_name() -> str:
@@ -180,13 +181,43 @@ def read_job(engine, h: dict, payload: bytes) -> dict:
     if h["out"] == "s":  # the token ids follow the hidden states
         payload, ids = payload[:-4 * h["n"]], payload[-4 * h["n"]:]
         job["ids"] = np.frombuffer(ids, np.int32)
-    return job | {"x": Packed(payload, h["dtype"], engine.takes).check(h["n"]).read()}
+    try:
+        return job | {"x": Packed(payload, h["dtype"], some_parts(h, "got", engine.takes)).check(h["n"]).pick(parts(engine.takes)).read()}
+    except (ValueError, KeyError) as e:
+        raise BadStates(f"states that cannot be read: {e}") from e
+
+
+def parts(some) -> tuple[Part, ...]:
+    return tuple(Part(*p) for p in some)
+
+
+def some_parts(h: dict, key: str, usual) -> tuple[Part, ...]:
+    """What crosses a cut on a direct link: more than what these layers read or make, in a few models."""
+    return parts(h.get(key) or usual)
+
+
+def encoded(engine, h: dict, payload: bytes, y: np.ndarray) -> bytes:
+    if h["out"] != "h":
+        return y.tobytes()
+    made = Packed.of(y, h["dtype"], parts(engine.gives))
+    if "send" not in h:
+        return made.data
+    older = Packed(payload, h["dtype"], some_parts(h, "got", engine.takes)).split() if not engine.first else []
+    by = {s.parts[0].name: s for s in [*older, *made.split()]}
+    return Packed.join([by[name] for name, _ in h["send"]], h["dtype"]).data
 
 
 def forward_frames(engine, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
     """Runs forward frames together: decodes the inputs, computes, encodes the outputs."""
-    return [y if isinstance(y, Exception) else Packed.of(y, h["dtype"], engine.gives).data if h["out"] == "h" else y.tobytes()
-            for (h, _), y in zip(frames, engine.run([read_job(engine, *f) for f in frames]))]
+    jobs = []
+    for f in frames:  # one that cannot be read does not stop the others
+        try:
+            jobs.append(read_job(engine, *f))
+        except BadStates as e:
+            jobs.append(e)
+    done = iter(engine.run([j for j in jobs if isinstance(j, dict)]) if any(isinstance(j, dict) for j in jobs) else [])
+    results = [next(done) if isinstance(j, dict) else j for j in jobs]
+    return [y if isinstance(y, Exception) else encoded(engine, *f, y) for f, y in zip(frames, results)]
 
 
 def forward_frame(engine, h: dict, payload: bytes) -> bytes:
@@ -301,10 +332,54 @@ class Holder:
             self.engine.reset(seq)
 
 
-async def session(ws, holder: Holder, run, on_welcome=None):
+async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None = None):
     """Answers the frames of a connection. run(fn, *args): calls fn where the device computes. While it computes, the
-    next frames arrive and the last answers leave. on_welcome(frame): nobody is obeyed before it has accepted them."""
-    waiting, news, replies = [], asyncio.Event(), asyncio.Queue()
+    next frames arrive and the last answers leave. on_welcome(frame): nobody is obeyed before it has accepted them.
+    peers: its direct links with the other machines of its line."""
+    waiting, news, replies, calls = [], asyncio.Event(), asyncio.Queue(), set()
+
+    def ready(frame):
+        waiting.append(frame)
+        news.set()
+
+    async def dial(h):
+        try:
+            told = {"ok": True, **await peers.dial(h)}
+        except Exception as e:
+            told = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        replies.put_nowait(pack({"id": h.get("id"), **told}))
+
+    def linked(h, payload) -> bool:
+        """What concerns the links does not wait for the computations."""
+        if h["op"] == "assign":
+            peers.forget(None)
+        elif h["op"] == "reset":
+            peers.forget(h["seq"], h.get("keep", False))
+        elif h["op"] == "forward" and h.get("from"):
+            peers.arrive(h["pass"], 0, (h, payload))
+            return True
+        elif h["op"] == "states":  # their link is broken: they come through the validator
+            peers.arrive(h["pass"], 1, payload)
+            return True
+        elif h["op"] == "meet":
+            peers.caller = h["link"], bytes.fromhex(h["key"])
+            replies.put_nowait(pack({"id": h.get("id"), "ok": True}))
+            return True
+        elif h["op"] == "dial":
+            calls.add(task := asyncio.create_task(dial(h)))
+            task.add_done_callback(calls.discard)
+            return True
+        elif h["op"] == "show":
+            try:
+                told, body = {"ok": True}, peers.show(h["what"])
+            except Exception as e:
+                told, body = {"ok": False, "error": f"{type(e).__name__}: {e}"}, b""
+            replies.put_nowait(pack({"id": h.get("id"), **told}, body))
+            return True
+        return False
+    if peers:
+        peers.forget(None)
+        peers.deliver = ready
 
     async def read():
         known = on_welcome is None
@@ -316,8 +391,8 @@ async def session(ws, holder: Holder, run, on_welcome=None):
                         raise PermissionError("this validator did not say who it is")
                     if h["op"] == "assign":  # whatever was asked of the layers it held, nobody waits for it any more
                         waiting.clear()
-                    waiting.append((h, payload))
-                    news.set()
+                    if not peers or not linked(h, payload):
+                        ready((h, payload))
                 elif on_welcome:
                     on_welcome(h)
                     known = True
@@ -339,14 +414,19 @@ async def session(ws, holder: Holder, run, on_welcome=None):
             t0 = time.perf_counter()
             answers = await answer(holder, run, frames)
             ms = (time.perf_counter() - t0) * 1000
-            for (h, _), y in zip(frames, answers):  # report an error to the validator, keep serving
+            for (h, payload), y in zip(frames, answers):  # report an error to the validator, keep serving
                 extra, body = ({}, y) if isinstance(y, bytes) else (y, b"") if isinstance(y, dict) else (
                     {"ok": False, "error": f"{type(y).__name__}: {y}"}, b"")
+                if peers and "pass" in h:
+                    told, body = peers.hand(h, payload, y)
+                    extra = extra | told
                 replies.put_nowait(pack({"id": h.get("id"), "ok": True, "ms": ms, "b": len(frames), **extra}, body))
         await reader  # raises what ended the connection, if anything did
     finally:
         reader.cancel()
         sender.cancel()
+        for task in calls:
+            task.cancel()
 
 
 async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[bytes | dict | Exception]:
@@ -373,12 +453,14 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[
         return [e] * len(frames)
 
 
-async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0):
+async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0, port: int = 0):
     """Serves the router or validator at `url`, reconnecting forever.
 
     headers(): fresh authentication headers for each connection. on_welcome(frame): checks the
-    validator's identity, raises to refuse it.
+    validator's identity, raises to refuse it. port: open to the other machines of its line, which then send it their states
+    directly (blin/links.py). Without one, it can only call the next machine.
     """
+    peers, hello = Peers(port), {**hello, "direct": True, "port": port or None}
     compute = ThreadPoolExecutor(max_workers=1)  # one compute thread: engines are not re-entrant
     loop = asyncio.get_running_loop()
 
@@ -389,12 +471,14 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
 
     resting = asyncio.create_task(rest())
     try:
-        await _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop)
+        await peers.listen()
+        await _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers)
     finally:
         resting.cancel()
+        peers.close()
 
 
-async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop):
+async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers):
     failures = 0
     while True:
         try:
@@ -405,7 +489,7 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
                 print(f"connected to {url}", flush=True)
                 failures = 0
                 holder.active.clear()  # requests of a lost connection never come back
-                await session(ws, holder, lambda fn, *args: loop.run_in_executor(compute, fn, *args), on_welcome)
+                await session(ws, holder, lambda fn, *args: loop.run_in_executor(compute, fn, *args), on_welcome, peers)
         except (OSError, TimeoutError, websockets.WebSocketException) as e:
             failures += 1
             print(f"connection to {url} lost ({type(e).__name__}: {e}), retrying in 5 s", flush=True)
@@ -424,13 +508,14 @@ def main():
     ap.add_argument("--gpu-layers", type=int, default=99, help="llama engine: 0 = CPU only")
     ap.add_argument("--threads", type=int, default=0, help="llama engine: 0 = all cores")
     ap.add_argument("--name", default=platform.node())
+    ap.add_argument("--port", type=int, default=0, help="open to the other machines of the line (blin/links.py)")
     args = ap.parse_args()
 
     a, b = (int(v) for v in args.layers.split(":"))
     holder = Holder(args.engine, args.threads, args.gpu_layers)
     info = holder.load(args.model, args.quant, a, b)
     print(f"shard ready: {info}", flush=True)
-    asyncio.run(serve(args.router, capabilities(args.name, None), holder))
+    asyncio.run(serve(args.router, capabilities(args.name, None), holder, port=args.port))
 
 
 if __name__ == "__main__":

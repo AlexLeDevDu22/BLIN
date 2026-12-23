@@ -28,11 +28,12 @@ import blin.validator
 from blin import common, worker
 from blin.audit import RNG
 from blin.engines import TOP_K, model_profile
+from blin.links import Remote, digest
 from blin.miner import handshake
 from blin.planner import CTX_PER_SEQ, SLOTS, capacity, depth, plan
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker
 from blin.validator import JOIN_GAIN, PROBATION, RETRY_S, Score, Validator
-from blin.wire import pack, vector
+from blin.wire import Packed, pack, vector
 from test_speculation import Pipe
 
 MODEL, QUANT, WORDS = "qwen3.5-0.8b", "Q8_0", list(range(100, 200))
@@ -440,8 +441,44 @@ def every_parameter_is_the_one_of_the_code():
     return checked
 
 
+async def hide_the_states():
+    """Refuse to show the states that went straight to the next device, or leave when asked: the unchecked work is not paid, even if
+    everything after it is honest, and the device has to prove itself again."""
+    a, honest = Device("a", 0, 12), Device("b", 0, 12, line=1)
+    v = network(a, honest)
+    v.paid_draw, v.paid_turn = 0.0, False
+    states = Packed.of(np.ones((1, 1024), np.float32), "int8", vector(12, 24, 1024))
+    kept = Remote(5, "y", digest(states.data), 1, "int8", states.parts, states.parts)
+    heard, asked = [], []
+
+    async def replay(l0, l1, calls):
+        heard.append(calls)
+        return True, "", {}
+
+    async def refuses(header, payload=b"", timeout=None):
+        raise ConnectionError("gone")
+
+    async def shows(header, payload=b"", timeout=None):
+        asked.append(header)
+        return {"ok": True}, states.data
+    v.replay, a.call, honest.call, auditing = replay, refuses, shows, asyncio.create_task(v.audit_loop())
+    for w in (a, honest):
+        v.owe(w, 0, 12, [(0, np.zeros(1, np.int32), "h", kept, 0)], 10, {"id": 0, "kind": "user"})
+        assert v.score(w).earned == 120
+        await asyncio.sleep(0.05)
+    v.credit = 2.0
+    v.unseen.set()
+    await asyncio.sleep(0.1)
+    s = v.score(a)
+    assert s.pending == 0 and s.work == 0 and s.streak == 0 and not s.banned, "hidden work was paid, or an accident got it banned"
+    v.owe(a, 0, 12, [(0, np.zeros(1, np.int32), "h", states, 0)], 1, {"id": 1, "kind": "user"})
+    assert s.pending in (0, 12), "honest work brings back the hidden one"
+    assert v.score(honest).work == 120 and heard[0][0][3] == states and asked[0]["what"] == [[5, "y"]]
+    auditing.cancel()
+
+
 ATTACKS = {f.__name__: f for f in (rotate, abort, lie_about_the_shard, guess_the_draws, look_fast, slow_a_line, lie_about_memory, churn, steer, known_answers,
-                                   impostor, come_back, frame, old_weights)}
+                                   impostor, come_back, frame, old_weights, hide_the_states)}
 
 if __name__ == "__main__":
     for name, test in ATTACKS.items():

@@ -18,11 +18,12 @@ import heapq
 import itertools
 import math
 import random
+import secrets
 import time
 import weakref
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Literal
 
 import numpy as np
@@ -31,6 +32,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, model_validator
 
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
+from blin.links import Remote, digest
 from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
@@ -47,6 +49,7 @@ OPTIMIZATIONS = {
     "chunks": "a prompt goes through the line in pieces: a device reads one while the next device reads the one before",
     "batching": "a device computes the passes that wait for it together",
     "cache": "a conversation goes on from what its line still holds: only the new question is read",
+    "direct": "a device hands its states to the next one of its line, not to the validator (blin/links.py)",
 }
 CHUNKS = (32, 64, 128, 256, 512)  # tokens of a piece of prompt
 LATE = 0.05  # validation may make a user wait, on a device, for this share of a pass. A user alone then has 84 % of the speed
@@ -69,10 +72,40 @@ def ema(old: float | None, new: float) -> float:
 
 WAKE_AFTER_S = 20  # a device without work for this long may have freed its weights
 
+LINK_RETRY_S = 60  # a link that could not be made, or that broke, is tried again after this
+SHOWN = 2**23  # bytes of states that a device shows at once, for an audit
+
 class HopError(Exception):
     def __init__(self, worker, error: Exception):
         super().__init__(f"{worker.name}: {type(error).__name__} {error}".strip())
         self.worker = worker
+
+
+class LinkError(HopError):
+    """Something went wrong between two devices that talk directly, and nobody can say which one failed."""
+
+    def __init__(self, before, worker, error: Exception):
+        super().__init__(worker, error)
+        self.before = before
+
+
+class Refused(RuntimeError):
+    """A device answered that it could not do it."""
+
+    def __init__(self, header: dict):
+        super().__init__(header.get("error"))
+        self.header = header
+
+
+@dataclass
+class Way:
+    """The direct link from a device to the next one."""
+    to: "Worker"
+    id: int = 0
+    up: bool = False
+    retry: float = 0.0  # when to try again, if it is not up
+    trying: asyncio.Task | None = None
+    rtt_ms: float = 0.0
 
 
 class Worker:
@@ -103,6 +136,9 @@ class Worker:
         self.slow = 1.0  # how many times longer it takes when it has a queue, on our clock
         self.heard, self.stint = 0.0, (0.0, 0.0, 0)  # its last answer; time taken, time expected and passes, since that was seen
         self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
+        self.addr = None  # (host, port) where the device before it may call it, if it opened a port
+        self.way: Way | None = None  # its link to the device after it
+        self.way_ms = None  # network time of a hop to it on a direct link, from the device before: seen on its present line
         self.failed_at = 0.0
         self.work = deque(maxlen=4000)  # (time, compute ms) of its recent hops, for the dashboard
         self.line = None  # the line of the plan it belongs to
@@ -114,13 +150,18 @@ class Worker:
         super().__setattr__(name, value)
 
     def set_shard(self, shard: dict | None, role: str | None = None):
-        self.shard, self.holds, self.takes, self.gives = shard, {}, (), ()
+        self.shard, self.holds, self.takes, self.gives, self.way_ms = shard, {}, (), (), None
         if shard:
             self.takes, self.gives = (tuple(Part(*p) for p in shard[k]) for k in ("in", "out"))  # from the devices before, to those after
             if self.unit_ms is None:  # nothing measured yet: the worker's own benchmark, plus 1 ms of network
                 self.unit_ms = (shard["ms_per_token"] + 1.0) / self.units
             self.ms = self.base_ms + self.unit_ms * self.units
         self.role = role or ("serve" if shard else self.role)
+
+    def opened(self, host: str):
+        """Where the device before it may call it: the port it says it opened, at the address its connection comes from."""
+        port = self.hello.get("port")
+        self.addr = (host, port) if type(port) is int and 0 < port < 65536 and host else None
 
     @property
     def first(self):
@@ -190,8 +231,24 @@ class Worker:
         finally:
             self.pending.pop(rid, None)
         if not h["ok"]:
-            raise RuntimeError(h["error"])
+            raise Refused(h)
         return h, body
+
+    async def show(self, calls: list) -> list:
+        """The calls of a request with the states that went straight from a device to the next: this one kept them, and
+        their digests say that they are the ones it used."""
+        want, found = list({v: None for _, x, _, y, _ in calls for v in (x, y) if isinstance(v, Remote)}), {}
+        while want:
+            some = [want.pop(0)]
+            while want and sum(r.size for r in some) + want[0].size <= SHOWN:
+                some.append(want.pop(0))
+            _, body = await self.call({"op": "show", "what": [[r.at, r.side] for r in some]}, timeout=120)
+            at = 0
+            for r in some:
+                found[r] = r.opened(body[at:at + r.size])
+                at += r.size
+        seen = lambda v: found[v] if isinstance(v, Remote) else v
+        return [(pos, seen(x), out, seen(y), check) for pos, x, out, y, check in calls]
 
     def credit(self, passes: int) -> float:
         """The share of these passes that it had the time to compute since the last ones, at the speed its line proved. An
@@ -210,19 +267,26 @@ class Worker:
         return self.engine_ms + self.unit_ms / self.timing.unit_ms * self.timing.pass_ms(
             s["l1"] - s["l0"], [n], check + 1 if self.last else 0, [draft] if draft and self.last else [])
 
-    def record(self, hop_ms: float, compute_ms: float, n: int = 1, check: int = 0, draft: int = 0, kb: float = 0.0):
+    def record(self, hop_ms: float, compute_ms: float, n: int = 1, check: int = 0, draft: int = 0, kb: float = 0.0,
+               sending_ms: float | None = None):
         """A hop, timed by the router. Its layers cost what the device computed, never less than
         the validator measured itself (a device can look slower than it is, never faster); the rest of
         the hop (network, the validator's own work) is a cost per hop, not per layer, else devices
-        holding few layers would be charged the validator's overhead many times over."""
+        holding few layers would be charged the validator's overhead many times over.
+        sending_ms: on a direct link, what the bytes took on the connection of the device before."""
         compute, rest = min(compute_ms, hop_ms), max(hop_ms - compute_ms, 0.0)
+        if sending_ms is not None:
+            if n > MAX_DRAFT + 1:
+                return
+            self.way_ms = ema(self.way_ms, max(rest - sending_ms, 0.0))
         if n > MAX_DRAFT + 1:  # a prompt: how long its link takes for many bytes
             if kb:
                 self.kb_ms = ema(self.kb_ms or None, max(rest - self.rtt_ms, 0.0) / kb)
             return
         expected = self.compute_ms(n, check, draft) - self.engine_ms
         self.unit_ms = ema(self.unit_ms, max(self.unit_ms * max(compute - self.engine_ms, 0.0) / expected, self.floor_ms))
-        self.rtt_ms = ema(self.rtt_ms, max(rest - self.kb_ms * kb, 0.0))
+        if sending_ms is None:
+            self.rtt_ms = ema(self.rtt_ms, max(rest - self.kb_ms * kb, 0.0))
         self.base_ms = ema(self.base_ms, self.engine_ms + self.rtt_ms)
         self.ms = self.base_ms + self.unit_ms * self.units
 
@@ -237,6 +301,11 @@ class Worker:
         self.stint = took + (self.heard - before) * 1000, expected + self.compute_ms(n, check, draft), passes + 1
         if self.stint[0] > STINT_MS and passes > 20:
             self.slow, self.stint = max(self.stint[0] / self.stint[1], 1.0), (0.0, 0.0, 0)
+
+    @property
+    def net_ms(self) -> float:
+        """What the network takes of a hop to it, on its present line."""
+        return self.base_ms - self.engine_ms if self.way_ms is None else self.way_ms
 
     def describe(self) -> dict:
         s = self.shard
@@ -348,6 +417,16 @@ def shortest_chain(workers: list[Worker]) -> list[Worker] | None:
                 if w.shard["l1"] not in best or cost < best[w.shard["l1"]][0]:
                     best[w.shard["l1"]] = (cost, best[a][1] + [w])
     return best.get(n_layer, (0, None))[1]
+
+
+def crossings(chain: list[Worker]) -> list[tuple[Part, ...]]:
+    """All that goes with a token before each device of a line, and after the last: the parts made so far that a device still reads."""
+    made, cuts = [], [()]
+    for i, w in enumerate(chain[:-1]):
+        made += w.gives
+        read = {p for later in chain[i + 1:] for p in later.takes}
+        cuts.append(tuple(p for p in made if p in read))
+    return [*cuts, ()]
 
 
 def disjoint_chains(workers: list[Worker]) -> list[list[Worker]]:
@@ -527,7 +606,48 @@ class Router:
         return min(w.shard.get("n_seq", self.slots) for w in chain)
 
     def line(self, chain: list[Worker]) -> list[tuple[Device, int, int]]:
-        return [(self.device(w), w.shard["l0"], w.shard["l1"]) for w in chain]
+        return [(replace(self.device(w), rtt_ms=w.engine_ms + w.net_ms), w.shard["l0"], w.shard["l1"]) for w in chain]
+
+    def linked(self, a: Worker, b: Worker) -> int:
+        """The link by which a may hand its states straight to b, the next one of its line. 0: none yet, but they are being linked, if they can."""
+        if "direct" not in self.on or not b.addr or not a.hello.get("direct") or self.dtype(a) != self.dtype(b):
+            return 0
+        if a.way is None or a.way.to is not b:
+            a.way = Way(b)
+        if not a.way.up and not a.way.trying and time.perf_counter() > a.way.retry:
+            a.way.trying = asyncio.create_task(self.link(a, a.way))
+        return a.way.id if a.way.up else 0
+
+    @staticmethod
+    async def blame(a: Worker, b: Worker, e: Exception, x: Remote) -> HopError:
+        """Whose failure it is when b fails on states that a handed to it."""
+        said = e.header if isinstance(e, Refused) else {}
+        if isinstance(e, TimeoutError) or said and said.get("x") != x.digest:
+            return LinkError(a, b, e)
+        if said.get("bad"):  # it says that they cannot be read. We look at them ourselves
+            try:
+                await a.show([(0, None, "h", x._replace(side="y", of=x.parts), 0)])
+            except Exception as why:
+                return HopError(a, why)
+        return HopError(b, e)
+
+    @staticmethod
+    def unlink(a: Worker):
+        if a.way:
+            a.way.up, a.way.retry = False, time.perf_counter() + LINK_RETRY_S
+
+    @staticmethod
+    async def link(a: Worker, way: Way):
+        """Introduces two devices: the same secret for both, then the first calls the second."""
+        both, (host, port) = {"link": next(_ids), "key": secrets.token_hex(32)}, way.to.addr
+        try:
+            await way.to.call({"op": "meet", **both}, timeout=10)
+            h, _ = await a.call({"op": "dial", **both, "host": host, "port": port}, timeout=20)
+            way.id, way.up, way.rtt_ms = both["link"], True, float(h["rtt_ms"])
+        except Exception:  # no way through: the validator goes on carrying the states
+            way.retry = time.perf_counter() + LINK_RETRY_S
+        finally:
+            way.trying = None
 
     def _times(self, chain: list[Worker]) -> tuple[float, float, np.ndarray]:
         key, now = tuple((id(w), w.shard["l0"]) for w in chain), time.perf_counter()
@@ -561,7 +681,7 @@ class Router:
         if now - at > 2:
             kb = [w.kb(self.dtype(w)) for w in chain]
             compute = np.array([[w.compute_ms(n, n - 1) for n in range(1, MAX_DRAFT + 2)] for w in chain])
-            rest = np.array([[w.base_ms - w.engine_ms + n * size * (w.up_ms or w.kb_ms) for n in range(1, MAX_DRAFT + 2)]
+            rest = np.array([[w.net_ms + n * size * (w.up_ms or w.kb_ms) for n in range(1, MAX_DRAFT + 2)]
                              for w, size in zip(chain, kb)])
             draft_ms, line = chain[-1].compute_ms(1, 0, 1) - chain[-1].compute_ms(1), (compute + rest).sum(0)
             compute[-1] += draft_ms * np.arange(MAX_DRAFT + 1).clip(max=2 * self.draft)
@@ -576,7 +696,7 @@ class Router:
             size = math.ceil(n / k)
             compute = [w.compute_ms(size) for w in chain]
             links = [size * w.kb(self.dtype(w)) * w.kb_ms for w in chain]
-            return sum(w.rtt_ms for w in chain) + sum(compute) + sum(links) + (k - 1) * max(compute + links)
+            return sum(w.rtt_ms if w.way_ms is None else w.way_ms for w in chain) + sum(compute) + sum(links) + (k - 1) * max(compute + links)
         # every device must know how to say nothing (out "s", check -1), or a whole answer would come after each piece
         if "chunks" not in self.on or not all(w.shard.get("max_draft") for w in chain):
             return ms(1), 1
@@ -762,9 +882,9 @@ class Router:
                         asyncio.create_task(self._wake(w))
             before, had = timing["decoded"], len(out)
 
-            def owed(but: Worker | None = None):
+            def owed(*but: Worker):
                 if audit is not None:
-                    audit.extend((w, w.shard["l0"], w.shard["l1"], calls, timing["decoded"] - before) for w, calls in log.items() if w is not but)
+                    audit.extend((w, w.shard["l0"], w.shard["l1"], calls, timing["decoded"] - before) for w, calls in log.items() if w not in but)
             run = asyncio.ensure_future(self._run(c, k, ids, out, req, seed, emit, log, timing, hops, organic, stop, kept))
             for w in c:
                 w.runs[k] = run
@@ -787,10 +907,13 @@ class Router:
                     break
                 emit("moved", tokens=len(out))
             except HopError as e:
-                owed(but=e.worker)  # the answer goes on with what the others made
+                between = isinstance(e, LinkError)
+                owed(e.worker, *([e.before] if between else []))  # the answer goes on with what the others made
                 failovers += 1
                 stuck = stuck + 1 if len(out) == had else 0
-                if self.on_failure:
+                if between:  # the validator carries their states again, and will see
+                    self.unlink(e.before)
+                elif self.on_failure:
                     self.on_failure(e.worker, e)
                 emit("failover", worker=e.worker.name, uid=e.worker.uid, error=str(e), tokens=len(out))
                 want = None  # the line asked for is broken: continue on any line
@@ -849,55 +972,92 @@ class Router:
         away: dict[Worker, float] = {}  # s between two passes of a user on a device: validation may use it
         left: dict[Worker, float] = {}
 
+        cuts = crossings(chain)
+
         async def forward(x, pos, check=0, draft=0, min_p=0.0, step=0.0) -> tuple[Spec | None, list[dict]]:
-            """Takes tokens through the line. Returns what its last device says, and the time of each hop."""
-            n, detail, tokens, crossed = len(x), [], x, {}  # crossed: each part that the devices so far gave, by its name
-            for w in chain:
-                dtype = self.dtype(w)
-                if not w.first:
-                    x = Packed.join([crossed[p.name] for p in w.takes], dtype)
-                header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": dtype, "batch": "batching" in self.on}
-                payload = x.tobytes() if w.first else x.data
+            """Takes tokens through the line. Returns what its last device says, and the time of each hop. Two devices that are
+            linked hand the states to each other: the validator only says what to do with them. For a user, it tells all the
+            devices at once, before the states get there."""
+            n, detail, tokens, crossed, at = len(x), [], x, {}, next(_ids)  # crossed: the parts that we have, by name
+            asked = {"check": check, "draft": draft, "min_p": min_p, "step": step}
+            direct = [0, *(self.linked(a, b) for a, b in zip(chain, chain[1:])), 0]  # before each device, and after it
+            given, ours = "", False  # digest of the states on their way to the next device, and whether we carry them after all
+
+            def order(i: int) -> tuple[dict, bytes]:
+                """What a device has to do, and the tokens it needs for it."""
+                w = chain[i]
+                h = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": self.dtype(w), "batch": "batching" in self.on}
+                if direct[i] or direct[i + 1]:
+                    h |= {"pass": at, "from": direct[i], "to": direct[i + 1]}
+                    h |= ({"got": cuts[i]} if cuts[i] != w.takes else {}) | ({"send": cuts[i + 1]} if cuts[i + 1] != w.gives else {})
                 if w.last:
-                    header["out"] = "s" if room else "k"
-                    if room:
-                        header |= (asked := {"check": check, "draft": draft, "min_p": min_p, "step": step}) | {
-                            "temperature": req.temperature, "seed": seed}
-                        payload += b"" if w.first else tokens.tobytes()
-                if user:
-                    if w in left:
-                        away[w] = ema(away.get(w), time.perf_counter() - left.pop(w))
-                    w.users[k] = 0.0
-                async with (contextlib.nullcontext() if user else
-                            w.between_users(w.compute_ms(n, max(check, 0), 2 * (w.last and draft > 0)) / 1000, header["batch"])):
-                    queued = bool(w.pending)  # frames of other requests ahead of this one: the hop time includes waiting
-                    t0 = time.perf_counter()
-                    try:
-                        # a decode hop that waits behind other requests (a prompt being read takes long) gets more time
-                        h, body = await w.call(header, payload, timeout=120 if prompt or queued else 20)
-                        if w.last:
-                            y = np.frombuffer(body, np.float32)
-                            spec = read_last(y, header["out"], check, draft)
-                        else:
-                            y = Packed(body, dtype, w.gives).check(n)
-                            crossed |= {s.parts[0].name: s for s in y.split()}
-                    except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
-                        raise HopError(w, e) from e
-                dt = (time.perf_counter() - t0) * 1000
-                alone, drafted = h.get("b", 1) == 1, sum(rounds([asked], [y])) if w.last and room else 0
-                w.answered(t0, n, max(check, 0), drafted)
-                if user and not prompt:
-                    left[w] = time.perf_counter()
-                    w.users[k] = left[w] + away[w] + LATE * (away[w] + dt / 1000) if w in away else 0.0
-                    w.let_in()
-                w.work.append((time.time(), min(dt, float(h.get("ms") or dt)) / h.get("b", 1)))
-                if log is not None:
-                    log.setdefault(w, []).append((pos, x, header["out"], y, check))
-                if not queued and alone and (check >= 0 or n > MAX_DRAFT + 1):  # a small piece of prompt has no scores
-                    w.record(dt, h["ms"], n, max(check, 0), drafted, 0 if w.last else len(body) / 1024)
-                if not prompt:
-                    hops[w].append((dt, h["ms"]))
-                detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
+                    h |= {"out": "s", **asked, "temperature": req.temperature, "seed": seed} if room else {"out": "k"}
+                return h, tokens.tobytes() if w.first or w.last and room else b""
+            # a decode hop that waits behind other requests (a prompt being read takes long) gets more time
+            ahead = {i: asyncio.ensure_future(w.call(*order(i), timeout=120 if prompt or w.pending else 20))
+                     for i, w in enumerate(chain) if user and direct[i]}
+            for call in ahead.values():
+                call.add_done_callback(lambda t: t.cancelled() or t.exception())  # one that fails before its turn says so then
+            try:
+                for i, w in enumerate(chain):
+                    before, after, carried, ours, x = direct[i], direct[i + 1], ours, False, tokens
+                    if before:
+                        x = Remote(at, "x", given, n, self.dtype(w), cuts[i], w.takes)
+                    elif not w.first:
+                        x = Packed.join([crossed[p.name] for p in (cuts[i] if after else w.takes)], self.dtype(w))
+                    header, payload = order(i)
+                    if isinstance(x, Packed):
+                        payload, x = x.data + payload, x.pick(w.takes)
+                    if user:
+                        if w in left:
+                            away[w] = ema(away.get(w), time.perf_counter() - left.pop(w))
+                        w.users[k] = 0.0
+                    async with (contextlib.nullcontext() if user else
+                                w.between_users(w.compute_ms(n, max(check, 0), 2 * (w.last and draft > 0)) / 1000, header["batch"])):
+                        queued = len(w.pending) > (i in ahead)  # frames of other requests ahead of this one: the hop time includes waiting
+                        t0 = time.perf_counter()
+                        try:
+                            h, body = await (ahead[i] if i in ahead else w.call(header, payload, timeout=120 if prompt or queued else 20))
+                            if before and h.get("x") != given:
+                                raise Refused({**h, "error": "it did not get what the device before says it sent"})
+                            if w.last:
+                                y = np.frombuffer(body, np.float32)
+                                spec = read_last(y, header["out"], check, draft)
+                            elif after and h.get("sent"):
+                                given = str(h["y"])
+                                y = Remote(at, "y", given, n, header["dtype"], cuts[i + 1], w.gives)
+                            else:
+                                y = Packed(body, header["dtype"], cuts[i + 1] if before or after else w.gives).check(n)
+                                crossed |= {s.parts[0].name: s for s in y.split()}
+                                if after:  # it could not reach the next one: its states go on through us
+                                    self.unlink(w)
+                                    if i + 1 in ahead:
+                                        given, ours = digest(body), True
+                                        await chain[i + 1].ws.send_bytes(pack({"op": "states", "pass": at}, body))
+                                    else:
+                                        direct[i + 1] = 0
+                                y = y.pick(w.gives)
+                        except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
+                            raise (await self.blame(chain[i - 1], w, e, x) if before and not carried else HopError(w, e)) from e
+                    dt = (time.perf_counter() - t0) * 1000
+                    alone, drafted = h.get("b", 1) == 1, sum(rounds([asked], [y])) if w.last and room else 0
+                    w.answered(t0, n, max(check, 0), drafted)
+                    if user and not prompt:
+                        left[w] = time.perf_counter()
+                        w.users[k] = left[w] + away[w] + LATE * (away[w] + dt / 1000) if w in away else 0.0
+                        w.let_in()
+                    w.work.append((time.time(), min(dt, float(h.get("ms") or dt)) / h.get("b", 1)))
+                    if log is not None:
+                        log.setdefault(w, []).append((pos, x, header["out"], y, check))
+                    if not queued and alone and (check >= 0 or n > MAX_DRAFT + 1):  # a small piece of prompt has no scores
+                        sending = n * row_bytes(header["dtype"], cuts[i]) / 1024 * chain[i - 1].up_ms if before else None
+                        w.record(dt, h["ms"], n, max(check, 0), drafted, 0 if w.last else len(body) / 1024, sending)
+                    if not prompt:
+                        hops[w].append((dt, h["ms"]))
+                    detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
+            finally:
+                for call in ahead.values():
+                    call.cancel()
             return spec, detail
 
         while len(out) < req.max_tokens:
@@ -991,6 +1151,7 @@ def make_app(router: Router) -> FastAPI:
         await ws.accept()
         hello, _ = unpack(await ws.receive_bytes())
         w = Worker(ws, hello)
+        w.opened(ws.client.host if ws.client else "")
         s = w.shard
         print(f"+ {w.name} ({hello['device']}, {s and s['engine']}) layers {s and [s['l0'], s['l1']]}", flush=True)
         await router.pump(w)

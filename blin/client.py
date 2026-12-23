@@ -366,7 +366,7 @@ async def run(a, view: View):
 
     while True:
         try:
-            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3)
+            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3, port=a.port)
         except Exception as e:
             print(f"connection lost: {type(e).__name__}: {e}", flush=True)
             view.say("Connection lost", "This computer tries to come back.")
@@ -456,6 +456,8 @@ def main():
     ap.add_argument("--name", help="name shown on the network (default: Mac, Raspberry Pi or Linux PC)")
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU of a Mac")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: all cores)")
+    ap.add_argument("--port", type=int, default=0, help="a port of this machine that can be reached from the internet: the machines "
+                                                       "of its line then talk to it directly, which is faster")
     ap.add_argument("--version", action="version", version=f"BLIN {VERSION}")
     ap.add_argument("--validator", help="wss://HOST/ws, to skip looking the validator up on chain")
     a = ap.parse_args()

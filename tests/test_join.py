@@ -115,7 +115,7 @@ terminal.find_validator, terminal.serve, terminal.join, terminal.download = find
 terminal.get, terminal.capabilities = lambda url: {"model": "m", "quant": "q", **EMPTY, "n_layer": 1}, lambda *a: {}
 terminal.asyncio = Namespace(**{**vars(asyncio), "sleep": lambda s: pause(0)})
 try:
-    asyncio.run(terminal.run(Namespace(plain=True, name="Test", memory=512, cpu=True, threads=1, validator=None), terminal.View(True, "Test")))
+    asyncio.run(terminal.run(Namespace(plain=True, name="Test", memory=512, cpu=True, threads=1, validator=None, port=0), terminal.View(True, "Test")))
 except KeyboardInterrupt:
     pass
 

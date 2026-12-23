@@ -72,11 +72,17 @@ class Limits:
         self.clients[who] = busy - 1, tokens - used, time.time()
 
 
-def client(r: HTTPConnection) -> str:
-    """Where a request comes from. A proxy on this computer (the tunnel) says it for others, nobody else can."""
+def address(r: HTTPConnection) -> str:
+    """Where a connection comes from. A proxy on this computer (the tunnel) says it for others, nobody else can."""
     host = r.client.host if r.client else ""
     if host in ("127.0.0.1", "::1"):
         host = r.headers.get("cf-connecting-ip") or r.headers.get("x-forwarded-for", host).split(",")[-1].strip()
+    return host
+
+
+def client(r: HTTPConnection) -> str:
+    """Who a request comes from."""
+    host = address(r)
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:

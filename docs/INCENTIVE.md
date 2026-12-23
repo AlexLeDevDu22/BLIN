@@ -284,6 +284,9 @@ brackets are its own tests.
 | Get an honest device banned, with texts that suit no chip | A small error counts on our own questions only; tokens that look alike are left out of the measure | `tests/test_attacks.py` (`frame`), `tests/test_audit.py` |
 | Serve an impostor validator | Both sides prove their hotkey; a device obeys nobody before that, and serves only a validator with a permit. The phone app checks the https address that its validator wrote on chain | `tests/test_attacks.py` (`impostor`) |
 | Go offline mid-generation | Failover to another line from the tokens already made. A device that goes silent without leaving is left after 5 s without a pong | `tests/test_subnet.py`, `tests/test_silent.py` |
+| Hide what went straight from one device to the next, or show something else when an audit asks | Both ends of a direct link tell the digest of the states for each pass. States that are not shown, or that do not match, are never paid, nor anything unchecked before them, and the device goes back on probation | `tests/test_attacks.py` (`hide_the_states`), `tests/test_links.py` |
+| Harm a neighbour over a direct link: say that it sent something else, or something that cannot be read | When two neighbours disagree, nobody is blamed and their states go through the validator again, which sees for itself. It looks at states said to be unreadable before it blames anyone | `tests/test_links.py` |
+| Listen to a direct link, or speak in the place of a neighbour | Encrypted and authenticated with a secret that the validator gives to both ends; a device only calls the address the validator sees | `tests/test_links.py` |
 | Earn a lot, then stop, and live on the last weights | Scores fade; when nobody earns, the weight goes to the owner of the subnet, which burns it | `tests/test_attacks.py` (`old_weights`) |
 | Weight copying | Commit-reveal; weights are stable by design, so copying stays possible | accepted limit (§7) |
 

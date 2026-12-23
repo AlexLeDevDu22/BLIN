@@ -96,7 +96,7 @@ async def run(a):
                   f"model {frame['model']} {frame['quant']}", flush=True)
 
         try:
-            await serve(url, hello, holder, headers, welcome, stop_after_errors=3)
+            await serve(url, hello, holder, headers, welcome, stop_after_errors=3, port=a.port)
         except Exception as e:  # unreachable or untrusted validator: look it up on chain again
             print(f"validator {url}: {type(e).__name__} {e}", flush=True)
             await asyncio.sleep(5)
@@ -111,6 +111,8 @@ def main():
     ap.add_argument("--label", help="name shown on the dashboard (default: host name)")
     ap.add_argument("--mem-mib", type=float, help="memory given to BLIN (default: the container's limit, "
                                                    "or half of this machine's memory)")
+    ap.add_argument("--port", type=int, default=0, help="a port of this machine that can be reached from the internet: the other "
+                                                       "machines of its line then send it their results directly, which makes it faster")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: the cores available)")
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU")
     ap.add_argument("--like", help="SIMULATION ONLY: take the time of another device for every pass: cpu or gpu, as "

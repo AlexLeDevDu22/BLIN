@@ -31,7 +31,7 @@ billion tokens a day. This is a calculation, with its formula and its limits: [d
 - machines join with their key, are measured, and receive the layers they can hold and compute in time;
 - several answers cross a line at once, and an answer goes on when a machine disappears;
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
-- each of the 27 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
+- each of the 30 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
 - programs use it through an API compatible with OpenAI's.
 
 The next stage is a model that no machine of the line could hold. The engine we build on (llama.cpp) already knows the

@@ -44,6 +44,7 @@ from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MODELS, crossing, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, keep, line_slots, plan, shard_mib, units, value
+from blin.links import Remote
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
@@ -367,6 +368,7 @@ class Validator:
         w = Worker(ws, {**hello, "shard": None})  # whatever it holds, it is measured and assigned again
         if self.prof["moe"]:
             w.timing = Timing("moe")
+        w.opened(api.address(ws))
         w.hotkey, w.uid = hk, self.uids[hk]
         s = self.score(w)
         s.uid, s.name, s.device = w.uid, w.name, hello.get("device", "")
@@ -793,7 +795,20 @@ class Validator:
                 self.event(f"{w.name} answers faster than its line proved it can: {1 - share:.0%} of this work is not paid", "warn", uid=w.uid)
         s.unseen += work
         if RNG.random() * s.unseen < work:
+            if any(isinstance(v, Remote) for _, x, _, y, _ in calls for v in (x, y)):
+                calls = asyncio.ensure_future(self.shown(w, s, calls))  # at once: the device does not keep them for long
+                calls.add_done_callback(lambda t: t.cancelled() or t.exception())
             s.sample = w, l0, l1, calls, entry
+
+    async def shown(self, w: Worker, s: Score, calls: list) -> list:
+        """The states of a request that did not go through us, as the device kept them. One that does not show them is not paid
+        for anything we have not checked, and has to prove itself again: hiding a request is never worth more than being caught."""
+        try:
+            return await w.show(calls)
+        except Exception as e:
+            s.released, s.streak, s.sample, s.unseen = s.earned, 0, None, 0.0
+            self.event(f"{w.name} does not show the states of a request drawn for an audit ({e}): its unchecked work is not paid", "warn", uid=w.uid)
+            raise
 
     def draw(self) -> Score | None:
         """Whose work the auditor looks at next: the paid device whose last audit is the oldest, or a device on probation,
@@ -813,8 +828,13 @@ class Validator:
         nothing else changes: no request is refused, and no work escapes the draw."""
         while True:
             if s := self.draw():
-                work, s.sample, s.unseen, s.drawn_at = s.sample, None, 0.0, time.time()
-                await self.audit(s, *work)
+                (w, l0, l1, calls, entry), s.sample, s.unseen, s.drawn_at = s.sample, None, 0.0, time.time()
+                if asyncio.isfuture(calls):
+                    try:
+                        calls = await calls
+                    except Exception:  # dealt with in `shown`
+                        continue
+                await self.audit(s, w, l0, l1, calls, entry)
                 continue
             self.unseen.clear()
             try:

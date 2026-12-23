@@ -2,8 +2,9 @@
 
 What goes from the layers of a device to those of the next is a set of parts, so many numbers per token each: one vector, the
 hidden state, for most models; four for DeepSeek V4; the hidden state and the residuals of past blocks for Kimi K3. The engine
-finds them in the graph of the model (engines/llamacpp/llama-blin.cpp). A device only sends what it made: the validator keeps
-every part of a pass by name, and gives each device those that its layers read.
+finds them in the graph of the model (engines/llamacpp/llama-blin.cpp). Through the validator, a device only sends what it made:
+the validator keeps every part of a pass by name, and gives each device those that its layers read. On a direct link
+(blin/links.py) a device also sends on the older parts that those after it still read.
 
 They travel as int8, each group of 32 values with its scale: 1,088 bytes per token for a 1024-wide model. Over
 three cuts of Qwen3.5-0.8B the answers are as close to the full-precision model as with float16, twice as large (same
@@ -117,6 +118,13 @@ class Packed(NamedTuple):
             res.append(Packed(self.data[at:end], self.dtype, (p,)))
             at = end
         return res
+
+    def pick(self, parts: tuple[Part, ...]) -> "Packed":
+        """Some of its parts, in this order."""
+        if parts == self.parts:
+            return self
+        by = {s.parts[0]: s for s in self.split()}
+        return Packed.join([by[p] for p in parts], self.dtype)
 
     def check(self, n: int) -> "Packed":
         """Refuses what no honest device sends. A value that is not finite shows in the scale of its group."""
