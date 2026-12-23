@@ -76,11 +76,33 @@ const lost = () => g.down.flatMap((d, i) => d ? [i] : []), out = {{}};
 play(2); on.pointerdown(at(190)); on.pointermove(at(300)); on.pointermove(at(470)); on.pointerup(at(470));
 out.slashed = lost(); const n = said.length; play(1.5); out.waited = said.length === n; play(4); out.back = lost(); out.went = said.length > n;
 on.pointerdown(at(540)); on.pointerup(at(540)); out.liar = g.wrongFrom() + "," + lost(); play(9); out.after = lost();
-out.score = ["lost", "liars"].map((k) => made[k].textContent); out.wrong = said.filter((s) => s.className).length;
+out.wrong = said.filter((s) => s.className).length;
 out.right = said.filter((s) => !s.className).every((s, i) => s.textContent === TEXT[i % TEXT.length] + " ");
 console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
     assert out.pop("wrong") > 3
-    assert out == {"slashed": [2, 3, 4], "waited": True, "back": [], "went": True, "liar": "-1,5", "after": [], "score": ["3", "1"], "right": True}, out
+    assert out == {"slashed": [2, 3, 4], "waited": True, "back": [], "went": True, "liar": "-1,5", "after": [], "right": True}, out
+
+
+def test_steps():
+    """One push, small or large, takes the page to its next stop: its momentum does not go further, and the page never rests between two stops."""
+    out = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"""
+const {{pushes, Way}} = await import("{SITE}/steps.js");
+let seed = 1; const any = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+// a finger on a trackpad: it speeds up, then its momentum dies slowly. speed in pixels per ms, from t0 to t1
+const flick = (t0, speed, t1 = 1e9) => {{ const l = []; for (let t = t0, v = 1; t < t1 && v > 0.012;) {{ const d = 8 + any() * 17; t += d; v = speed * (t - t0 < 60 ? (t - t0) / 60 : Math.exp((t0 + 60 - t) / 400)); l.push([Math.round(v * d * (0.8 + any() * 0.4)), t]); }} return l; }};
+const read = (events) => {{ const push = pushes(); return events.map(([d, t, stuck]) => push(d, t, stuck)).filter(Boolean).join(); }}, up = (l) => l.map(([d, t]) => [-d, t]);
+const even = (n, delta, every) => [...Array(n).keys()].map((i) => [delta, i * every]), stalled = flick(0, 3); const cut = stalled.findIndex(([, t]) => t > 300), end = stalled.findIndex(([, t]) => t > 520);
+stalled.splice(cut, end - cut, [stalled.slice(cut, end).reduce((s, [d]) => s + d, 0), stalled[end - 1][1], true]);
+const many = (make) => [...new Set([...Array(200).keys()].map((i) => read(make(i))))].join(" or ");
+const out = {{
+  gentle: many(() => flick(0, 0.3)), strong: many(() => flick(0, 6)), two: many(() => [...flick(0, 3, 600), ...flick(600, 3)]), quick: many(() => [...flick(0, 3, 500), ...flick(500, 4)]), back: many(() => [...flick(0, 3, 500), ...up(flick(500, 2))]),
+  notch: read([[100, 0]]), mac: read([[4, 0]]), roll: read(even(6, 100, 60)), notches: read(even(3, 100, 400)), slow: read(even(50, 2, 16)), held: read(even(150, 20, 16)), stalled: read(stalled),
+}};
+const run = (way, s) => {{ for (let t = 0; t < s; t += 1 / 60) way.step(1 / 60); return way.moving ? "moving" : way.to; }}, way = new Way(1, () => 4.6);
+way.go(2); out.first = run(way, 2.2); way.go(3); run(way, 0.3); const k = way.k; way.go(2); out.turned = [Math.abs(way.k - (1 - k)) < 1e-9, run(way, 2.2)]; way.go(3); run(way, 0.4); way.go(4); run(way, 0.4); way.go(5); out.far = run(way, 2.2);
+console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
+    assert out == {"gentle": "1", "strong": "1", "two": "1,1", "quick": "1,1", "back": "1,-1", "notch": "1", "mac": "1", "roll": "1", "notches": "1,1,1", "slow": "1", "held": "1,1,1", "stalled": "1",
+                   "first": 2, "turned": [True, 2], "far": 5}, out
 
 
 def test_place():
@@ -120,6 +142,6 @@ def test_giants_doc():
 
 
 if __name__ == "__main__":
-    for test in (test_model, test_page, test_game, test_place, test_land, test_giants_doc):
+    for test in (test_model, test_page, test_game, test_steps, test_place, test_land, test_giants_doc):
         test()
         print("ok", test.__name__)

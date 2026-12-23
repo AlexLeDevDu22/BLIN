@@ -21,7 +21,7 @@
 <link rel="modulepreload" href="giants.js">
 <link rel="modulepreload" href="stops.js">
 <link rel="modulepreload" href="streams.js">
-<link rel="modulepreload" href="fly.js">
+<link rel="modulepreload" href="steps.js">
 <link rel="modulepreload" href="break.js">
 <link rel="modulepreload" href="chain.js">
 <script src="site.js" type="module"></script>
@@ -45,10 +45,13 @@
 </div></section>
 
 <section data-scene="giant" id="how"><div class="pin">
-  <div class="turn"><h2>2.78 trillion parameters.</h2>
-    <p>Kimi K3.1 Pro, the largest open AI we know of. Count them, one each second: it takes you <b>88,000 years</b>.</p></div>
-  <div class="turn"><h2>A graphics card holds this much.</h2>
-    <p>5 layers out of 93. Alone, it can do nothing with them.</p></div>
+  <h2>2.78 trillion parameters.</h2>
+  <p>Kimi K3.1 Pro, the largest open AI we know of. Count them, one each second: it takes you <b>88,000 years</b>.</p>
+</div></section>
+
+<section data-scene="card"><div class="pin">
+  <h2>A graphics card holds this much.</h2>
+  <p>5 layers out of 93. Alone, it can do nothing with them.</p>
 </div></section>
 
 <section data-scene="cut"><div class="pin">
@@ -57,30 +60,23 @@
 </div></section>
 
 <section data-scene="line"><div class="pin">
-  <div class="turn" id="one"><h2>Every word crosses them all.</h2>
-    <ol id="stops">
-      <li><b>7,168 numbers</b><canvas></canvas><p>That is a word, for the giant. Each layer changes them, and the meaning gets sharper.</p></li>
-      <li><b>16 experts out of 896</b><canvas></canvas><p>Each layer wakes only the ones that this word needs.</p></li>
-      <li><b>141 GB read</b><canvas></canvas><p>For one word, along the whole line. Each square is one GB of the giant.</p></li>
-      <li><b>1 layer out of 93</b><canvas></canvas><p>A gaming PC holds this one, and is paid for it.</p></li>
-      <li><b>7.6 KB</b><canvas></canvas><p>All that travels to the next machine. The jump takes about 18&nbsp;ms.</p></li>
-      <li><b>4 guesses on board</b><canvas></canvas><p>A small model bets on the next words. The giant checks them in the same trip, and keeps the right ones.</p></li>
-      <li><b>Computed again</b><canvas></canvas><p>The network checks a part of the work. Whoever cheats is not paid.</p></li>
-    </ol>
-    <p class="answer">No machine could have written this <span id="word">alone.</span></p></div>
-  <div class="turn" id="many"><h2>And they never stop.</h2>
-    <p>While one works on your word, the others work on someone else’s.</p></div>
+  <h2>Every word crosses them all.</h2>
+  <ol id="stops">
+    <li><b>7,168 numbers</b><canvas></canvas><p>That is a word, for the giant. Each layer changes them, and the meaning gets sharper.</p></li>
+    <li><b>16 experts out of 896</b><canvas></canvas><p>Each layer wakes only the ones that this word needs.</p></li>
+    <li><b>141 GB read</b><canvas></canvas><p>For one word, along the whole line. Each square is one GB of the giant.</p></li>
+    <li><b>1 layer out of 93</b><canvas></canvas><p>A gaming PC holds this one, and is paid for it.</p></li>
+    <li><b>7.6 KB</b><canvas></canvas><p>All that travels to the next machine. The jump takes about 18&nbsp;ms.</p></li>
+    <li><b>4 guesses on board</b><canvas></canvas><p>A small model bets on the next words. The giant checks them in the same trip, and keeps the right ones.</p></li>
+    <li><b>Computed again</b><canvas></canvas><p>The network checks a part of the work. Whoever cheats is not paid.</p></li>
+  </ol>
+  <p class="answer">No machine could have written this <span id="word">alone.</span></p>
 </div></section>
 
 <section data-scene="break"><div class="pin">
   <h2>Try to break it.</h2>
   <p id="broken" role="status">It is writing for someone. <b>Slash the machines</b>, or tap one to make it lie.</p>
   <p id="reply" aria-hidden="true"></p>
-  <dl>
-    <div><dt>machines lost</dt><dd id="lost">0</dd></div>
-    <div><dt>liars caught</dt><dd id="liars">0</dd></div>
-    <div><dt>words written</dt><dd id="words">0</dd></div>
-  </dl>
   <p class="actions"><button class="button quiet" id="unplug">Unplug one</button><button class="button quiet" id="lie">Make one lie</button></p>
 </div></section>
 
@@ -140,7 +136,9 @@
 </div></section>
 
 </main>
-<canvas id="blade" aria-hidden="true" width="1" height="1"></canvas>
+<nav id="rail" aria-label="The steps of this page"></nav>
+<p id="cue" aria-hidden="true">Scroll</p>
+<canvas id="blade" aria-hidden="true" hidden></canvas>
 <dialog id="film" aria-label="The film"><video id="movie" controls playsinline preload="none" poster="share.jpg"></video><form method="dialog"><button class="button quiet">Close</button></form></dialog>
 </body>
 </html>
