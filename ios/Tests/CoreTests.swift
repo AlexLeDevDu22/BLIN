@@ -48,6 +48,13 @@ struct CoreTests {
         // a value that is not finite shows in the scale of its group, where the validator looks
         let broken: [Float] = Numbers.int8.read(written(.int8, [Float.nan] + x.dropFirst()), count: 64)
         #expect(broken[..<32].allSatisfy { $0.isNaN } && broken[32...].allSatisfy { $0.isFinite })
+
+        // two parts of two tokens: one after the other on the wire, side by side for the engine
+        let parts = [Part(name: "a", width: 64), Part(name: "b", width: 4)], rows: [Float] = (0..<136).map { Float($0 * 37 % 101 - 50) / 7 }
+        let both = rows.withUnsafeBufferPointer { Numbers.int8.write($0, parts) }
+        #expect(both.count == 2 * Numbers.int8.bytes(parts) && both.hex == "332b0e2b0e2b332b81df3d9af856b41270cd2b89e745a2005ebb1977d53390ee4caa0866c3217fdc3c96f656b0106fca2984e3439efd5db71777d1318beb4ba50565bf1f7fd939936dc72781e1419bfb5bb51575cf2f89e949a30362bd1d7cd73691f050aa0a6ac42481df3d9af856b41270cd2b89e745a2005ebb1977d53390ee4caa0866c3217f6edb36bf25499240254992c06edb363f000000c025495240b76dbbc0254912bf")
+        let again = Numbers.int8.read(both, parts, count: 2)
+        #expect(zip(again, rows).allSatisfy { abs($0 - $1) < 0.03 } && again[64..<68] == rows[64..<68] && again[132...] == rows[132...])
     }
 
     /// The same times as blin/timing.py, and the same groups as Batcher in blin/worker.py.

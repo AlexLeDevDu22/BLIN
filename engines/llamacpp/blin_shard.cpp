@@ -1,8 +1,13 @@
 // blin-shard: the BLIN engine (blin_engine.h) as a program, driven over stdin/stdout by blin/engines.py. One request at a time:
 //   "I\n"          -> "OK 9\n" + n_embd n_vocab n_layer l0 l1 first last max_draft drafts   (as float32)
+//   "P\n"          -> "OK n\n" + n bytes of JSON: what the shard takes and gives per token, {"in": [[name, width, ids], ...],
+//                     "out": [...]}
+//   "C\n"          -> "OK n\n" + n bytes of JSON: for the token table, for each layer of the model, then for its output head with
+//                     the draft head, [bytes of weights, bytes of caches, bytes of weights read per token, [what crosses the
+//                     cut before it, [] if it cannot be cut there]]
 //   "B jobs\n"     a pass of several sequences: for each job a line
 //        "seq pos n in out check draft min_p step temperature seed\n"
-//        in: t = n int32 token ids (first shard), h = n*n_embd float32 hidden states, b = both, hidden states first
+//        in: t = n int32 token ids (first shard), h = n*w_in 4-byte numbers from the shards before, b = both, the ids last
 //        out, check, draft...: blin_engine.h
 //        then their inputs, in the same order
 //                  -> "OK n1 n2 ...\n" + for each job n float32, or if n < 0 an error message of -n bytes
@@ -14,12 +19,27 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 static void reply(const float * v, size_t n) {
     printf("OK %zu\n", n);
     fwrite(v, sizeof(float), n, stdout);
     fflush(stdout);
+}
+
+static void reply(const std::string & text) {
+    printf("OK %zu\n", text.size());
+    fwrite(text.data(), 1, text.size(), stdout);
+    fflush(stdout);
+}
+
+static std::string json(const std::vector<blin_part> & parts, int n) {
+    std::string s;
+    for (int i = 0; i < n; ++i) {
+        s += (i ? ",[\"" : "[\"") + std::string(parts[i].name) + "\"," + std::to_string(parts[i].width) + "," + std::to_string(parts[i].ids) + "]";
+    }
+    return "[" + s + "]";
 }
 
 static void fail(const char * msg) {
@@ -65,15 +85,25 @@ int main(int argc, char ** argv) {
             reply(&ok, 1);
             continue;
         }
-        // shortcut: the requests of the version before (one sequence, "F seq pos n in out" and "R seq"), for a validator
-        // still running while its engine is rebuilt. To remove once every validator has restarted.
-        if (op == 'R') {
-            const float ok = (float) blin_trim(e, atoi(line + 1), -1);
-            reply(&ok, 1);
+        if (op == 'P') {
+            std::vector<blin_part> parts(256);
+            const std::string in = json(parts, blin_parts(e, 0, parts.data(), (int) parts.size()));
+            const std::string out = json(parts, blin_parts(e, 1, parts.data(), (int) parts.size()));
+            reply("{\"in\":" + in + ",\"out\":" + out + "}");
             continue;
         }
-        const bool old = op == 'F';
-        const int n_jobs = old ? 1 : op == 'B' ? atoi(line + 1) : 0;
+        if (op == 'C') {
+            std::vector<blin_part> parts(256);
+            std::string s;
+            for (int il = -1; il <= f.n_layer; ++il) {
+                blin_cost c;
+                const int n = blin_layer(e, il, &c, parts.data(), (int) parts.size());
+                s += (s.empty() ? "[" : ",[") + std::to_string(c.weights) + "," + std::to_string(c.memory) + "," + std::to_string(c.reads) + "," + json(parts, n) + "]";
+            }
+            reply("[" + s + "]");
+            continue;
+        }
+        const int n_jobs = op == 'B' ? atoi(line + 1) : 0;
         if (n_jobs < 1 || n_jobs > 1024) {
             fail("unknown request");
             continue;
@@ -87,10 +117,6 @@ int main(int argc, char ** argv) {
         for (int j = 0; good && j < n_jobs; ++j) {
             blin_job & b = jobs[j];
             unsigned long long seed = 0;
-            if (old) {
-                good = sscanf(line + 1, "%d %d %d %c %c", &b.seq, &b.pos, &b.n, &in[j], &b.out) == 5 && b.n > 0 && b.n <= n_ctx;
-                break;
-            }
             good = fgets(line, sizeof line, stdin) &&
                    sscanf(line, "%d %d %d %c %c %d %d %f %f %f %llu", &b.seq, &b.pos, &b.n, &in[j], &b.out, &b.check, &b.draft,
                           &b.min_p, &b.step, &b.temperature, &seed) == 11 &&
@@ -106,7 +132,7 @@ int main(int argc, char ** argv) {
             b.tok = nullptr;
             b.emb = nullptr;
             if (in[j] != 't') {
-                emb[j].resize((size_t) b.n * f.n_embd);
+                emb[j].resize((size_t) b.n * f.w_in);
                 good = fread(emb[j].data(), sizeof(float), emb[j].size(), stdin) == emb[j].size();
                 b.emb = emb[j].data();
             }
@@ -119,10 +145,6 @@ int main(int argc, char ** argv) {
         if (!good) break;
 
         blin_run(e, jobs.data(), n_jobs);
-        if (old && jobs[0].error) {
-            fail(jobs[0].error);
-            continue;
-        }
         printf("OK");
         for (const blin_job & b : jobs) printf(" %lld", b.error ? -(long long) strlen(b.error) : (long long) b.n_y);
         printf("\n");

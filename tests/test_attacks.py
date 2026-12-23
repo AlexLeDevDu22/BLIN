@@ -4,6 +4,7 @@ code: uv run python tests/test_attacks.py"""
 
 import asyncio
 import itertools
+import json
 import random
 import re
 import sys
@@ -31,7 +32,7 @@ from blin.miner import handshake
 from blin.planner import CTX_PER_SEQ, SLOTS, capacity, depth, plan
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker
 from blin.validator import JOIN_GAIN, PROBATION, RETRY_S, Score, Validator
-from blin.wire import pack
+from blin.wire import pack, vector
 from test_speculation import Pipe
 
 MODEL, QUANT, WORDS = "qwen3.5-0.8b", "Q8_0", list(range(100, 200))
@@ -44,7 +45,7 @@ class Device(Worker):
 
     def __init__(self, name, l0, l1, line=0, unit_ms=1.0, mem_mib=2000):
         super().__init__(None, {"name": name, "mem_mib": mem_mib, "shard": {"model": MODEL, "quant": QUANT, "engine": "fake", "n_layer": 24,
-                         "l0": l0, "l1": l1, "n_embd": 1024, "n_seq": SLOTS, "first": l0 == 0, "last": l1 == 24, "ms_per_token": 1.0}})
+                         "l0": l0, "l1": l1, "n_embd": 1024, "in": vector(l0, 24, 1024), "out": vector(l1, 24, 1024), "n_seq": SLOTS, "first": l0 == 0, "last": l1 == 24, "ms_per_token": 1.0}})
         self.uid = self.hotkey = name
         self.line, self.passes, self.leaves, self.unit_ms = line, 0, None, unit_ms
 
@@ -162,9 +163,12 @@ async def abort():
 async def lie_about_the_shard():
     """Say that it holds something else than what it was given, the output head for instance, which pays for 16 layers."""
     v = network()
-    good = Device("a", 0, 12).shard
+    good = json.loads(json.dumps(Device("a", 0, 12).shard))  # as it arrives
     v.check_shard(good, 0, 12, SLOTS)
-    for lie in ({"l1": 24}, {"l0": 4}, {"last": True}, {"quant": "Q4_0"}, {"model": "tiny"}, {"n_seq": 1}):
+    old = {k: x for k, x in good.items() if k not in ("in", "out")}
+    v.check_shard(old, 0, 12, SLOTS)
+    assert old == good, "what an older client does not say is filled in"
+    for lie in ({"l1": 24}, {"l0": 4}, {"last": True}, {"quant": "Q4_0"}, {"model": "tiny"}, {"n_seq": 1}, {"out": [["l_out-11", 64]]}, {"in": good["out"]}):
         try:
             v.check_shard(good | lie, 0, 12, SLOTS)
         except ValueError:

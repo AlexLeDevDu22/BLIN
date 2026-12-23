@@ -10,11 +10,12 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import MAX_DRAFT  # noqa: E402
 from blin.router import Copy, Router, Worker  # noqa: E402
+from blin.wire import vector  # noqa: E402
 from blin.worker import rounds  # noqa: E402
 
 
 def shard(l0, l1, n=24):
-    return {"l0": l0, "l1": l1, "n_layer": n, "n_embd": 1024, "first": l0 == 0, "last": l1 == n, "ms_per_token": 1.0}
+    return {"l0": l0, "l1": l1, "n_layer": n, "n_embd": 1024, "in": vector(l0, n, 1024), "out": vector(l1, n, 1024), "first": l0 == 0, "last": l1 == n, "ms_per_token": 1.0}
 
 
 def line(rtt_ms: float, unit_ms: float, gpu=True) -> list[Worker]:

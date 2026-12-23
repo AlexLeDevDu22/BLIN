@@ -205,7 +205,8 @@ import os
             let ms = try await shard.benchmark(), i = shard.info
             (self.shard, assigned, layers, speed) = (shard, (l0, l1, context, slots), l0..<l1, ms)
             batcher = Batcher(layers: l1 - l0, last: i.last != 0, slots: slots)
-            reply["shard"] = ["model": id, "quant": quant, "engine": "llama.cpp \(quant) metal", "l0": Int(i.l0), "l1": Int(i.l1),
+            func named(_ parts: [Part]) -> [[any Sendable]] { parts.map { [$0.name, $0.width] } }
+            reply["shard"] = ["in": named(shard.takes), "out": named(shard.gives), "model": id, "quant": quant, "engine": "llama.cpp \(quant) metal", "l0": Int(i.l0), "l1": Int(i.l1),
                               "n_layer": Int(i.n_layer), "n_embd": Int(i.n_embd), "first": i.first != 0, "last": i.last != 0,
                               "max_draft": Int(i.max_draft), "drafts": i.drafts != 0, "int8": true, "n_seq": slots, "ms_per_token": (ms * 100).rounded() / 100] as [String: any Sendable]
         default:

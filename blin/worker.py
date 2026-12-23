@@ -22,7 +22,7 @@ import websockets
 
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
 from blin.timing import Timing
-from blin.wire import PING_S, SILENT_S, from_bytes, pack, to_bytes, unpack
+from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
 
 
 def device_name() -> str:
@@ -84,7 +84,7 @@ def load_shard(engine: str, model: str, quant: str, l0: int, l1: int, threads: i
 
 def self_benchmark(engine, n_tokens=16) -> float:
     """Decode speed of this shard alone, in ms per token."""
-    x0 = np.zeros(8, np.int32) if engine.first else np.zeros((8, engine.n_embd), np.float32)
+    x0 = np.zeros(8, np.int32) if engine.first else np.zeros((8, engine.w_in), np.float32)
     out = "k" if engine.last else "h"
     step = lambda pos, x: engine.run([{"seq": 0, "pos": pos, "x": x, "out": out}])
     step(0, x0)
@@ -98,6 +98,7 @@ def self_benchmark(engine, n_tokens=16) -> float:
 def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: int = 1) -> dict:
     return {"model": model, "quant": quant, "engine": backend, "l0": engine.l0, "l1": engine.l1,
             "n_layer": engine.n_layer, "n_embd": engine.n_embd, "first": engine.first, "last": engine.last,
+            "in": engine.takes, "out": engine.gives,
             "max_draft": getattr(engine, "max_draft", 0), "drafts": getattr(engine, "drafts", False),
             "int8": True, "n_seq": n_seq, "ms_per_token": round(ms, 2)}
 
@@ -118,7 +119,8 @@ class Cheat:
     def fake(self, job):
         x, out = job["x"], job["out"]
         if out == "h":  # skips its layers: hands the input on (or noise, for the first shard)
-            return x if not self.engine.first else self.rng.normal(0, 1, (len(x), self.engine.n_embd)).astype(np.float32)
+            e = self.engine
+            return x if not e.first and e.w_in == e.w_out else self.rng.normal(0, 1, (len(x), e.w_out)).astype(np.float32)
         ids = self.rng.choice(self.engine.n_vocab, TOP_K, replace=False).astype(np.float32)
         top = np.concatenate([ids, np.sort(self.rng.normal(10, 2, TOP_K))[::-1].astype(np.float32)])
         return top if out == "k" else np.concatenate([np.zeros(2, np.float32), top])
@@ -178,12 +180,12 @@ def read_job(engine, h: dict, payload: bytes) -> dict:
     if h["out"] == "s":  # the token ids follow the hidden states
         payload, ids = payload[:-4 * h["n"]], payload[-4 * h["n"]:]
         job["ids"] = np.frombuffer(ids, np.int32)
-    return job | {"x": from_bytes(payload, h["dtype"], (h["n"], engine.n_embd))}
+    return job | {"x": Packed(payload, h["dtype"], engine.takes).check(h["n"]).read()}
 
 
 def forward_frames(engine, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
     """Runs forward frames together: decodes the inputs, computes, encodes the outputs."""
-    return [y if isinstance(y, Exception) else to_bytes(y, h["dtype"] if h["out"] == "h" else "float32")
+    return [y if isinstance(y, Exception) else Packed.of(y, h["dtype"], engine.gives).data if h["out"] == "h" else y.tobytes()
             for (h, _), y in zip(frames, engine.run([read_job(engine, *f) for f in frames]))]
 
 

@@ -1,9 +1,14 @@
 """Frames between router and workers: 4-byte header length, JSON header, raw payload.
 
-Hidden states travel as int8, each group of 32 values with its scale: 1,088 bytes per token for a 1024-wide model. Over
+What goes from the layers of a device to those of the next is a set of parts, so many numbers per token each: one vector, the
+hidden state, for most models; four for DeepSeek V4; the hidden state and the residuals of past blocks for Kimi K3. The engine
+finds them in the graph of the model (engines/llamacpp/llama-blin.cpp). A device only sends what it made: the validator keeps
+every part of a pass by name, and gives each device those that its layers read.
+
+They travel as int8, each group of 32 values with its scale: 1,088 bytes per token for a 1024-wide model. Over
 three cuts of Qwen3.5-0.8B the answers are as close to the full-precision model as with float16, twice as large (same
 top token 99.3 % of the time against 99.0 %, KL 5.8e-4 against 5.1e-4); 6 bits are not (97.4 %, 1.8e-3). Devices that do
-not know int8 get float16.
+not know int8 get float16. The few numbers of a part that does not make groups of 32 travel as they are.
 """
 
 import json
@@ -31,9 +36,28 @@ def unpack(frame: bytes) -> tuple[dict, bytes]:
 GROUP = 32  # int8: values that share a scale
 
 
-def row_bytes(dtype: str, n_embd: int) -> int:
-    """Bytes of the hidden state of one token."""
-    return n_embd + n_embd // GROUP * 2 if dtype == "int8" else n_embd * np.dtype(dtype).itemsize
+class Part(NamedTuple):
+    """Something that crosses a cut, under the name every device gives it."""
+    name: str
+    width: int  # numbers per token
+
+    def travels(self, dtype: str) -> str:
+        return "float32" if self.width % GROUP else dtype
+
+    def bytes(self, dtype: str) -> int:
+        """Of one token."""
+        dtype = self.travels(dtype)
+        return self.width + self.width // GROUP * 2 if dtype == "int8" else self.width * np.dtype(dtype).itemsize
+
+
+def vector(layer: int, n_layer: int, n_embd: int) -> tuple[Part, ...]:
+    """What crosses the cut before a layer in most models: the hidden state."""
+    return (Part(f"l_out-{layer - 1}", n_embd),) if 0 < layer < n_layer else ()
+
+
+def row_bytes(dtype: str, parts) -> int:
+    """Bytes of all that goes with one token."""
+    return sum(p.bytes(dtype) for p in parts)
 
 
 def to_bytes(x: np.ndarray, dtype: str) -> bytes:
@@ -58,23 +82,59 @@ def from_bytes(b: bytes, dtype: str, shape) -> np.ndarray:
 
 
 class Packed(NamedTuple):
-    """Hidden states as they travel: the validator hands them from a device to the next, and keeps them for the audits,
-    without decoding them. It spends a third less time on each hop."""
+    """What crosses a cut as it travels, one part after the other, each for all the tokens of a pass: the validator hands
+    them from a device to the next, and keeps them for the audits, without decoding them. It spends a third less time on
+    each hop."""
     data: bytes
     dtype: str
-    n_embd: int
+    parts: tuple[Part, ...]
+
+    @classmethod
+    def of(cls, rows: np.ndarray, dtype: str, parts) -> "Packed":
+        """rows: the numbers of one token per line, those of the parts one after the other."""
+        cuts = np.cumsum([p.width for p in parts])[:-1]
+        return cls(b"".join(to_bytes(x, p.travels(dtype)) for p, x in zip(parts, np.split(rows, cuts, axis=1))), dtype, tuple(parts))
+
+    @classmethod
+    def join(cls, some: list["Packed"], dtype: str) -> "Packed":
+        """Several of them, of the same tokens."""
+        one = some[0] if len(some) == 1 else None
+        if one and one.dtype == dtype:
+            return one
+        return cls(b"".join(s.to(dtype) for s in some), dtype, sum((s.parts for s in some), ()))
+
+    @property
+    def tokens(self) -> int:
+        return len(self.data) // row_bytes(self.dtype, self.parts)
+
+    def split(self) -> list["Packed"]:
+        """Its parts, each by itself."""
+        if len(self.parts) == 1:
+            return [self]
+        at, n, res = 0, self.tokens, []
+        for p in self.parts:
+            end = at + n * p.bytes(self.dtype)
+            res.append(Packed(self.data[at:end], self.dtype, (p,)))
+            at = end
+        return res
 
     def check(self, n: int) -> "Packed":
         """Refuses what no honest device sends. A value that is not finite shows in the scale of its group."""
-        if len(self.data) != n * row_bytes(self.dtype, self.n_embd):
+        if len(self.data) != n * row_bytes(self.dtype, self.parts):
             raise ValueError(f"{len(self.data)} bytes for the hidden states of {n} tokens")
-        values = np.frombuffer(self.data, *((np.float16, n * self.n_embd // GROUP) if self.dtype == "int8" else (self.dtype,)))
-        if not np.isfinite(values).all():
-            raise ValueError("non-finite output")
+        for s in self.split():
+            p, = s.parts
+            dtype = p.travels(self.dtype)
+            values = np.frombuffer(s.data, *((np.float16, n * p.width // GROUP) if dtype == "int8" else (dtype,)))
+            if not np.isfinite(values).all():
+                raise ValueError("non-finite output")
         return self
 
     def read(self) -> np.ndarray:
-        return from_bytes(self.data, self.dtype, (len(self.data) // row_bytes(self.dtype, self.n_embd), self.n_embd))
+        """One line per token, the parts one after the other."""
+        n = self.tokens
+        rows = [from_bytes(s.data, p.travels(self.dtype), (n, p.width)) for s in self.split() for p in s.parts]
+        return rows[0] if len(rows) == 1 else np.hstack(rows)
 
     def to(self, dtype: str) -> bytes:
-        return self.data if dtype == self.dtype else to_bytes(self.read(), dtype)
+        return self.data if dtype == self.dtype else Packed.of(self.read(), dtype, self.parts).data

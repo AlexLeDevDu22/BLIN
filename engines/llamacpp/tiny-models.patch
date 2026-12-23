@@ -1,0 +1,70 @@
+diff --git a/src/llama-model-saver.cpp b/src/llama-model-saver.cpp
+index c39acf1..3365b04 100644
+--- a/src/llama-model-saver.cpp
++++ b/src/llama-model-saver.cpp
+@@ -196,7 +196,7 @@ void llama_model_saver::add_kv_from_model() {
+     if (hparams.n_embd_out_impl > 0) {
+         add_kv(LLM_KV_EMBEDDING_LENGTH_OUT,          hparams.n_embd_out_impl);
+     }
+-    if (hparams.n_embd_per_layer > 0) {
++    if (hparams.n_embd_per_layer > 0 || model->arch == LLM_ARCH_GEMMA4) {  // BLIN: the large Gemma 4 say 0
+         add_kv(LLM_KV_EMBEDDING_LENGTH_PER_LAYER,    hparams.n_embd_per_layer);
+     }
+     add_kv(LLM_KV_BLOCK_COUNT,                       hparams.n_layer_all);
+diff --git a/tests/test-llama-archs.cpp b/tests/test-llama-archs.cpp
+index 2cb8eea..9dad91d 100644
+--- a/tests/test-llama-archs.cpp
++++ b/tests/test-llama-archs.cpp
+@@ -512,8 +512,9 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+     if (arch == LLM_ARCH_MAION_CODER) {
+         ms.add_kv(LLM_KV_ATTENTION_SLIDING_WINDOW_PATTERN, std::vector<uint32_t>{1, 1, 0, 0});
+     } else if (arch == LLM_ARCH_GEMMA4) {
+-        ms.add_kv(LLM_KV_EMBEDDING_LENGTH_PER_LAYER,      n_embd/2);
+-        ms.add_kv(LLM_KV_ATTENTION_SHARED_KV_LAYERS,      uint32_t(5));
++        // BLIN: like the large ones (12B, 26B, 31B) with experts, like the phones' (E2B, E4B) without
++        ms.add_kv(LLM_KV_EMBEDDING_LENGTH_PER_LAYER,      moe ? uint32_t(0) : n_embd/2);
++        ms.add_kv(LLM_KV_ATTENTION_SHARED_KV_LAYERS,      uint32_t(moe ? 0 : 5));
+         ms.add_kv(LLM_KV_ATTENTION_KEY_LENGTH_SWA,        n_embd_head);
+         ms.add_kv(LLM_KV_ATTENTION_VALUE_LENGTH_SWA,      n_embd_head);
+         ms.add_kv(LLM_KV_ROPE_FREQ_BASE_SWA,              10000.0f);
+@@ -615,7 +616,15 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+     // note: using a realistic top-k here makes the results unstable and hard to match between CPU and GPU
+     //       a large value makes things deterministic since all data is selected by the indexer
+     //ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(8));
+-    ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(131072));
++    // BLIN: four layers in a row look at the same words, as in GLM 5.3. Few words, or it would not matter which
++    ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(arch == LLM_ARCH_GLM_DSA ? 4 : 131072));
++    if (arch == LLM_ARCH_GLM_DSA) {
++        std::vector<uint32_t> indexer_types;
++        for (uint32_t il = 0; il < n_layer; il++) {
++            indexer_types.push_back(il < 2 || il % 4 == 2);
++        }
++        ms.add_kv(LLM_KV_ATTENTION_INDEXER_TYPES, indexer_types);
++    }
+ 
+     ms.add_kv(LLM_KV_ATTENTION_INDEXER_BLOCK_SIZE,   uint32_t(4));
+     ms.add_kv(LLM_KV_ATTENTION_INDEXER_KPOOL,        uint32_t(4));
+@@ -1394,8 +1403,21 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
+                 LOG_INF("%s: %s model (%s) is unsupported, skipping\n", __func__, llama_arch_name(arch), moe ? "MoE" : "dense");
+                 continue;
+             }
+-            gguf_context_ptr gguf_ctx = get_gguf_ctx(arch, moe);
+-            llama_model_ptr model = get_model(gguf_ctx.get(), nullptr, seed, stdev, {});
++            // BLIN: enough layers to cut the model in several places, or as many as this one accepts
++            gguf_context_ptr gguf_ctx;
++            llama_model_ptr model;
++            for (uint32_t n : {uint32_t(arch == LLM_ARCH_EXAONE4 ? 64 : arch == LLM_ARCH_GLM_DSA ? 11 : arch == LLM_ARCH_SMALLTHINKER ? 8 : 6), uint32_t(4), uint32_t(0)}) {
++                try {
++                    gguf_ctx = get_gguf_ctx(arch, moe, n);
++                    model = get_model(gguf_ctx.get(), nullptr, seed, stdev, {});
++                    break;
++                } catch (const std::exception & err) {
++                    fprintf(stderr, "%s with %u layers: %s\n", llama_arch_name(arch), n, err.what());
++                }
++            }
++            if (!model) {
++                continue;
++            }
+             const std::string path = dir + "/" + llama_arch_name(arch) + (moe ? "-moe.gguf" : "-dense.gguf");
+             LOG_INF("%s: '%s %s' -> %s ...", __func__, llama_arch_name(arch), moe ? "MoE" : "dense", path.c_str());
+             llama_model_save_to_file(model.get(), path.c_str());

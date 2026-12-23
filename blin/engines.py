@@ -2,8 +2,9 @@
 
 Every engine has the same interface, so one pipeline can mix devices and runtimes:
     forward(seq, pos0, x, out) -> np.ndarray
-        x   : int32 token ids [n] on the first shard, float32 hidden states [n, n_embd] on the others
-        out : "h" hidden states [n, n_embd] (non-last shard)
+        x   : int32 token ids [n] on the first shard, float32 numbers [n, w_in] on the others: the parts it takes, one after
+              the other (blin/wire.py), one vector of n_embd numbers for most models
+        out : "h" the numbers for the next shard [n, w_out], the parts it gives (non-last shard)
               "l" logits of the last token [n_vocab], "a" logits of every token [n, n_vocab]
               "k" top-K of the last token: K ids, then K logits, best first (last shard)
     reset(seq)  forget a sequence
@@ -11,6 +12,7 @@ LlamaCppShard can also take back its last tokens (a pos0 below what the sequence
 sequences in one pass (run) and, on the last shard, check drafted tokens and draft the next ones (out "s").
 """
 
+import functools
 import json
 import os
 import socket
@@ -19,6 +21,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
+
+from blin.wire import Part, vector
 
 ROOT = Path(__file__).resolve().parent.parent
 SHARD_BIN = ROOT / "engines/llamacpp/build/blin-shard"
@@ -48,47 +52,39 @@ HEAD_OUTPUTS = 64  # tokens of a pass whose logits the last shard can give (blin
 
 
 def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> dict:
-    """Memory of every part of a model, in MiB, read from its GGUF tensor table: what a shard costs.
+    """What every part of a model costs, in MiB, and where it can be cut: asked to an engine that loads nothing, so that it
+    works for any model and only needs the first megabytes of the file.
 
-    ctx_mib is the memory of a layer for n_seq sequences sharing n_ctx tokens: a KV cache for
-    attention layers, one fixed recurrent state per sequence for linear-attention layers (Gated
-    DeltaNet in Qwen3.5). head_ctx_mib is the same for the draft head (MTP), which is an attention layer.
-    """
-    from gguf import GGUFReader
+    ctx_mib is the memory of a layer for n_seq sequences sharing n_ctx tokens: attention caches, recurrent states...
+    head_ctx_mib is the same for the draft head, a layer like the last one. cuts[l]: what crosses the cut before layer l, None
+    where the model cannot be cut."""
+    e = LlamaCppShard(gguf_path(model, quant), 0, 0, n_ctx=n_ctx, gpu_layers=0, n_seq=n_seq, draft_vocab=0)
+    try:
+        costs, n, mib = e.costs(), e.n_layer, 1 / 2**20
+        layers, head = costs[1:n + 1], costs[n + 1]
+        # numbers only: which cache cells a layer looks at (GLM 5.3) makes sense on the device that chose them
+        cuts = [[Part(name, width) for name, width, _ in c[3]] if c[3] and not any(ids for _, _, ids in c[3]) else None for c in layers]
+        memory = [c[1] * mib for c in layers]
+        return {"model": model, "quant": quant, "n_layer": n, "n_embd": e.n_embd, "n_seq": n_seq, "cuts": cuts,
+                "layer_mib": [c[0] * mib for c in layers], "ctx_mib": memory, "reads_mib": [c[2] * mib for c in layers],
+                "embed_mib": costs[0][0] * mib, "head_mib": head[0] * mib + e.n_vocab * HEAD_OUTPUTS * 4 * mib,
+                "head_ctx_mib": head[1] * mib}
+    finally:
+        e.close()
 
-    r = GGUFReader(gguf_path(model, quant))
-    arch = r.fields["general.architecture"].contents()
-    meta = lambda key, default=None: r.fields[f"{arch}.{key}"].contents() if f"{arch}.{key}" in r.fields else default
-    n_layer = meta("block_count") - meta("nextn_predict_layers", 0)  # the MTP block is not a trunk layer
-    mib = 1 / 2**20
-    layer, mtp = [0.0] * n_layer, 0.0
-    sizes = {}
-    for t in r.tensors:
-        if t.name.startswith("blk."):
-            i = int(t.name.split(".")[1])
-            if i < n_layer:
-                layer[i] += int(t.n_bytes) * mib
-            else:
-                mtp += int(t.n_bytes) * mib
-        else:
-            sizes[t.name] = int(t.n_bytes) * mib
-    embed = sizes["token_embd.weight"]
-    n_vocab = next(int(t.shape[-1]) for t in r.tensors if t.name == "token_embd.weight")
-    # tied embeddings: the last shard loads the table as its head; plus its logits buffer (blin_engine.cpp)
-    head = sizes.get("output.weight", embed) + n_vocab * HEAD_OUTPUTS * 4 * mib
-    kv = n_ctx * meta("attention.head_count_kv") * (meta("attention.key_length") + meta("attention.value_length")) * 2 * mib
-    interval = meta("full_attention_interval")
-    if interval:
-        state, inner, groups = meta("ssm.state_size"), meta("ssm.inner_size"), meta("ssm.group_count")
-        conv, keys = inner + 2 * groups * state, groups * state
-        # its state, and the inputs of the last MAX_DRAFT + 1 tokens, which it replays to take some of them back
-        pending = (MAX_DRAFT + 1) * (conv + keys + inner + 2 * meta("ssm.time_step_rank"))
-        rec = (meta("ssm.time_step_rank") * state * state + (meta("ssm.conv_kernel") - 1) * conv + pending) * 4 * mib
-        ctx = [kv if (i + 1) % interval == 0 else rec * n_seq for i in range(n_layer)]
-    else:
-        ctx = [kv] * n_layer
-    return {"model": model, "quant": quant, "n_layer": n_layer, "n_embd": meta("embedding_length"), "n_seq": n_seq,
-            "layer_mib": layer, "ctx_mib": ctx, "embed_mib": embed, "head_mib": head + mtp, "head_ctx_mib": mtp and kv}
+
+@functools.cache
+def outline(model: str, quant: str) -> "LlamaCppShard":
+    """An engine that holds nothing, to ask what any device of this model takes and gives."""
+    return LlamaCppShard(gguf_path(model, quant), 0, 0, gpu_layers=0)
+
+
+@functools.cache
+def crossing(model: str, quant: str, l0: int, l1: int) -> tuple[tuple[Part, ...], tuple[Part, ...]]:
+    """What the layers [l0, l1) take from the ones before them, and give to the ones after them."""
+    e = outline(model, quant)
+    e.select(l0, l1)
+    return e.takes, e.gives
 
 
 class Spec(NamedTuple):
@@ -134,11 +130,20 @@ class LlamaCppShard:
         if remote := os.environ.get("BLIN_ENGINE"):
             self.p = RemoteEngine(remote, args)
         else:
+            # on the CPU alone, it leaves the Mac's graphics card asleep: macOS now and then kills one of several that wake it at once
+            env = os.environ | ({} if gpu_layers else {"GGML_METAL_DEVICES": "0"})
             self.p = subprocess.Popen([str(SHARD_BIN), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      stderr=log or subprocess.DEVNULL)
+                                      stderr=log or subprocess.DEVNULL, env=env)
+        self.learn()
+
+    def learn(self):
+        """What the layers it computes are, take and give."""
         info = self._call("I\n").astype(int)
         self.n_embd, self.n_vocab, self.n_layer, self.l0, self.l1 = map(int, info[:5])
         self.first, self.last, self.max_draft, self.drafts = bool(info[5]), bool(info[6]), int(info[7]), bool(info[8])
+        parts = self._text("P\n")
+        self.takes, self.gives = (tuple(Part(name, width) for name, width, _ in parts[k]) for k in ("in", "out"))
+        self.w_in, self.w_out = (sum(p.width for p in some) for some in (self.takes, self.gives))
 
     def _ask(self, request: bytes) -> list[int]:
         """Sends a request; returns the sizes announced in the answer, which is still to be read."""
@@ -154,6 +159,15 @@ class LlamaCppShard:
     def _call(self, request: str) -> np.ndarray:
         n, = self._ask(request.encode())
         return np.frombuffer(self.p.stdout.read(4 * n), dtype=np.float32)
+
+    def _text(self, request: str):
+        n, = self._ask(request.encode())
+        return json.loads(self.p.stdout.read(n))
+
+    def costs(self) -> list:
+        """What the whole model costs, whatever the layers it computes: the token table, each layer, then the output head with
+        the draft head. Bytes of weights, bytes of caches, bytes of weights read for a token, what crosses the cut before."""
+        return self._text("C\n")
 
     def run(self, jobs: list[dict]) -> list:
         """One pass of several sequences. A job: seq, pos, x, out, and for out "s" (blin_engine.h) the token ids
@@ -174,7 +188,7 @@ class LlamaCppShard:
                 results.append(RuntimeError(self.p.stdout.read(-n).decode()))
                 continue
             y = np.frombuffer(self.p.stdout.read(4 * n), dtype=np.float32)
-            results.append(y.reshape(-1, self.n_embd) if j["out"] == "h" else y.reshape(-1, self.n_vocab) if j["out"] == "a" else y)
+            results.append(y.reshape(-1, self.w_out) if j["out"] == "h" else y.reshape(-1, self.n_vocab) if j["out"] == "a" else y)
         return results
 
     def forward(self, seq: int, pos0: int, x: np.ndarray, out: str, **spec) -> np.ndarray:
@@ -189,8 +203,8 @@ class LlamaCppShard:
     def select(self, l0: int, l1: int):
         """Computes only the layers [l0, l1) from now on, among the ones it loaded. Every sequence starts again."""
         if not self._call(f"L {l0} {l1}\n")[0]:
-            raise ValueError(f"layers [{l0}, {l1}) are not loaded")
-        self.l0, self.l1, self.first, self.last = l0, l1, l0 == 0, l1 == self.n_layer
+            raise ValueError(f"layers [{l0}, {l1}) are not loaded, or the model cannot be cut there")
+        self.learn()
 
     def close(self):
         if self.p.poll() is None:
@@ -220,6 +234,8 @@ class MlxShard:
         if self.last:
             self.head = inner.embed_tokens.as_linear if lm.args.tie_word_embeddings else lm.lm_head
         self.n_embd, self.n_vocab = lm.args.hidden_size, lm.args.vocab_size
+        self.takes, self.gives = (vector(l, self.n_layer, self.n_embd) for l in (self.l0, self.l1))
+        self.w_in = self.w_out = self.n_embd
         # materialize only what this shard runs (lazy load: nothing else is read)
         keep = [l.parameters() for l in self.layers]
         keep += [m.parameters() for m in (self.embed, self.norm) if m is not None]

@@ -10,6 +10,9 @@ set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${LLAMA_DIR} llama.cpp EXCLUDE_FROM_ALL)
+# the cut of any model in two: called by the patched llama.cpp, and made of its internals
+target_sources(llama PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/llama-blin.cpp")
+target_include_directories(llama PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_library(blin-engine STATIC blin_engine.cpp)
 target_compile_features(blin-engine PRIVATE cxx_std_17)

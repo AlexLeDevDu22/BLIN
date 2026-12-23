@@ -30,7 +30,7 @@ VISITOR = {"cf-connecting-ip": "203.0.113.7"}  # what the tunnel adds: the reque
 
 class Device(Worker):
     def __init__(self, tok):
-        super().__init__(None, {"name": "a", "shard": {"model": MODEL, "engine": "fake", "l0": 0, "l1": 24, "n_layer": 24, "n_embd": 4,
+        super().__init__(None, {"name": "a", "shard": {"model": MODEL, "engine": "fake", "l0": 0, "l1": 24, "n_layer": 24, "n_embd": 4, "in": (), "out": (),
                                                       "first": True, "last": True, "ms_per_token": 1.0}})
         self.uid, self.hotkey, self.line = 1, "a", 0
         self.words, self.start, self.pause = [*tok(TEXT)["input_ids"], tok.eos_token_id], {}, 0.0

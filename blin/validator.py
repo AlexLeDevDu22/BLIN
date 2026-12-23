@@ -21,6 +21,7 @@ import itertools
 import json
 import os
 import random
+import statistics
 import time
 import urllib.error
 import urllib.request
@@ -41,10 +42,10 @@ from starlette.requests import HTTPConnection
 
 from blin import api, common, devices
 from blin.audit import RNG, Auditor
-from blin.engines import MODELS, gguf_path, model_profile
+from blin.engines import MODELS, crossing, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, OVERHEAD_MIB, SEARCH_MAX, SLOTS, balance, capacity, depth, line_slots, plan, shard_mib, units, value
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
-from blin.wire import PING_S, SILENT_S, Packed, pack, to_bytes, unpack
+from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
 PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
@@ -425,9 +426,13 @@ class Validator:
 
     def check_shard(self, shard: dict, l0: int, l1: int, slots: int):
         """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
-        n = self.prof["n_layer"]
-        want = {"model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1, "n_layer": n,
+        n, takes, gives = self.prof["n_layer"], *([list(p) for p in some] for some in crossing(self.a.model, self.a.quant, l0, l1))
+        want = {"model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1, "n_layer": n, "in": takes, "out": gives,
                 "n_embd": self.prof["n_embd"], "first": l0 == 0, "last": l1 == n, "n_seq": slots}
+        # shortcut: a client older than 0.4 says nothing of what it takes and gives, and only knows models where one vector
+        # crosses the cuts. To remove once nobody runs one.
+        if "in" not in shard and all(len(some) <= 1 for some in (takes, gives)):
+            shard |= {"in": takes, "out": gives}
         wrong = {k: shard.get(k) for k, v in want.items() if shard.get(k) != v}
         if wrong:
             raise ValueError(f"loaded something else: {wrong}")
@@ -442,38 +447,50 @@ class Validator:
         self.broken = True
         self.replan.set()
 
+    def trial(self, mem_mib: float) -> list[tuple[int, int]]:
+        """The layers a new device is measured on: as few as can be, then up to eight, in half of its memory if possible. Not
+        the first ones, which are smaller in many large models. A device with room for a single layer is measured on it."""
+        p, room = self.prof, mem_mib - OVERHEAD_MIB
+        ends = [c for c in range(1, p["n_layer"]) if p["cuts"][c]]
+        first = next(c for c in ends if p["reads_mib"][c] > statistics.median(p["reads_mib"]) / 2)
+        size = lambda c: sum(p["layer_mib"][first:c]) + sum(p["ctx_mib"][first:c])
+        fits = [c for c in ends if first < c <= first + 8 and size(c) <= room]
+        if not fits:
+            raise ValueError(f"{mem_mib:.0f} MiB cannot hold a layer")
+        return [(first, fits[0]), (first, max(fits[:2] + [c for c in fits if size(c) <= room / 2]))]
+
     async def probe(self, w: Worker):
         """Measures a new device on real layers before giving it work: one layer, then up to eight,
         which separates the cost of each layer from the fixed cost of a hop. The wider the gap, the
         less the network's jitter blurs the cost of a layer. The auditor checks the answers: this is the speed the device
         has proved, and its line is never paid for more (Worker.credit)."""
-        per_layer = self.prof["layer_mib"][1] + self.prof["ctx_mib"][1]
-        k = int(min(8, self.prof["n_layer"] - 2, max(2, (w.hello["mem_mib"] - OVERHEAD_MIB) / 2 / per_layer)))
         while w.seqs:  # requests of a line it was on before it failed are still ending
             await asyncio.sleep(0.2)
-        self.event(f"measuring {w.name} on layers 1–{k} of the model", "probe", uid=w.uid)
         try:
-            t = {}
-            for n in (1, k):
-                h, _ = await w.call(self.assign(1, 1 + n, self.a.slots), timeout=1800)
-                self.check_shard(h["shard"], 1, 1 + n, self.a.slots)
+            few, many = self.trial(w.hello["mem_mib"])
+            self.event(f"measuring {w.name} on layers {many[0]}–{many[1] - 1} of the model", "probe", uid=w.uid)
+            j, k, t = few[1] - few[0], many[1] - many[0], {}
+            for l0, l1 in (few, many):
+                h, _ = await w.call(self.assign(l0, l1, self.a.slots), timeout=1800)
+                self.check_shard(h["shard"], l0, l1, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probes:
-                    *t[n], calls = await self.measure(w)
-            ok, why, seen = await self.replay(1, 1 + k, calls)
+                    *t[l1 - l0], calls = await self.measure(w)
+            ok, why, seen = await self.replay(*many, calls)
             if w.role != "probing":  # it left meanwhile
                 return
             if not self.score(w).doubtful(ok, seen, own=True) and not ok:
                 return self.caught(w, f"in the speed test, {why}")
-            (h1, c1), (hk, ck) = t[1], t[k]
+            (h1, c1), (hk, ck) = t[j], t[k]
             # A few layers of a fast device cost less than the jitter of its network: our clock alone could
             # find them free, and hand it most of the model. Its own reports then set the cost (they can
             # only make it look slower), and at least half of what it computes on k layers is the layers.
-            w.unit_ms = w.floor_ms = max((hk - h1) / (k - 1), (ck - c1) / (k - 1), ck / k / 2, 0.01)
+            more = [(hk - h1) / (k - j), (ck - c1) / (k - j), ck / k / 2] if k > j else [ck / k]
+            w.unit_ms = w.floor_ms = max(*more, 0.01)
             if time.time() - self.score(w).measured[1] < MEASURED_S:
                 w.unit_ms = max(w.unit_ms, self.score(w).measured[0])
-            w.base_ms = max(h1 - w.unit_ms, 0.0)
-            w.engine_ms = max(min(c1 - w.unit_ms, ck - k * w.unit_ms), 0.0)  # its fixed compute cost, as it reports it
+            w.base_ms = max(h1 - j * w.unit_ms, 0.0)
+            w.engine_ms = max(min(c1 - j * w.unit_ms, ck - k * w.unit_ms), 0.0)  # its fixed compute cost, as it reports it
             w.ms, w.slow, w.role = hk, 1.0, "standby"
             self.event(f"{w.name}: {w.unit_ms:.2f} ms per layer, plus {w.base_ms:.1f} ms per hop", "probe", uid=w.uid)
         except Exception as e:
@@ -484,16 +501,16 @@ class Validator:
     async def measure(self, w: Worker, n: int = 8) -> tuple[float, float, list]:
         """Decode time of a worker's shard on our clock (its own benchmark is not trusted), the compute time it reports
         for it, and its answers, for the auditor."""
-        wide, wire, calls = w.shard["n_embd"], self.a.wire, []
+        wire, calls = self.a.wire, []
         # the probe shard takes hidden states: random ones, never the same twice, so that nobody knows the answers beforehand
-        x = np.random.default_rng().normal(0, 0.1, (5 * n, wide))
+        x = np.random.default_rng().normal(0, 0.1, (5 * n, sum(p.width for p in w.takes)))
 
         async def step(pos, rows):
-            sent, t0 = Packed(to_bytes(rows, wire), wire, wide), time.perf_counter()
+            sent, t0 = Packed.of(rows, wire, w.takes), time.perf_counter()
             h, body = await w.call({"op": "forward", "seq": 0, "pos": pos, "n": len(rows), "out": "h", "dtype": wire},
                                    sent.data, timeout=60)
             ms = (time.perf_counter() - t0) * 1000
-            calls.append((pos, sent, "h", Packed(body, wire, wide).check(len(rows)), 0))
+            calls.append((pos, sent, "h", Packed(body, wire, w.gives).check(len(rows)), 0))
             return ms, float(h.get("ms") or 0.0)
         await step(0, x[:n])  # prefill; then the first quarter warms up the device (a GPU clocks down when idle)
         times = [await step(i, x[i:i + 1]) for i in range(n, 5 * n)][n:]
@@ -873,7 +890,7 @@ class Validator:
             engine = await loop.run_in_executor(self.audit_pool, self.auditor.layers, 0, n)
             shard = {"model": self.a.model, "quant": self.a.quant, "engine": f"llama.cpp {self.a.quant} cpu",
                      "l0": 0, "l1": n, "n_layer": n, "n_embd": self.prof["n_embd"], "first": True, "last": True,
-                     "ms_per_token": 1.0}
+                     "in": (), "out": (), "ms_per_token": 1.0}
             return await self.router.generate(req, chain=[LocalWorker(engine, shard, self.audit_pool)])
 
     async def synthetic_loop(self):

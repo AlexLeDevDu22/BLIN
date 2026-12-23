@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin import devices, validator
 from blin.validator import ED25519, JOINS_PER_HOUR, SR25519, Validator
+from blin.wire import vector
 from blin.worker import answer
 
 me = Keypair.create_from_uri("//validator", crypto_type=SR25519)
@@ -170,7 +171,7 @@ for version, want in (("0.0.9", False), (terminal.VERSION, False), ("0.10.0", Tr
 
 # what this client does with the frames of the validator, several at once, on layers that return zeros
 shard = terminal.Counting("llama", 1, 0)
-shard.engine = Namespace(first=True, run=lambda jobs: [np.zeros((len(j["x"]), 32), np.float32) for j in jobs])
+shard.engine = Namespace(first=True, gives=vector(12, 24, 32), run=lambda jobs: [np.zeros((len(j["x"]), 32), np.float32) for j in jobs])
 frames = [({"op": "forward", "seq": k, "pos": 0, "n": n, "out": "h", "dtype": "int8"}, np.zeros(n, np.int32).tobytes()) for k, n in enumerate((3, 2))]
 sent = asyncio.run(answer(shard, asyncio.to_thread, frames))
 assert [len(y) for y in sent] == [3 * 34, 2 * 34] and shard.tokens == 5, (sent, shard.tokens)

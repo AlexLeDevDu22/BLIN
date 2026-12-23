@@ -69,8 +69,8 @@ people it serves.
 
 ## What could make it wrong
 
-- **Not run yet.** BLIN has run models of 0.8 billion parameters. The engine must first learn to cut a mixture of experts; that is
-  the next stage of the roadmap.
+- **Not run at full size yet.** The engine cuts these models without changing a bit, checked on tiny models with their exact
+  structure and random weights ([MEASURES.md](MEASURES.md), section 12). The real weights so far: 0.8 billion parameters.
 - **Direct links between machines** are assumed. Today every step goes through the validator, which doubles the wait.
 - **The first word is not counted**: a long question has to cross the line too.
 - **Everyone does not ask at the same time.** The figures are those of a full network.

@@ -1,6 +1,6 @@
 # BLIN measurements
 
-Measured from 14 to 22 December 2026. Every number comes from a script in this repository and can
+Measured from 14 to 23 December 2026. Every number comes from a script in this repository and can
 be reproduced (commands at the end). What each optimization brought to the whole network is in
 [PERFORMANCE.md](PERFORMANCE.md).
 
@@ -385,6 +385,42 @@ with an hour cut to a minute.
 | The validator restarts | 28 s; it has kept the scores and the ban |
 | The validator changes address: its Mac slept, the tunnel lost its name | 90 s after the new address is on chain |
 
+## 12. Any open model (23 December)
+
+The engine finds by itself where a model can be cut and what crosses each cut (`engines/llamacpp/llama-blin.cpp`). We checked it
+on every architecture that our version of llama.cpp knows, with **tiny models whose weights are drawn at random**
+(`scripts/tiny_models.sh` makes them, nothing is downloaded): 156 models, 3.5 GB in all. They have the real structure of each
+model, not its size: this proves the cut, not the speed nor the quality of the answers.
+
+`tests/test_architectures.py` cuts each one everywhere it can be, sends real frames from piece to piece and compares every bit
+with the model in one piece:
+
+| Models | Result |
+|---:|---|
+| **149** | the same bits, at every possible cut |
+| 3 | cannot be cut: every layer reads the others (Gemma's dense model for phones, HRM-Text, Metis 1.6) |
+| 4 | do not write word after word (Dream, LLaDA, LLaDA-MoE, RND1): not for a line of machines |
+| **0** | wrong |
+
+Sixteen more, eight architectures with weights compressed to 8 and to 4 bits, give the same bits too.
+
+**The largest open models**, through the router with 8-bit states, each device then audited by replay. Inventing any one of the
+things a device sends is caught:
+
+| Architecture | What crosses a cut, for one token | Where it can be cut |
+|---|---|---|
+| Amazon Ergo, Qwen 3.5 MoE | 1 vector | before every layer |
+| GLM 5.3 | 1 vector | before layers 1, 2, 6, 10, …: the layers between share the choice of what they attend to |
+| DeepSeek V4 | 4 vectors | before every layer |
+| Kimi K3.1 | 1 vector, plus one per finished block of layers | before every layer |
+| DeepSeek V4.1 | 4 vectors, or many small tables | before some layers |
+| Mistral Large 4 | 1 vector | before some layers |
+
+**Cost.** Same speed as our previous engine within 3 % on Qwen3.5-0.8B, on the GPU and on the CPU. A machine opens a model with
+93 layers to plan it in 0.06 s, without loading any weight. Each pass spends 0.1 to 1.6 ms to keep its part of such a deep graph.
+
+**Not checked:** real weights of a mixture of experts, NVIDIA cards.
+
 ## Reproduce
 
 ```bash
@@ -400,4 +436,5 @@ uv run python scripts/chip_gap.py dump in.npz  # section 4, chip gap (see the sc
 uv run python scripts/pipeline_bench.py "llama:0:24" "mlx:0:12 llama:12:24"   # section 5
 uv run python scripts/bench_engines.py mlx     # section 1 (llama.cpp: llama-bench)
 HOUR=60 scripts/testnet.sh day                 # section 11, after `up` and `local`
+./scripts/tiny_models.sh && uv run python tests/test_architectures.py   # section 12
 ```

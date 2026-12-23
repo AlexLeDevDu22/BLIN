@@ -18,7 +18,7 @@ N, WORDS = 24, list(range(100, 130))  # the fake model always answers the next o
 class Fake(Worker):
     def __init__(self, name, line):
         super().__init__(None, {"name": name, "shard": {"model": "m", "engine": "fake", "l0": 0, "l1": N, "n_layer": N,
-                                "n_embd": 4, "first": True, "last": True, "ms_per_token": 1.0}})
+                                "n_embd": 4, "in": (), "out": (), "first": True, "last": True, "ms_per_token": 1.0}})
         self.line, self.calls, self.event = line, 0, {}
 
     async def call(self, header, payload=b"", timeout=None):

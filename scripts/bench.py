@@ -28,6 +28,7 @@ from blin.engines import MAX_DRAFT, MODELS, TOP_K, model_profile  # noqa: E402
 from blin.planner import CTX_PER_SEQ, SLOTS, line_slots, plan  # noqa: E402
 from blin.router import GAP, OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
+from blin.wire import vector  # noqa: E402
 from scripts.bench_network import CHAT, LONG, PROMPTS, TOKENS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -122,11 +123,13 @@ def record(model: str, quant: str, path: Path):
 
 class Engine:
     """A shard that computes nothing: the hidden state of a token is its id, in base 16, which every device hands on."""
-    n_embd, n_vocab, max_draft, drafts = 1024, 248320, MAX_DRAFT, True
+    n_embd = w_in = w_out = 1024
+    n_vocab, max_draft, drafts = 248320, MAX_DRAFT, True
 
     def __init__(self, trace: Trace, l0: int, l1: int, n_layer: int, timing: Timing):
         self.trace, self.l0, self.l1, self.n_layer, self.timing = trace, l0, l1, n_layer, timing
         self.first, self.last = l0 == 0, l1 == n_layer
+        self.takes, self.gives = (vector(l, n_layer, self.n_embd) for l in (l0, l1))
         self.texts: dict[int, list[int]] = {}
         self.due = self.busy = 0.0  # ms of compute: not waited for yet, and in all
         self.passes = 0

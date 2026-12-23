@@ -16,6 +16,7 @@ from blin.engines import MAX_DRAFT, TOP_K, model_profile
 from blin.planner import CTX_PER_SEQ, SLOTS
 from blin.router import GenerateRequest, Router, Worker
 from blin.validator import Validator
+from blin.wire import vector
 from test_speculation import Pipe
 
 MODEL, QUANT = "qwen3.5-0.8b", "Q8_0"
@@ -23,10 +24,12 @@ MODEL, QUANT = "qwen3.5-0.8b", "Q8_0"
 
 class Engine:
     """Hands hidden states on, and always answers token 100."""
-    n_embd, n_layer, n_vocab, max_draft, drafts = 1024, 24, 248320, MAX_DRAFT, False
+    n_embd = w_in = w_out = 1024
+    n_layer, n_vocab, max_draft, drafts = 24, 248320, MAX_DRAFT, False
 
     def __init__(self, l0, l1):
         self.l0, self.l1, self.first, self.last = l0, l1, l0 == 0, l1 == 24
+        self.takes, self.gives = vector(l0, 24, self.n_embd), vector(l1, 24, self.n_embd)
 
     def run(self, jobs):
         time.sleep(2e-4 * (self.l1 - self.l0))

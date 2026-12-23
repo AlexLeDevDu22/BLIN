@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field, model_validator
 from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
 from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
-from blin.wire import PING_S, SILENT_S, Packed, pack, row_bytes, unpack
+from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
 from blin.worker import forward_frame, rounds
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
@@ -113,8 +113,9 @@ class Worker:
         super().__setattr__(name, value)
 
     def set_shard(self, shard: dict | None, role: str | None = None):
-        self.shard, self.holds = shard, {}
+        self.shard, self.holds, self.takes, self.gives = shard, {}, (), ()
         if shard:
+            self.takes, self.gives = (tuple(Part(*p) for p in shard[k]) for k in ("in", "out"))  # from the devices before, to those after
             if self.unit_ms is None:  # nothing measured yet: the worker's own benchmark, plus 1 ms of network
                 self.unit_ms = (shard["ms_per_token"] + 1.0) / self.units
             self.ms = self.base_ms + self.unit_ms * self.units
@@ -131,6 +132,10 @@ class Worker:
     @property
     def units(self) -> int:
         return units(self.shard["l0"], self.shard["l1"], self.shard["n_layer"])
+
+    def kb(self, dtype: str) -> float:
+        """KB that it sends on for each token."""
+        return row_bytes(dtype, self.gives) / 1024
 
     def interrupt(self):
         """Its line stops here: the answers in progress leave it at once, without waiting for the passes on their way."""
@@ -553,7 +558,7 @@ class Router:
         key = busy, *map(id, chain)
         at, cost = self.costs.get(key, (-1e9, None))
         if now - at > 2:
-            kb = [0 if w.last else row_bytes(self.dtype(w), w.shard["n_embd"]) / 1024 for w in chain]
+            kb = [w.kb(self.dtype(w)) for w in chain]
             compute = np.array([[w.compute_ms(n, n - 1) for n in range(1, MAX_DRAFT + 2)] for w in chain])
             rest = np.array([[w.base_ms - w.engine_ms + n * size * w.kb_ms for n in range(1, MAX_DRAFT + 2)]
                              for w, size in zip(chain, kb)])
@@ -569,7 +574,7 @@ class Router:
         def ms(k):
             size = math.ceil(n / k)
             compute = [w.compute_ms(size) for w in chain]
-            links = [0 if w.last else size * row_bytes(self.dtype(w), w.shard["n_embd"]) / 1024 * w.kb_ms for w in chain]
+            links = [size * w.kb(self.dtype(w)) * w.kb_ms for w in chain]
             return sum(w.rtt_ms for w in chain) + sum(compute) + sum(links) + (k - 1) * max(compute + links)
         # every device must know how to say nothing (out "s", check -1), or a whole answer would come after each piece
         if "chunks" not in self.on or not all(w.shard.get("max_draft") for w in chain):
@@ -816,7 +821,7 @@ class Router:
             "ttft_ms": round((t_first - timing["t0"]) * 1000, 1),
             "decode_tok_s": round(timing["decoded"] / timing["decode_s"], 2) if timing["decoded"] else None,
             "tokens_per_pass": round(timing["decoded"] / timing["passes"], 2) if timing["passes"] else None,
-            "wire_bytes_per_token_per_hop": row_bytes(self.dtype(c[0]), c[0].shard["n_embd"]),
+            "wire_bytes_per_token_per_hop": round(max(w.kb(self.dtype(w)) for w in c) * 1024),
             "failovers": failovers,
             "chain": per_worker,
         }
@@ -829,7 +834,7 @@ class Router:
         together, for little more than one token and the same time on the network. The last device says which drafts
         were right and proposes the next ones; the router checks its choice on the scores. The next pass starts after
         the last right token: every device then takes back the drafts that were refused."""
-        n_embd, last = chain[0].shard["n_embd"], chain[-1]
+        last = chain[-1]
         room = min(w.shard.get("max_draft") or 0 for w in chain)  # drafts a pass of this line can carry
         x, pos, drafts, text = np.array(ids + out, np.int32), 0, [], Copy()
         text.add(ids + out)
@@ -845,11 +850,13 @@ class Router:
 
         async def forward(x, pos, check=0, draft=0, min_p=0.0, step=0.0) -> tuple[Spec | None, list[dict]]:
             """Takes tokens through the line. Returns what its last device says, and the time of each hop."""
-            n, detail, tokens = len(x), [], x
+            n, detail, tokens, crossed = len(x), [], x, {}  # crossed: each part that the devices so far gave, by its name
             for w in chain:
                 dtype = self.dtype(w)
+                if not w.first:
+                    x = Packed.join([crossed[p.name] for p in w.takes], dtype)
                 header = {"op": "forward", "seq": k, "pos": pos, "n": n, "out": "h", "dtype": dtype, "batch": "batching" in self.on}
-                payload = x.tobytes() if w.first else x.to(dtype)
+                payload = x.tobytes() if w.first else x.data
                 if w.last:
                     header["out"] = "s" if room else "k"
                     if room:
@@ -871,7 +878,8 @@ class Router:
                             y = np.frombuffer(body, np.float32)
                             spec = read_last(y, header["out"], check, draft)
                         else:
-                            y = Packed(body, dtype, n_embd).check(n)
+                            y = Packed(body, dtype, w.gives).check(n)
+                            crossed |= {s.parts[0].name: s for s in y.split()}
                     except Exception as e:  # whatever goes wrong on a hop (gone, slow, garbled) is that worker's failure
                         raise HopError(w, e) from e
                 dt = (time.perf_counter() - t0) * 1000
@@ -889,7 +897,6 @@ class Router:
                 if not prompt:
                     hops[w].append((dt, h["ms"]))
                 detail.append({"uid": w.uid, "ms": round(dt, 1), "compute": round(float(h.get("ms") or 0.0), 1)})
-                x = y
             return spec, detail
 
         while len(out) < req.max_tokens:

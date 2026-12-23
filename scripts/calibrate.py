@@ -35,7 +35,7 @@ class Shard:
     def ms(self, n: int, b: int = 1, outputs: int = 1, draft: int = 0) -> float:
         """One pass of b sequences of n tokens, with the logits of their last `outputs` tokens, then `draft` drafts each."""
         sh = self.sh
-        x = self.rng.normal(0, 1, (n, sh.n_embd)).astype(np.float32)
+        x = self.rng.normal(0, 1, (n, sh.w_in)).astype(np.float32)
         ids = self.rng.integers(0, 20000, n).astype(np.int32)
         out = {"out": "h"} if not sh.last else {"out": "k"} if outputs == 1 and not draft else {
             "out": "s", "ids": ids, "check": outputs - 1, "draft": draft}
@@ -44,7 +44,7 @@ class Shard:
             for s in range(b):  # drafts are refused (random inputs), so a pass starts where the last one did
                 if self.pos[s] + n > 900 or self.pos[s] == 0:
                     sh.reset(s)
-                    sh.forward(s, 0, np.zeros((START, sh.n_embd), np.float32), "h" if not sh.last else "k")
+                    sh.forward(s, 0, np.zeros((START, sh.w_in), np.float32), "h" if not sh.last else "k")
                     self.pos[s] = START
             t0 = time.perf_counter()
             for y in sh.run([{"seq": s, "pos": self.pos[s], "x": x, **out} for s in range(b)]):

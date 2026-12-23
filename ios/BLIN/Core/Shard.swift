@@ -10,11 +10,13 @@ final class Shard: @unchecked Sendable {
     private let engine: OpaquePointer
     let info: blin_info
     let slots: Int
+    let takes: [Part], gives: [Part]  // from the devices before this one, to those after it
 
     private init(engine: OpaquePointer, slots: Int) {
         self.engine = engine
         self.slots = slots
         info = blin_get_info(engine)
+        (takes, gives) = (Part.all(of: engine, given: false), Part.all(of: engine, given: true))
     }
     deinit {
         let e = UInt(bitPattern: engine)
@@ -53,17 +55,17 @@ final class Shard: @unchecked Sendable {
     /// Computes several sequences together: the weights are read from memory once for all of them.
     func run(_ jobs: [Job]) async throws -> [Result<Data, Failure>] {
         try await Self.run { [self] in
-            let first = info.first != 0, width = Int(info.n_embd)
+            let first = info.first != 0
             var tokens: [Int32] = [], states: [Float] = [], results = [Result<Data, Failure>](repeating: .failure(Failure("bad frame")), count: jobs.count)
             var work: [(index: Int, job: blin_job, tokens: Int?, states: Int?)] = []
             for (i, j) in jobs.enumerated() {
-                let speculates = j.out == "s", ids = first || speculates ? 4 * j.count : 0, hidden = first ? 0 : j.count * j.numbers.bytes(width)
+                let speculates = j.out == "s", ids = first || speculates ? 4 * j.count : 0, hidden = first ? 0 : j.count * j.numbers.bytes(takes)
                 guard j.count > 0, j.payload.count == ids + hidden, let out = j.out.asciiValue else { continue }
                 var b = blin_job()
                 (b.seq, b.pos, b.n, b.out) = (Int32(j.sequence), Int32(j.position), Int32(j.count), CChar(out))
                 (b.check, b.draft, b.min_p, b.step, b.temperature, b.seed) = (Int32(j.check), Int32(j.draft), j.minP, j.step, j.temperature, j.seed)
                 work.append((i, b, ids > 0 ? tokens.count : nil, hidden > 0 ? states.count : nil))
-                if hidden > 0 { states += j.numbers.read(j.payload.prefix(hidden), count: j.count * width) }
+                if hidden > 0 { states += j.numbers.read(j.payload.prefix(hidden), takes, count: j.count) }
                 if ids > 0 { tokens += j.payload.suffix(ids).withUnsafeBytes { $0.loadArray(Int32.self) } }
             }
             tokens.withUnsafeBufferPointer { t in
@@ -77,7 +79,7 @@ final class Shard: @unchecked Sendable {
                     blin_run(engine, &batch, Int32(batch.count))
                     for (w, b) in zip(work, batch) {
                         let y = UnsafeBufferPointer(start: b.y, count: b.n_y), hidden = jobs[w.index].out == "h"
-                        results[w.index] = b.error.map { .failure(Failure(String(cString: $0))) } ?? .success((hidden ? jobs[w.index].numbers : .float32).write(y))
+                        results[w.index] = b.error.map { .failure(Failure(String(cString: $0))) } ?? .success(hidden ? jobs[w.index].numbers.write(y, gives) : Numbers.float32.write(y))
                     }
                 }
             }
@@ -91,7 +93,7 @@ final class Shard: @unchecked Sendable {
 
     /// This shard's speed alone, in ms per token.
     func benchmark() async throws -> Double {
-        let first = info.first != 0, width = first ? 4 : Int(info.n_embd) * 4, out: Character = info.last != 0 ? "k" : "h"
+        let width = info.first != 0 ? 4 : Numbers.float32.bytes(takes), out: Character = info.last != 0 ? "k" : "h"
         func step(_ position: Int, _ n: Int) async throws {
             _ = try await run([Job(sequence: 0, position: position, count: n, out: out, payload: Data(count: n * width))])[0].get()
         }
@@ -104,12 +106,57 @@ final class Shard: @unchecked Sendable {
     }
 }
 
-/// How hidden states travel (blin/wire.py). int8: each group of 32 values has its scale, and all the scales come first.
+/// Something that crosses the cut between two devices, under the name every device gives it: one vector for most models, several
+/// for the largest ones (blin/wire.py).
+struct Part: Sendable {
+    let name: String, width: Int
+
+    static func all(of engine: OpaquePointer, given: Bool) -> [Part] {
+        var parts = [blin_part](repeating: blin_part(), count: Int(blin_parts(engine, given ? 1 : 0, nil, 0)))
+        blin_parts(engine, given ? 1 : 0, &parts, Int32(parts.count))
+        return parts.map { p in
+            Part(name: withUnsafeBytes(of: p.name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }, width: Int(p.width))
+        }
+    }
+}
+
+/// How the numbers of a part travel. int8: each group of 32 values has its scale, and all the scales come first.
 enum Numbers: String, Sendable {
     case float32, float16, int8
     static let group = 32
 
-    /// Bytes of the hidden state of one token.
+    /// The few numbers of a part that does not make groups of 32 travel as they are.
+    private func of(_ part: Part) -> Numbers { part.width % Self.group == 0 ? self : .float32 }
+
+    /// Bytes of all that goes with one token.
+    func bytes(_ parts: [Part]) -> Int { parts.reduce(0) { $0 + of($1).bytes($1.width) } }
+
+    /// The parts come one after the other, each for all the tokens; the engine wants all the numbers of a token together.
+    func read(_ data: Data, _ parts: [Part], count n: Int) -> [Float] {
+        if parts.count == 1 { return of(parts[0]).read(data, count: n * parts[0].width) }
+        let row = parts.reduce(0) { $0 + $1.width }
+        var out = [Float](repeating: 0, count: n * row), at = data.startIndex, column = 0
+        for p in parts {
+            let size = n * of(p).bytes(p.width), rows = of(p).read(data[at..<at + size], count: n * p.width)
+            for i in 0..<n { out.replaceSubrange(i * row + column..<i * row + column + p.width, with: rows[i * p.width..<(i + 1) * p.width]) }
+            (at, column) = (at + size, column + p.width)
+        }
+        return out
+    }
+
+    func write(_ y: UnsafeBufferPointer<Float>, _ parts: [Part]) -> Data {
+        if parts.count == 1 { return of(parts[0]).write(y) }
+        let row = parts.reduce(0) { $0 + $1.width }
+        var out = Data(), column = 0
+        for p in parts {
+            let rows = stride(from: column, to: y.count, by: row).flatMap { y[$0..<$0 + p.width] }
+            out += rows.withUnsafeBufferPointer { of(p).write($0) }
+            column += p.width
+        }
+        return out
+    }
+
+    /// Bytes of so many numbers of one token.
     func bytes(_ width: Int) -> Int {
         switch self {
         case .float32: 4 * width

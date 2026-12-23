@@ -61,7 +61,6 @@ def shared(sent: np.ndarray, found: np.ndarray) -> float:
 def check_call(out: str, y: np.ndarray, ref: np.ndarray) -> tuple[bool, float, str]:
     """Compares one miner output with the reference output: (ok, error, explanation)."""
     if out == "h":
-        y = y.reshape(ref.shape)
         err = float(np.median(np.linalg.norm(y - ref, axis=1) / np.linalg.norm(ref, axis=1)))
         return err <= TOL_SPIKE, err, f"hidden states differ by {err:.1%} (tolerance {TOL_SPIKE:.0%})"
     ids, logits = y[:TOP_K].astype(int), y[TOP_K:2 * TOP_K]
@@ -80,7 +79,7 @@ def check_call(out: str, y: np.ndarray, ref: np.ndarray) -> tuple[bool, float, s
 def sample(out: str, y: np.ndarray, ref: np.ndarray, n: int = 48) -> dict:
     """Some of the numbers of one call, as the miner sent them and as the validator recomputed them."""
     if out == "h":
-        sent, found = y.reshape(ref.shape)[-1], ref[-1]
+        sent, found = y[-1], ref[-1]
         pick = np.linspace(0, len(found) - 1, n).astype(int)
         sent, found = sent[pick], found[pick]
     else:  # the scores of the miner's likeliest next words
@@ -130,16 +129,24 @@ class Auditor:
         ref, out = self.layers(l0, l1), done[0][2]
         if out == "h":
             want = ref.forward(0, 0, held(calls, ends[-1]), "h")
-            pairs = [(pos, read(y)[:end - pos], want[pos:end]) for pos, x, _, y, check, end in done]
-        else:  # the scores each token of the answer was chosen from, one position after the other: a block of them, at random
-            rows = [(pos + len(x) - 1 - check + i, row) for pos, x, _, y, check, _ in done if check >= 0
-                    for i, row in enumerate(Spec.read(y).topk if out == "s" else [y])]
-            first = BLOCK * RNG.randrange(-(-len(rows) // BLOCK))
-            rows = rows[min(first, max(len(rows) - BLOCK, 0)):][:BLOCK]  # the last block is a whole one as well
-            a, b = rows[0][0], rows[-1][0] + 1
-            x = held(calls, b)
-            want = [ref.forward(0, 0, x[:a + 1], "l"), *(ref.forward(0, a + 1, x[a + 1:], "a") if b > a + 1 else [])]
-            pairs = [(pos, row, want[pos - a]) for pos, row in rows]
+            at = np.cumsum([p.width for p in ref.gives])[:-1]  # each part by itself: a large one would hide the errors of a small one
+            split = lambda rows: np.split(rows, at, axis=1)
+            calls = [[(pos, *pair) for pair in zip(split(read(y)[:end - pos]), split(want[pos:end]))] for pos, _, _, y, _, end in done]
+            verdicts = [self.judge(out, l1 - l0, pairs) for pairs in zip(*calls)]
+            return next((v for v in verdicts if not v[0]), None) or max(verdicts, key=lambda v: v[2]["error"])
+        # the scores each token of the answer was chosen from, one position after the other: a block of them, at random
+        rows = [(pos + len(x) - 1 - check + i, row) for pos, x, _, y, check, _ in done if check >= 0
+                for i, row in enumerate(Spec.read(y).topk if out == "s" else [y])]
+        first = BLOCK * RNG.randrange(-(-len(rows) // BLOCK))
+        rows = rows[min(first, max(len(rows) - BLOCK, 0)):][:BLOCK]  # the last block is a whole one as well
+        a, b = rows[0][0], rows[-1][0] + 1
+        x = held(calls, b)
+        want = [ref.forward(0, 0, x[:a + 1], "l"), *(ref.forward(0, a + 1, x[a + 1:], "a") if b > a + 1 else [])]
+        return self.judge(out, l1 - l0, [(pos, row, want[pos - a]) for pos, row in rows])
+
+    @staticmethod
+    def judge(out: str, layers: int, pairs: list) -> tuple[bool, str, dict]:
+        """pairs: [(position, what the miner sent, what the auditor found)]."""
         errs, seen = [], {}  # each answer by itself, then all together
         for pos, sent, found in pairs:
             ok, err, why = check_call(out, sent, found)
@@ -154,7 +161,7 @@ class Auditor:
             if med > TOL_HIDDEN or over > MAX_SPIKES(len(errs)):
                 return False, f"hidden states differ by more than {TOL_HIDDEN:.0%} in {over} of {len(errs)} calls", seen
             sent, found = (np.concatenate(v) for v in list(zip(*pairs))[1:])
-            n, limit = max(len(sent) // 64, 1), LIGHT_SHARED(l1 - l0)
+            n, limit = max(len(sent) // 64, 1), LIGHT_SHARED(layers)
             seen["shared"] = max(map(shared, np.array_split(sent, n), np.array_split(found, n)))
             if seen["shared"] > limit:
                 return False, (f"hidden states off by {med:.2%} (median), {seen['shared']:.2%} of it the same way everywhere "
@@ -163,7 +170,7 @@ class Auditor:
         if med > TOL_LOGIT_MEDIAN:
             return False, f"logits off by {med:.2f} in the median word (tolerance {TOL_LOGIT_MEDIAN})", seen
         off = [row[TOP_K:2 * TOP_K] - found[row[:TOP_K].astype(int)] for _, row, found in pairs]
-        seen["spread"], limit = float(np.median(np.std(off, axis=1))), LIGHT_SPREAD(l1 - l0)
+        seen["spread"], limit = float(np.median(np.std(off, axis=1))), LIGHT_SPREAD(layers)
         if len(off) >= BLOCK // 2 and seen["spread"] > limit:
             return False, (f"logits scattered by {seen['spread']:.3f} around the right ones (tolerance {limit:.3f}), "
                            "like lighter weights"), seen | {"light": True}

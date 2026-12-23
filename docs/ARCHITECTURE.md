@@ -27,17 +27,24 @@ can run a different engine**:
 | Hardware | Engine | Why (measured on Qwen3.5-0.8B) |
 |---|---|---|
 | Apple Silicon GPU | MLX | fastest on Apple GPUs: 209 tok/s on an M5 |
-| CPUs, ARM boards, Android, CUDA/Vulkan GPUs | llama.cpp with our layer-range patch | 15 tok/s on a Raspberry Pi 5, 25× MLX on the same CPU |
+| CPUs, ARM boards, Android, CUDA/Vulkan GPUs | llama.cpp with our cut | 15 tok/s on a Raspberry Pi 5, 25× MLX on the same CPU |
 | iPhone GPU | the same llama.cpp engine, inside the BLIN app (`ios/`) | the same numbers as every other device, so the same audit |
 | Browsers (planned) | WebGPU (onnxruntime-web / transformers.js) | runs without installing anything |
 | Tests only | PyTorch / transformers, float32 | numerical reference |
 
-- **Our llama.cpp patch** (`engines/llamacpp/blin-layer-range.patch`, ~100 lines) loads, caches and
-  computes only the layers `[a, b)`. Tensors of other layers are never read from disk, the token
-  table lives only on the first shard and the output head only on the last one. Hidden states go in
-  and out through llama.cpp's own embedding I/O.
-- **Any cut works, down to one layer per device**, on both engines, and the chain is
-  **bit-identical** to the whole model (max |Δlogit| = 0 over prompts and greedy generations).
+- **One cut for every model** (`engines/llamacpp/llama-blin.cpp`). The code of each architecture stays as its
+  authors wrote it: it builds the graph of the whole model. The weights and the caches that other machines hold are
+  *ghosts*: they have a shape and take no memory. BLIN then finds, in the graph itself, the fewest numbers per token
+  through which everything the first layers pass on to the next ones goes (a minimum cut), and keeps the part of the
+  graph this machine computes. Nobody has to describe a model to BLIN: one vector crosses for most models, four for
+  DeepSeek V4, the finished blocks of residuals for Kimi K3.1. Where a model cannot be cut, the engine says it and why.
+- Weights of other layers are never read from disk, the token table lives only on the first shard and the output head
+  only on the last one.
+- **The chain is bit-identical to the whole model** (max |Δlogit| = 0), down to one layer per device: on Qwen3.5 over
+  prompts and whole answers, and on small models of 149 architectures cut everywhere they can be
+  ([MEASURES.md](MEASURES.md), section 12).
+- **What crosses has a name.** A device sends only what it made; the hub keeps each part of a pass and gives each device
+  the ones its layers read. The validator knows what each range of layers takes and gives, from the model's file alone.
 - **Engines mix.** An MLX → llama.cpp → MLX chain is as faithful to the full-precision model as
   either engine alone (KL and top-1 agreement inside the envelope of the two pure engines).
 - **1 KB per token per hop.** Hidden states travel as 8-bit integers with one scale for every 32 values
