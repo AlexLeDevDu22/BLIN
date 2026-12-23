@@ -21,7 +21,7 @@ import numpy as np
 import websockets
 
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
-from blin.links import BadStates, Peers
+from blin.links import NEAR, BadStates, Peers, knock
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
@@ -342,9 +342,10 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
         waiting.append(frame)
         news.set()
 
-    async def dial(h):
+    async def reach(h):
         try:
-            told = {"ok": True, **await peers.dial(h)}
+            told = await peers.dial(h) if h["op"] == "dial" else {"ms": await asyncio.gather(*(knock(*to) for to in h["to"][:NEAR]))}
+            told["ok"] = True
         except Exception as e:
             told = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         replies.put_nowait(pack({"id": h.get("id"), **told}))
@@ -365,8 +366,8 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
             peers.caller = h["link"], bytes.fromhex(h["key"])
             replies.put_nowait(pack({"id": h.get("id"), "ok": True}))
             return True
-        elif h["op"] == "dial":
-            calls.add(task := asyncio.create_task(dial(h)))
+        elif h["op"] in ("dial", "knock"):
+            calls.add(task := asyncio.create_task(reach(h)))
             task.add_done_callback(calls.discard)
             return True
         elif h["op"] == "show":

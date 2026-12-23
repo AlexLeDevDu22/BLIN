@@ -44,7 +44,7 @@ from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MODELS, crossing, gguf_path, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, keep, line_slots, plan, shard_mib, units, value
-from blin.links import Remote
+from blin.links import NEAR, Remote, knock, locate
 from blin.router import OPTIMIZATIONS, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
@@ -54,6 +54,7 @@ PROBATION = 3  # audits a device must pass in a row before it is paid and serves
 RETRY_S = 60  # a device that failed is measured again after this long
 DROPS = 2  # times in an hour a device may let its line down; then it waits RETRY_S, twice as long each time
 MEASURED_S = 3600  # how long the speed a device had in service is remembered after it left
+LOCATED_S = 600  # where a device is on the network is measured again this often
 IDLE_AUDIT_S = 10  # however few the requests, a paid device is audited this often, so that pay is released steadily
 REOPTIMIZE_S = 300  # replans for a gain alone (no device joined or broke) at most this often: a reload costs
 JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving layers: a device joined, or nothing did
@@ -482,6 +483,10 @@ class Validator:
                 async with self.probes:
                     *t[l1 - l0], calls = await self.measure(w)
                     w.up_ms = w.up_ms or await self.upload(w)
+            if w.addr and await knock(*w.addr) is None:
+                self.event(f"{w.name}: its port {w.addr[1]} does not open, its states go through the validator", "warn", uid=w.uid)
+                w.addr = None
+            await self.locate(w)
             ok, why, seen = await self.replay(*many, calls)
             if w.role != "probing":  # it left meanwhile
                 return
@@ -515,6 +520,39 @@ class Validator:
         except Exception:
             return 0.0
         return (after - before) * 1000 / 1024
+
+    async def locate(self, w: Worker):
+        """Where a device is on the network: its round trips to us and to a few others, by its own word. If it lies, its line is
+        slower than its plan and is cut again."""
+        w.located, ms = time.perf_counter(), []
+        others = [x for x in self.router.workers if x is not w and x.addr and x.at]
+        some = random.sample(others, min(len(others), NEAR))
+        try:
+            for to in ([], [], [], [x.addr for x in some]):
+                t0 = time.perf_counter()
+                h, _ = await w.call({"op": "knock", "to": to}, timeout=30)
+                ms.append((time.perf_counter() - t0) * 1000)
+            seen = {x: float(t) for x, t in zip(some, h["ms"], strict=True) if t}
+            assert all(0 < t < 1e4 for t in seen.values())
+        except Exception:  # an older client, or a wrong answer: its states go through the validator
+            return
+        w.trips = {x: t for x, t in w.trips.items() if x and x.role != "gone"} | seen | {None: min(ms[:3])}
+        for x, t in seen.items():
+            x.trips[w] = t
+
+        def settle():  # the others too: all that was measured since they came makes them more exact
+            for x in (w, *seen):
+                known = [(y.at, y.high, t) for y, t in list(x.trips.items()) if y and y.at]
+                x.at, x.high = locate([((0.0, 0.0, 0.0), 0.0, x.trips[None]), *random.sample(known, min(len(known), NEAR))])
+        await asyncio.to_thread(settle)
+
+    async def locate_loop(self):
+        """The first devices to join had few others to compare with, and networks change."""
+        while True:
+            there = [w for w in self.router.workers if w.role in ("serve", "standby") and w.at]
+            await asyncio.sleep(LOCATED_S / max(len(there), 10))
+            if there:
+                await self.locate(min(there, key=lambda w: w.located))
 
     async def measure(self, w: Worker, n: int = 8) -> tuple[float, float, list]:
         """Decode time of a worker's shard on our clock (its own benchmark is not trusted), the compute time it reports
@@ -1230,7 +1268,7 @@ class Validator:
         if self.a.public_url:
             ok = await self.chain(lambda c: common.publish_url(c, self.wallet, self.a.public_url))
             self.event(f"public address {self.a.public_url} {'is' if ok else 'could NOT be written'} on chain")
-        for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.audit_loop()):
+        for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.audit_loop(), self.locate_loop()):
             asyncio.create_task(coro)
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
         config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,

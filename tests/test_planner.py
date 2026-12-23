@@ -5,14 +5,19 @@ device gains nothing by splitting itself or lying about its speed.
     uv run python tests/test_planner.py
 """
 
+import math
 import random
+import statistics
 import sys
 import time
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import model_profile
+from blin.links import NEAR, locate
 from blin.planner import (CTX_PER_SEQ, HEAD_UNITS, SLOTS, WINDOW, Device, balance, chain_ms, keep, line_slots, plan, shard_mib,
                           stage_ms, units, value)
 from blin.planner import capacity as capacity_
@@ -247,4 +252,32 @@ for name, prof in giants().items():
     print(f"   {name}: 100 machines with room for {room:.1f} copies make {len(chains)} lines, planned in {t:.1f} s; the best: {len(best)} "
           f"machines, {line_slots(best, prof)} requests, {capacity(best, prof):.0f} passes/s, {1000 / chain_ms(best, prof):.1f} for a user alone")
     assert len(chains) >= room / 2 and t < 30
+
+# 13. machines all over the world that hand their states to each other: round trips tell where they are, whatever one of them
+# says, and lines of neighbours in a short order are worth more
+rng, np_rng = random.Random(3), np.random.default_rng(3)
+globe = np_rng.normal(size=(101, 3))
+globe = 200 * globe / np.linalg.norm(globe, axis=1)[:, None]  # a way of 200 ms goes to the center of the Earth and back
+globe[0], high = globe[1], np.append(0, np_rng.uniform(1, 8, 100))
+trip = np.linalg.norm(globe[:, None] - globe, axis=2) * np_rng.normal(1, 0.1, (101, 101)) + high[:, None] + high
+trip = (trip + trip.T) / 2
+trip[7], trip[:, 7] = 0.1, 0.1  # next door to everyone, it says
+place, near = {0: ((0.0,) * 3, 0.0)}, {}
+for i in range(1, 101):
+    near[i] = rng.sample(sorted(set(place) - {0}), min(i - 1, NEAR))
+    for j in near[i]:
+        near[j].append(i)
+    for j in [i, *near[i]]:
+        known = [k for k in near[j] if k in place]
+        place[j] = locate([(*place[k], trip[j, k]) for k in [0, *rng.sample(known, min(len(known), NEAR))]])
+said = np.array([[math.dist(place[i][0], place[j][0]) + place[i][1] + place[j][1] for j in place] for i in place])
+others = [(i, j) for i in place for j in place if i < j and 7 not in (i, j)]
+wrong = statistics.median(abs(said[p] / trip[p] - 1) for p in others)
+prof, gains = giants()["deepseek-v4-pro"], []
+reads = sum(prof["reads_mib"]) / prof["n_layer"] / 1024
+fleet = [Device(str(i), gb * 953.7, 1000 * reads / (bw * 0.4), trip[0, i], *moe, 0.05, place[i][0], True)
+         for i, (gb, bw) in enumerate(rng.choices(KINDS, k=100), 1)]
+worths = [value(check(f, prof), prof) for f in (fleet, [replace(d, at=()) for d in fleet])]
+print(f"   100 machines over the world, placed within {wrong:.0%}: plans worth {worths[0] / worths[1]:.2f} times as much with direct links")
+assert wrong < 0.15 and worths[0] > 1.2 * worths[1]
 print("ok")

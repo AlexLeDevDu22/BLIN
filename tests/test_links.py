@@ -6,20 +6,23 @@ connections between the machines, on this computer.
 """
 import asyncio
 import json
+import math
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import websockets
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
-from blin import links, router as routing  # noqa: E402
+from blin import links, planner, router as routing  # noqa: E402
 from blin.audit import Auditor  # noqa: E402
 from blin.links import Peers, Remote  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
+from blin.validator import Validator  # noqa: E402
 from blin.wire import unpack  # noqa: E402
 from blin.worker import Batcher, Holder, session, shard_info  # noqa: E402
 from test_architectures import ROOT, Tok as Words, shard  # noqa: E402
@@ -66,7 +69,7 @@ class Line:
             engine, holder, peers = shard(self.path, a, b), Holder(), Peers()
             holder.engine, holder.info = engine, shard_info(engine, "cpu", "m", "F32", 1.0, 2)
             holder.batcher = Batcher(Timing("cpu"), engine, 2)
-            peers.server = await websockets.serve(peers.called, "127.0.0.1", 0, compression=None)
+            peers.server = await websockets.serve(peers.called, "127.0.0.1", 0, compression=None, logger=links.quiet)
             port = peers.server.sockets[0].getsockname()[1]
             w = Worker(Counted(), {"name": f"[{a},{b})", "shard": holder.info, "direct": True, "port": port})
             w.opened("127.0.0.1")
@@ -99,6 +102,21 @@ class Line:
         return r["token_ids"]
 
 
+async def where(line: Line):
+    """The machines measure their round trips to one another, and the validator says where each of them is."""
+    v = SimpleNamespace(router=SimpleNamespace(workers=line.machines))
+    for w in line.machines:
+        await Validator.locate(v, w)
+    a, b = line.machines[0], line.machines[1]
+    assert all(len(w.at) == 3 and math.hypot(*w.at) + w.high < 100 and len(w.trips) == len(line.machines) for w in line.machines)
+    d = line.router.device(b)
+    assert d.at == b.at and d.port and abs(planner.shortcut_ms(line.router.device(a), d)) < 100
+    h, _ = await a.call({"op": "knock", "to": [["127.0.0.1", 1], b.addr]}, timeout=10)
+    assert h["ms"][0] is None and h["ms"][1] < 100, "a closed port"
+    for w in line.machines:
+        w.at = ()
+
+
 async def same_answers(path: Path) -> str:
     texts = ["a line of machines", "that talk to each other", "and nobody in between"]
     async with Line(path, without=["direct"]) as line:
@@ -114,6 +132,7 @@ async def same_answers(path: Path) -> str:
         assert not any(after[1:-1]) and after[0] < before[0] / 5, f"states still go through the validator: {after}, {before} without links"
         assert (await line.ask(texts[0], organic=False)) == want[0], "a request of the validator"
         assert not line.failed and not line.failovers
+        await where(line)
         # the audits: each machine shows what it kept
         auditor = Auditor(line.path, threads=1)
         for w, l0, l1, calls, _ in log[:len(line.machines)]:
@@ -190,7 +209,7 @@ async def troubles(path: Path):
 
     # a stranger: no secret, no answer, nothing read. And a machine that is not the one the validator named
     peers = Peers()
-    peers.server = await websockets.serve(peers.called, "127.0.0.1", 0, compression=None)
+    peers.server = await websockets.serve(peers.called, "127.0.0.1", 0, compression=None, logger=links.quiet)
     port, peers.caller = peers.server.sockets[0].getsockname()[1], (7, os.urandom(32))
     peers.deliver = lambda f: (_ for _ in ()).throw(AssertionError("a stranger was obeyed"))
     async with websockets.connect(f"ws://127.0.0.1:{port}") as ws:

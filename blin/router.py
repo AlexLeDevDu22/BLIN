@@ -136,6 +136,8 @@ class Worker:
         self.slow = 1.0  # how many times longer it takes when it has a queue, on our clock
         self.heard, self.stint = 0.0, (0.0, 0.0, 0)  # its last answer; time taken, time expected and passes, since that was seen
         self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
+        self.at, self.high = (), 0.0  # where it is on the network, once measured, and what it takes to reach it (blin/links.py, locate)
+        self.trips, self.located = {None: 0.0}, 0.0  # round trips to other devices, None being the validator, and when they were measured
         self.addr = None  # (host, port) where the device before it may call it, if it opened a port
         self.way: Way | None = None  # its link to the device after it
         self.way_ms = None  # network time of a hop to it on a direct link, from the device before: seen on its present line
@@ -599,14 +601,15 @@ class Router:
         spec, together = "mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1
         layer, *rest = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
         return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0,
-                      (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms)
+                      (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms,
+                      at=w.at, port="direct" in self.on and w.addr is not None)
 
     def line_slots(self, chain: list[Worker]) -> int:
         """Requests this line carries at once: the sequence slots of its shards."""
         return min(w.shard.get("n_seq", self.slots) for w in chain)
 
     def line(self, chain: list[Worker]) -> list[tuple[Device, int, int]]:
-        return [(replace(self.device(w), rtt_ms=w.engine_ms + w.net_ms), w.shard["l0"], w.shard["l1"]) for w in chain]
+        return [(replace(self.device(w), rtt_ms=w.engine_ms + w.net_ms, at=()), w.shard["l0"], w.shard["l1"]) for w in chain]
 
     def linked(self, a: Worker, b: Worker) -> int:
         """The link by which a may hand its states straight to b, the next one of its line. 0: none yet, but they are being linked, if they can."""

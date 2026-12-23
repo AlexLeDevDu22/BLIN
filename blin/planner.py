@@ -75,6 +75,8 @@ class Device:
     head: float = HEAD_UNITS  # what the output head and the drafts cost it, in layers
     read: float = 0.0  # what reading the question adds to each pass of a request, in times of unit_ms
     kb_ms: float = 0.0  # time of one more KB that it sends on
+    at: tuple[float, ...] = ()  # where it is on the network, the validator at the centre: a ms between two devices is one of round trip
+    port: bool = False  # whether the device before it can hand it its states directly (blin/links.py)
 
     def ms(self, l0: int, l1: int, n_layer: int) -> float:
         """Its work for a pass of a request through layers [l0, l1)."""
@@ -112,9 +114,20 @@ def link_ms(d: Device, l1: int, prof: dict) -> float:
     return d.kb_ms * ROWS * row_bytes("int8", prof["cuts"][l1]) / 1024 if d.kb_ms and l1 < prof["n_layer"] else 0.0
 
 
+def shortcut_ms(a: Device, b: Device) -> float:
+    """What a pass saves when a hands its states straight to b: the way through the validator, less the way between them. What
+    each one takes to reach the network at all is the same both ways."""
+    return (math.hypot(*a.at) + math.hypot(*b.at) - math.dist(a.at, b.at)) / 2 if b.port and a.at and b.at else 0.0
+
+
+def net_ms(chain) -> float:
+    """What a pass spends on the network, besides the time its bytes take."""
+    return sum(d.rtt_ms for d, _, _ in chain) - sum(shortcut_ms(x[0], y[0]) for x, y in zip(chain, chain[1:]))
+
+
 def chain_ms(chain: list[tuple[Device, int, int]], prof: dict) -> float:
-    """Latency L of a line: a pass of a request alone on it, compute plus a network hop per device."""
-    return sum(d.rtt_ms + d.ms(a, b, prof["n_layer"]) * d.lone + link_ms(d, b, prof) for d, a, b in chain)
+    """Latency L of a line: a pass of a request alone on it, compute and network."""
+    return net_ms(chain) + sum(d.ms(a, b, prof["n_layer"]) * d.lone + link_ms(d, b, prof) for d, a, b in chain)
 
 
 def stage_ms(chain, prof: dict) -> float:
@@ -128,8 +141,7 @@ _LOAD = 1 - np.geomspace(1, 1e-3, 48)[:, None]  # shares of the most that a line
 def curve(chain, prof: dict) -> tuple[np.ndarray, np.ndarray]:
     """(requests on the line, passes per ms that they make of it), from an empty line to a full one."""
     n = prof["n_layer"]
-    w, lone, r, link, rtt = np.array([(d.ms(a, b, n), d.lone, (b - a) * d.unit_ms * d.read, link_ms(d, b, prof), d.rtt_ms)
-                                      for d, a, b in chain]).T
+    w, lone, r, link = np.array([(d.ms(a, b, n), d.lone, (b - a) * d.unit_ms * d.read, link_ms(d, b, prof)) for d, a, b in chain]).T
     more = w * (3 - lone) / 2  # time of one more request in a batch
     fixed = w * lone - more + O_MS
     X = _LOAD / max((more + r).max(), link.max(), 1e-9)
@@ -137,7 +149,7 @@ def curve(chain, prof: dict) -> tuple[np.ndarray, np.ndarray]:
     busy = np.minimum(1, X * (fixed / b + more + r))
     stay = (fixed + more * b) * (1 + WAIT * busy) + r
     line = link / np.maximum(1 - X * link, 1e-3)  # rows wait for one another on a connection
-    return (X * (rtt.sum() + (stay + line).sum(1, keepdims=True)))[:, 0], X[:, 0]
+    return (X * (net_ms(chain) + (stay + line).sum(1, keepdims=True)))[:, 0], X[:, 0]
 
 
 def pass_ms(chain, prof: dict, requests):
@@ -269,6 +281,26 @@ def ends(group: list[Device], m: Shape, tries: int = 4) -> tuple[float, list] | 
     return best and (c, [(d, a, b) for d, a, b in zip(best, at, at[1:])])
 
 
+def nearest(line: list[Device]) -> list[Device]:
+    """The same devices, each as near as can be to the one before it, between the same first and last ones."""
+    at, port = np.array([d.at or (0.0,) * 3 for d in line]), np.array([d.port and bool(d.at) for d in line])
+    far = np.linalg.norm(at, axis=1)
+    save = ((far[:, None] + far - np.linalg.norm(at[:, None] - at, axis=2)) * port[:, None] * port).tolist()  # as shortcut_ms, twice
+    path, todo, better = [0], list(range(1, len(line) - 1)), True
+    while todo:
+        path.append(max(todo, key=save[path[-1]].__getitem__))
+        todo.remove(path[-1])
+    path.append(len(line) - 1)
+    while better:  # 2-opt: turns a part of the way round when that makes it shorter
+        better = False
+        for i in range(1, len(path) - 2):
+            for j in range(i + 1, len(path) - 1):
+                w, x, y, z = path[i - 1], path[i], path[j], path[j + 1]
+                if save[w][y] + save[x][z] > save[w][x] + save[y][z] + 1e-6:
+                    path[i:j + 1], better = path[i:j + 1][::-1], True
+    return [line[i] for i in path]
+
+
 def balance(group: list[Device], prof: dict, slots: int = SLOTS):
     """Splits the model over one group so that every stage takes about the same time. Returns the chain with the best
     capacity, or None if the group cannot hold the model."""
@@ -276,14 +308,25 @@ def balance(group: list[Device], prof: dict, slots: int = SLOTS):
     if sum(d.mem_mib - m.overhead for d in group) < m.mem[-1] + m.embed + m.head or not (found := ends(group, m)):
         return None
     c, line = found
+    near = len(group) > 2 and any(d.port and d.at for d in group)  # they can hand their states to each other: the order counts
+    good = lambda c, s=slots: capacity(c, prof, s) / math.sqrt(chain_ms(c, prof)) if near else capacity(c, prof, s)
+    if near and (other := fill(order := nearest([d for d, _, _ in line]), m)):
+        other = [(d, a, b) for d, a, b in zip(order, other[1], other[1][1:])]
+        line = max(line, other, key=good)
     lines, s = [line], places(line, prof, slots) if slots > 1 else 1
     while s > slots:  # more requests take memory from the layers: how many of them pays best?
-        if found := ends(group, shape(prof, s)):
+        if near:
+            order = [d for d, _, _ in line]
+            found = fill(order, shape(prof, s))
+            found = found and (found[0], [(d, a, b) for d, a, b in zip(order, found[1], found[1][1:])])
+        else:
+            found = ends(group, shape(prof, s))
+        if found:
             lines.append(found[1])
             if found[0] <= 1.01 * c:
                 break
         s = max(slots, s * 4 // 5)
-    return max(lines, key=lambda c: (capacity(c, prof, line_slots(c, prof, slots)), -chain_ms(c, prof))) if lines[1:] else line
+    return max(lines, key=lambda c: (good(c, line_slots(c, prof, slots)), -chain_ms(c, prof))) if lines[1:] else line
 
 
 def gather(devices: list[Device], prof: dict, slots: int = SLOTS):
@@ -413,8 +456,8 @@ def keep(devices: list[Device], prof: dict, slots: int, now):
 
 
 def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
-    """Plans a large network a few lines at a time, of about the same speed, so that the time of a change does not depend on
-    its size. The first plan: each window is drawn, then neighbouring lines are improved together, twice, with windows half a
+    """Plans a large network a few lines at a time, of about the same speed or near one another, so that the time of a change does
+    not depend on its size. The first plan: each window is drawn, then neighbouring lines are improved together, twice, with windows half a
     window apart. From then on nothing moves but what must: devices without work take the place of those that left, make lines
     or join the ones of their window, and one window, each in turn, is drawn again if that is worth its devices loading other
     layers."""
@@ -428,9 +471,18 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
     team = len(devices) * m.mem[-1] / max(sum(d.mem_mib - m.overhead for d in devices), 1)  # devices of a line, more or less
     size = max(WINDOW, round(4 * team))
 
-    def cut(units, first=size):
+    def around(units):  # each one next to its neighbours on the network, from the farthest one on
+        at = np.array([np.mean([d.at for d in ([u] if isinstance(u, Device) else [d for d, _, _ in u])], axis=0) for u in units])
+        left, i, tour = np.ones(len(units), bool), int(np.linalg.norm(at, axis=1).argmax()), []
+        for _ in units:
+            tour.append(units[i])
+            left[i] = False
+            i = int(np.where(left, np.linalg.norm(at - at[i], axis=1), np.inf).argmin())
+        return tour
+
+    def cut(units, first=size, near=False):
         groups, left = [[]], first
-        for u in sorted(units, key=speed):
+        for u in around(units) if near and units else sorted(units, key=speed):
             many = 1 if isinstance(u, Device) else len(u)
             if many > left and groups[-1]:
                 groups.append([])
@@ -446,13 +498,19 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
         them = [d for c in g[0] for d, _, _ in c] + g[1]
         return Search(them, prof, slots).improve(g, TRIES * len(them) // 2, **how)
 
-    made, idle = join([draw(g[1], prof, slots) for g in cut(idle)])
+    located = all(d.at for d in devices) and any(d.port for d in devices)
     if not chains:
-        for first in (size // 2, size):
-            made, idle = join([better(g) for g in cut([*made, *idle], first)])
-        return made, idle
+        plans = []
+        for near in (False, True)[:1 + located]:
+            made, rest = join([draw(g[1], prof, slots) for g in cut(idle, near=near)])
+            for first in (size // 2, size):
+                made, rest = join([better(g) for g in cut([*made, *rest], first, near)])
+            plans.append((made, rest))
+        return max(plans, key=lambda p: value(p, prof, slots))
+    made, idle = join([draw(g[1], prof, slots) for g in cut(idle)])
     chains, idle = join([better(g, only_idle=True) if g[1] else g for g in cut([*chains, *made, *idle])])
-    groups = cut([*chains, *idle], size // 2 if turn % 2 else size)
+    turn, near = divmod(turn, 2) if located else (turn, False)  # neighbours by speed, then on the network
+    groups = cut([*chains, *idle], size // 2 if turn % 2 else size, near)
     i = turn // 2 % len(groups)
     new = draw([d for c in groups[i][0] for d, _, _ in c] + groups[i][1], prof, slots)
     if value(new, prof, slots) > REDRAW_GAIN * value(groups[i], prof, slots):

@@ -16,11 +16,13 @@ the ones that were used (Remote). A link that breaks changes nothing for the rea
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import time
 from collections import deque
 from typing import NamedTuple
 
+import numpy as np
 import websockets
 from Crypto.Cipher import ChaCha20_Poly1305
 from websockets.protocol import State
@@ -28,7 +30,10 @@ from websockets.protocol import State
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
 
 KEPT_S = 30  # a machine keeps the states of a request this long after its end: the validator asks for them at once, or never
+NEAR = 16  # machines to which one measures its round trip, to know where it is
 MOST = 2**26  # bytes of a message between two machines
+quiet = logging.getLogger("blin.links")  # a port opened only to measure the way to it is no error
+quiet.setLevel(logging.CRITICAL)
 
 
 def digest(data: bytes) -> str:
@@ -44,6 +49,45 @@ def seal(key: bytes, data: bytes) -> bytes:
 def unseal(key: bytes, frame: bytes) -> bytes:
     """Raises ValueError if anybody else wrote it."""
     return ChaCha20_Poly1305.new(key=key, nonce=frame[:24]).decrypt_and_verify(frame[40:], frame[24:40])
+
+
+async def knock(host: str, port: int) -> float | None:
+    """Round trip to a machine, in ms: what its port takes to open. None if it does not."""
+    best = None
+    for _ in range(3):
+        t0 = time.perf_counter()
+        try:
+            _, line = await asyncio.wait_for(asyncio.open_connection(host, port), 3)
+        except (OSError, TimeoutError):
+            break
+        best = min(best or 1e9, (time.perf_counter() - t0) * 1000)
+        line.close()
+    return best
+
+
+def locate(known: list[tuple[tuple[float, ...], float, float]]) -> tuple[tuple[float, ...], float]:
+    """Where a machine is on the network, and what it takes to reach the network at all, from its round trips to a few others:
+    [(where, what it takes, round trip)], all in ms. In three dimensions, as on a globe (the idea is that of Vivaldi, 2004)."""
+    them, high, ms = (np.array(a, float) for a in zip(*known))
+    best = None
+    for start in them[np.argsort(ms)[:3]]:  # near one of those that it reaches first
+        p, push = np.append(start + 0.1 * ms.min() * np.array([1.0, 0.7, 0.4]), 0.5 * ms.min()), 1.0
+        far = lambda p: np.linalg.norm(p[:3] - them, axis=1) + p[3] + high
+        miss = lambda d: (d - ms) / (d + ms)  # between -1 and 1: one machine that lies does not move the others
+        d = far(p)
+        e = miss(d)
+        for _ in range(60):  # Levenberg-Marquardt
+            way = p[:3] - them
+            J = np.column_stack([way / np.maximum(np.linalg.norm(way, axis=1), 1e-6)[:, None], np.ones(len(ms))]) * (2 * ms / (d + ms) ** 2)[:, None]
+            new = p - np.linalg.solve(J.T @ J + np.diag(push * (J * J).sum(0) + 1e-9), J.T @ e)
+            new[3] = max(new[3], 0.0)
+            if (then := miss(far(new))) @ then < e @ e:
+                p, d, e, push = new, far(new), then, max(push / 3, 1e-6)
+            else:
+                push = min(push * 4, 1e6)
+        if best is None or e @ e < best[0]:
+            best = e @ e, p
+    return tuple(map(float, best[1][:3])), float(best[1][3])
 
 
 class Remote(NamedTuple):
@@ -86,7 +130,7 @@ class Peers:
 
     async def listen(self):
         if self.port and not self.server:
-            self.server = await websockets.serve(self.called, None, self.port, max_size=MOST, max_queue=4, compression=None,
+            self.server = await websockets.serve(self.called, None, self.port, max_size=MOST, max_queue=4, compression=None, logger=quiet,
                                                  ping_interval=PING_S, ping_timeout=SILENT_S)
 
     def close(self):
