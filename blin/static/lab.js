@@ -1,9 +1,9 @@
 "use strict";
 // The Lab: your own question, your own devices, your own lines.
 const PRESETS = {
-  "Gaming PC": {slow: 1.5, mem_mib: 960, rtt_ms: 5}, "Old laptop": {slow: 3, mem_mib: 960, rtt_ms: 15},
-  "Raspberry Pi": {slow: 4, mem_mib: 960, rtt_ms: 5}, "Phone": {slow: 3, mem_mib: 768, rtt_ms: 35},
-  "Tiny board": {slow: 16, mem_mib: 576, rtt_ms: 10},
+  "Workstation": {slow: 1.5, mem_mib: 960, rtt_ms: 5}, "GPU server": {slow: 2, mem_mib: 960, rtt_ms: 15},
+  "CPU server": {slow: 4, mem_mib: 960, rtt_ms: 5}, "Mini PC": {slow: 3, mem_mib: 768, rtt_ms: 35},
+  "Old server": {slow: 16, mem_mib: 576, rtt_ms: 10},
 };
 let rigs = [], editing = null, labAt = 0, labBusy = false, asking = false;
 let mine = new Map(), composing = false;  // device name -> line number (0: none), while composing lines by hand
@@ -90,7 +90,7 @@ function openRig(d) {
   $("rig-cheat").checked = !!d?.cheat;
   $("rig-ok").textContent = d ? "Apply and restart it" : "Add to the network";
   if (d) { $("rig-name").value = d.name; rigValues(d); }
-  else { $("rig-preset").value = "Phone"; $("rig-name").value = rigName("Phone"); rigValues(PRESETS.Phone); }
+  else { $("rig-preset").value = "Mini PC"; $("rig-name").value = rigName("Mini PC"); rigValues(PRESETS["Mini PC"]); }
   $(d ? "rig-slow" : "rig-preset").focus();
   $("rig").scrollIntoView({block: "nearest"});
 }

@@ -44,7 +44,7 @@ class Engine:
         pass
 
 
-worker.load_shard = lambda kind, model, quant, l0, l1, *rest: (Engine(l0, l1), "fake")
+worker.load_shard = lambda model, quant, l0, l1, *rest, **how: (Engine(l0, l1), "fake")
 
 
 async def main():

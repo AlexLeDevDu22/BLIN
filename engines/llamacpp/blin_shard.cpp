@@ -5,6 +5,9 @@
 //   "C\n"          -> "OK n\n" + n bytes of JSON: for the token table, for each layer of the model, then for its output head with
 //                     the draft head, [bytes of weights, bytes of caches, bytes of weights read per token, [what crosses the
 //                     cut before it, [] if it cannot be cut there]]
+//   "V\n"          -> "OK n\n" + n bytes: the vocabulary. int32: the token that starts a text, -1 if none; for each token, the
+//                     length of its text x 2, + 1 if it ends an answer; then the texts
+//   "E n\n" + n bytes of text -> "OK m\n" + m int32 token ids
 //   "B jobs\n"     a pass of several sequences: for each job a line
 //        "seq pos n in out check draft min_p step temperature seed\n"
 //        in: t = n int32 token ids (first shard), h = n*w_in 4-byte numbers from the shards before, b = both, the ids last
@@ -16,6 +19,7 @@
 // Errors of a whole request answer "ERR message\n".
 #include "blin_engine.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -101,6 +105,35 @@ int main(int argc, char ** argv) {
                 s += (s.empty() ? "[" : ",[") + std::to_string(c.weights) + "," + std::to_string(c.memory) + "," + std::to_string(c.reads) + "," + json(parts, n) + "]";
             }
             reply("[" + s + "]");
+            continue;
+        }
+        if (op == 'V') {
+            std::vector<int32_t> about = {blin_start(e)};
+            std::string text, piece(64, 0);
+            for (int t = 0; t < f.n_vocab; ++t) {
+                int n = blin_piece(e, t, &piece[0], (int) piece.size());
+                if (n < 0) {
+                    piece.resize(-n);
+                    n = blin_piece(e, t, &piece[0], (int) piece.size());
+                }
+                about.push_back(2*n + (blin_is_end(e, t) ? 1 : 0));
+                text.append(piece, 0, n);
+            }
+            reply(std::string((const char *) about.data(), about.size()*sizeof(int32_t)) + text);
+            continue;
+        }
+        if (op == 'E') {
+            std::string text((size_t) std::max(atoi(line + 1), 0), 0);
+            if (fread(&text[0], 1, text.size(), stdin) != text.size()) break;
+            std::vector<int32_t> ids(text.size() + 16);
+            const int n = blin_tokenize(e, text.data(), (int) text.size(), ids.data(), (int) ids.size());
+            if (n < 0) {
+                fail("this text cannot be cut into tokens");
+                continue;
+            }
+            printf("OK %d\n", n);
+            fwrite(ids.data(), sizeof(int32_t), n, stdout);
+            fflush(stdout);
             continue;
         }
         const int n_jobs = op == 'B' ? atoi(line + 1) : 0;

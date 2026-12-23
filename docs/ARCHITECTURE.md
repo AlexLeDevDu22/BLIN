@@ -21,16 +21,14 @@ Each claim below is marked **proven** (measured, numbers in [MEASURES.md](MEASUR
 
 A **shard** is `(model, revision, layer range [a, b), engine, quantization)`. It takes token ids
 (first shard) or hidden states `[n, d]` (other shards) and returns hidden states, or the top-K
-next tokens with their logits (last shard). Nothing else crosses the boundary, so **each device
-can run a different engine**:
+next tokens with their logits (last shard). Nothing else crosses the boundary, so each device
+runs the engine with the kernels of its own chip:
 
-| Hardware | Engine | Why (measured on Qwen3.5-0.8B) |
+| Hardware | Engine | State |
 |---|---|---|
-| Apple Silicon GPU | MLX | fastest on Apple GPUs: 209 tok/s on an M5 |
-| CPUs, ARM boards, Android, CUDA/Vulkan GPUs | llama.cpp with our cut | 15 tok/s on a Raspberry Pi 5, 25× MLX on the same CPU |
-| iPhone GPU | the same llama.cpp engine, inside the BLIN app (`ios/`) | the same numbers as every other device, so the same audit |
-| Browsers (planned) | WebGPU (onnxruntime-web / transformers.js) | runs without installing anything |
-| Tests only | PyTorch / transformers, float32 | numerical reference |
+| Apple GPUs (Mac Studio to iPhone), processors (x86, ARM) | llama.cpp with our cut | serves on the subnet today, and in every audit |
+| NVIDIA and AMD GPUs | the same, with its CUDA, ROCm or Vulkan kernels | same source code; **not run yet**, we own no such card |
+| Tests only | PyTorch / transformers, float32 | the numerical reference |
 
 - **One cut for every model** (`engines/llamacpp/llama-blin.cpp`). The code of each architecture stays as its
   authors wrote it: it builds the graph of the whole model. The weights and the caches that other machines hold are
@@ -45,69 +43,75 @@ can run a different engine**:
   ([MEASURES.md](MEASURES.md), section 12).
 - **What crosses has a name.** A device sends only what it made; the hub keeps each part of a pass and gives each device
   the ones its layers read. The validator knows what each range of layers takes and gives, from the model's file alone.
-- **Engines mix.** An MLX → llama.cpp → MLX chain is as faithful to the full-precision model as
-  either engine alone (KL and top-1 agreement inside the envelope of the two pure engines).
+- **Any open model, by its name.** `--model owner/repository/file.gguf` names a file of Hugging Face, in one or in many pieces: that
+  is all anyone has to say. The layers, their sizes, the words, the format of a conversation and the token that ends an answer are
+  read in the file itself (`blin/weights.py`, `blin/words.py`). The validator fixes its revision, so everyone has the same.
+- **A machine downloads the layers it holds, and nothing else.** The rest of the file is a hole on its disk. When the lines change,
+  it fetches its new layers while the old ones go on working, and gives back the old ones only if the disk is too small for both.
+  A lost connection costs at most 8 MB. `tests/test_weights.py`: 4 layers of 24 take 108 MB of 834, and compute the same bits.
 - **1 KB per token per hop.** Hidden states travel as 8-bit integers with one scale for every 32 values
   (1,088 bytes for this model): the same next token as float32 99.3 % of the time (KL 5.8e-4; float16, twice
   as big: 99.0 %, 5.1e-4). Below 8 bits the answers drift, so we stop there.
 
-## 2. Hybrid linear-attention models make small devices viable — *proven for memory, designed for migration*
+## 2. Mixtures of experts make giants fit for a line — *proven for the cut and the engine, on layers at their true size*
 
-BLIN targets the **Qwen3.5** family (Apache-2.0, 0.8B → 397B, one tokenizer). Three layers out of
-four are Gated DeltaNet (linear attention) with a **fixed-size recurrent state**; only one in four
-keeps a KV cache. For a shard, the conversation memory is therefore small and bounded:
+The largest open models are mixtures of experts: a layer of Kimi K3.1 Pro weighs 17 GB, and a word reads 1.5 GB of it. **Memory
+decides how many machines are needed, and each of them has little to compute.** Three things follow for the engine:
 
-- a third of Qwen3.5-0.8B at 4,096 tokens of context: 16 MiB of KV cache + 6.4 MiB of recurrent
-  state, next to 90 MiB of weights (4-bit);
-- **designed:** this state is small enough to snapshot and **move a live conversation** to
-  another device when a miner drops out, instead of restarting the request.
+- **Conversations are light.** These models compress what they remember (latent or linear attention): a layer of 14 GB needs a few
+  MiB for each conversation. A line can carry many of them, and must: the machines wait for the network most of the time.
+- **Serving many at once is where the speed is.** llama.cpp lost it on DeepSeek V4: it copied the memory of every conversation at each
+  pass, and computed one by one those whose places did not follow each other. Our patch corrects both
+  ([OPTIMIZATIONS.md](OPTIMIZATIONS.md), part H).
+- **Giants are tested without their weights.** `scripts/giants.py` reads the header of the published files, and leaves holes
+  where the weights would be: the layers have their true shape, memory and speed, on a computer that could hold two of them. What
+  they compute has no meaning, so answers are checked on small models of the same architectures.
+
+The network serves Qwen3.5-0.8B today, a model small enough for the machines we own; it is a hybrid with linear attention, and small
+in memory for the same reason.
 
 ## 3. Outbound-only miners: no port to open — *proven*
 
 In standard Bittensor subnets, validators dial miners: every miner needs a public IP and an open
 port, which home connections behind carrier NAT and phones on 4G do not have. **BLIN reverses
 the direction**: validators publish their endpoint on chain, miners dial out over a WebSocket and
-all traffic flows on that connection. A Raspberry Pi behind a home router serves its layers to a
-validator on another network with zero configuration.
+all traffic flows on that connection. A machine behind a home router serves its layers to a
+validator on another network with zero configuration. (To receive its work straight from its neighbours, which is faster, it may
+open one: section 4.)
 
 The validator itself may sit behind a home router too: it opens a tunnel (`--public-url`) and writes that
 https address on chain, signed by its hotkey, as a commitment (`blin:https://…`). The standard endpoint
 record only takes an IP address. Miners and phones read the commitment first. Everything a phone or a
 dashboard receives live goes over WebSockets, because free tunnels hold back server-sent events.
 
-### Phones
+### Clients that anybody can install
 
-The iPhone app is a miner like the others, with three differences:
+Large machines run the miner of this repository. For a test, two clients join without a wallet: an app for iPhone and Mac (`ios/`), and
+`blin` in a terminal for Linux and macOS ([blin/client.py](../blin/client.py)). They are miners like the others, with three differences:
 
-- **Its key is ed25519**, made on the phone and kept in its Keychain: Apple ships that signature scheme, not
-  Bittensor's default sr25519. The validator remembers which hotkeys are phones and requires that scheme from
-  them; it never believes the scheme a request declares.
-- **It does not pay to register.** The app asks the validator for a place (`/api/join`, signed); on the test
-  network a sponsor wallet that holds only test TAO registers it, at most 20 phones an hour.
-- **It downloads only its layers.** The validator announces the layers before it changes any line (`fetch`);
-  the phone reads the table of the model file, then requests just the byte ranges of those layers. The lines
-  go on working meanwhile.
+- **Their key is ed25519**, made on the device and kept there. The validator remembers which hotkeys are such clients and requires that
+  scheme from them; it never believes the scheme a request declares.
+- **They do not pay to register.** They ask the validator for a place (`/api/join`, signed); on the test network a sponsor wallet that
+  holds only test TAO registers them, at most 20 an hour.
+- **The app downloads only its layers.** The validator announces the layers before it changes any line (`fetch`); the app reads the
+  table of the model file, then requests just the byte ranges of those layers. The lines go on working meanwhile. The terminal client
+  still downloads the whole file first.
 
-iOS stops an app in the background, so a phone serves while the app is on screen and leaves cleanly when it
-is not: its line is planned again, and the answers in progress go on elsewhere (section 5).
+iOS stops an app in the background, so a phone serves while the app is on screen and leaves cleanly when it is not: its line is planned
+again, and the answers in progress go on elsewhere (section 5). Every client opens with a notice: this is a demo on the test subnet, its
+questions are generated, it is not stable yet, and there is nothing to earn. They show their work, speed, rewards and rank, from
+`/api/state?me=HOTKEY`, about 10 kB however many devices there are; what users ask is left out.
 
-The same code builds a native Mac app (target `BLINMac`, Apple silicon): a wide window with the device on the left and the network or Ask on the right. It names itself after the chip. Every app and client opens with a notice: this is a demo on the test subnet, its questions are generated, it is not stable yet, and there is nothing to earn. Linux and
-macOS computers have a terminal client, `blin` ([blin/client.py](../blin/client.py)), that joins the same way:
-its own ed25519 key in `~/.config/blin`, a place asked with `/api/join`, no wallet. It downloads the model
-file before it connects (the validator does not wait for a download), then serves as a miner and shows
-what it computes: the questions of the moment, its speed over the last minute, its rewards and rank, and its neighbours on
-its line. It asks for `/api/state?me=HOTKEY`, about 10 kB however many devices there are; what users ask is left out. `blin --plain` prints the same as log lines, for a Raspberry Pi over SSH.
+## 4. The validator is the router — *proven*
 
-## 4. The validator is the router (star topology) — *proven*
-
-Every hop goes through the validator: miner → validator → next miner. This costs two network legs
-per shard instead of one, and buys three things:
+It chooses the line of each request, sends it the words, and receives the result of each pass. By default every hop goes through it:
+miner → validator → next miner. This costs two network legs per shard instead of one, and buys three things:
 
 1. **Verification for free**: the validator sees every activation entering and leaving every
    shard, so it can recompute any shard after the request (section 7).
 2. **Live measurements**: the time of each hop, on the validator's own clock.
 3. **Instant re-routing**: when a miner drops mid-answer, the request goes on on another line from
-   the tokens already generated (measured: phone unplugged after 13 tokens, 160 tokens delivered). A miner
+   the tokens already generated (measured: a machine unplugged after 13 tokens, 160 tokens delivered). A miner
    can also go silent without leaving, when its network freezes: each side pings the other every 2 s and
    leaves it after 5 s of silence (a frozen device held an answer 38 s before; `tests/test_silent.py`).
 
@@ -132,8 +136,24 @@ model cut in three gave the same 12 choices as the whole model, 11 of them right
 the line are not told who asks, but they can read what: the first one receives the words, and the numbers that the others
 compute can be turned back into words. So BLIN is not for confidential text.
 
-A chain mode (miner → miner with signed activation receipts) is designed for groups of miners on
-the same low-latency network.
+### Direct links between the machines of a line — *built, checked between processes and in simulation*
+
+Over the internet the way between two machines is the scarce resource, so a machine that opens a port (`--port`) receives the states
+straight from the one before it ([blin/links.py](../blin/links.py)). The trip becomes validator → 1 → 2 → 3 → validator.
+
+- **The validator introduces them**: it gives both the same secret, and the first calls the second. States travel encrypted and
+  authenticated (XChaCha20-Poly1305). A machine that opens no port goes on through the validator, on the same line.
+- **Audits still work.** Each machine says the digest of what it received and of what it sent, so the two ends of a link must agree. When
+  the validator draws a request, it asks for the states themselves, and they must match the digest. If the two disagree, neither is
+  believed: the link is closed and the validator carries their states again.
+- **A beat keeps a link fast.** After a pause, TCP forgets how fast a connection may go, and starts again with a few kilobytes: 30 KB took
+  two round trips instead of one. A small message every 0.1 s keeps the memory of it ([MEASURES.md](MEASURES.md), section 13).
+- **Where machines are.** Each one measures its round trip to a few others and to the validator, which places it in a space where distances are
+  round trips. The planner makes lines of neighbours, and orders them so that the whole way is short.
+
+Limits: a machine with a port shows its address to its neighbours, and to up to 16 machines that measure their round trip to it.
+States on their way in a link that freezes cost one time-out. The phone app does not take part. We have not run direct links between
+machines in different cities yet.
 
 ## 5. Capability-aware planning, pipelined lines — *proven*
 
@@ -183,23 +203,25 @@ the same low-latency network.
 
 ## 6. Latency is the enemy: speculative decoding across the pipeline — *proven*
 
-Each hop adds network latency to every token. Qwen3.5 ships a native **multi-token prediction
-(MTP)** head: the last shard drafts *k* tokens, and the whole chain checks them in one pass. Small
-devices are limited by memory bandwidth, not compute, so checking *k* tokens costs about the same
-as computing one: the network cost per token is divided by the number of accepted tokens.
+Each hop adds network latency to every token. DeepSeek V4, GLM 5.3 and Qwen3.5 ship a native **multi-token prediction
+(MTP)** layer: the last shard drafts *k* tokens, and the whole chain checks them in one pass. That pass waits for the network
+once: the wait per token is divided by the number of accepted tokens. Its computing is not: on a layer of a giant, three words take
+2.6 times what one takes, because each goes through its own experts ([MEASURES.md](MEASURES.md) §12). So drafts are for the lines
+that wait, and the length of each draft follows what the line measures. Kimi K3.1 has no such layer; the small models published to draft for it do not run in our
+engine yet ([OPTIMIZATIONS.md](OPTIMIZATIONS.md), H7).
 
 - **One pass carries the last token and the drafts behind it.** The last device says how many were right and
   proposes the next ones; the validator redoes that choice from the scores, so a wrong or dishonest draft
   only costs speed, never changes the answer.
-- **Refused drafts are taken back.** The recurrent layers of Qwen3.5 cannot be rewound, so our engine keeps
-  the inputs of the last pass and replays the part that was right (`blin_engine.cpp`).
+- **Refused drafts are taken back.** Some layers cannot be rewound (the recurrent ones of Qwen3.5, a memory that sees through a
+  window), so our engine keeps what the last pass wrote over, or its inputs, and replays the part that was right (`blin_engine.cpp`).
 - **Prompt lookup** extends the drafts with a copy of what followed the same words earlier in the text: an
   edited or quoted passage comes out many tokens at a time.
 - **The length adapts to each line**: the router compares, before every pass, the tokens it can expect from
   one more draft and the time it costs on that line. Requests computed together draft together, so the last device
   starts one more round only if it is worth its time for all of them.
 
-What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
+What each of them brings on the small model is measured in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## 7. Verification — *proven*
 
@@ -225,20 +247,20 @@ What each of them brings is measured in [PERFORMANCE.md](PERFORMANCE.md).
 
 Every threshold, every attack we know, its defense and its automatic test: [INCENTIVE.md](INCENTIVE.md) §4 to §6.
 
-## 8. A role for every device — *designed*
+## 8. Who can do what
 
-| Role | Needs | Example devices |
-|---|---|---|
-| Shard holder | memory for ≥ 1 layer | laptops, desktops, Pi, phones |
-| Head slice | a slice of the vocabulary projection (input: one 2 KB vector, output: top-K) | phones, browsers |
-| Drafter | a small model or the MTP head | any device with a little compute |
-| Auditor | recompute one layer on recorded inputs | anything |
+| Role | Needs | Machines | State |
+|---|---|---|---|
+| Hold layers of a giant | memory for one layer and more: 4 to 17 GB each | 512 GB workstations, 96 GB graphics cards, 128 GB AI mini PCs, gaming PCs for the lighter ones | the network's reason to be |
+| Hold the end of the model | its layers, the output head, and the drafts | the machine nearest to the validator, with a fast memory | built |
+| Hold layers of a small model | a few hundred MB | anything, down to a phone | what the test network does |
+| Audit | the weights of the layers it checks, on disk, and a processor | the validator | built |
 
-## 9. Quality: sharding pays for 8-bit weights — *proven on 0.8B*
+## 9. Quality: a line pays for the precision — *proven on 0.8B*
 
-Against the full-precision model, 8-bit weights agree on **99.0 %** of next tokens (KL 0.0005);
-4-bit weights only 84.9 % (llama.cpp Q4_0) and 75.3 % (MLX 4-bit). A single small device has to
-squeeze a model into 4 bits; a network of small devices, each holding a fraction, can afford 8 bits.
+Against the full-precision model, 8-bit weights agree on **99.0 %** of next tokens (KL 0.0005); 4-bit weights only 84.9 % (llama.cpp
+Q4_0). One machine has to squeeze a model until it fits. A line adds machines instead: we count giants in the
+precision their authors publish them in.
 
 ## 10. A network of any size: regions — *one region proven, the Earth simulated*
 
@@ -316,15 +338,18 @@ small validator has measured.
 |---|---|
 | `engines/llamacpp/` | llama.cpp patch (layer ranges), `blin-shard` helper, CMake project |
 | `scripts/build_engine.sh` | clones llama.cpp at a pinned commit, applies the patch, builds `blin-shard` (Metal on macOS, native CPU elsewhere) |
-| `blin/engines.py` | the shard interface and its two engines (llama.cpp, MLX) |
+| `blin/engines.py` | a shard, and what a model costs and needs, layer by layer |
+| `blin/weights.py` | any open model by its name: downloads the layers a machine holds, and nothing else |
+| `blin/words.py` | text to tokens and back, and the format of a conversation, from the model's own file |
 | `blin/wire.py` | binary frames between validator and miners |
 | `blin/worker.py` | the miner's side: holds a shard, dials the validator, answers `forward` |
+| `blin/links.py` | direct links between the machines of a line, and the round trips that place them on the network |
 | `blin/miner.py` | the miner: finds the validator on chain, signs its connection with its hotkey |
 | `blin/client.py`, `scripts/install.sh` | the test client for Linux and macOS (`blin`), and its one-line installer |
 | `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
 | `blin/api.py` | the format of OpenAI's API, and the limits of each client |
 | `blin/planner.py` | measured speed model, plans the lines |
-| `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a Raspberry Pi 5 and an M5 |
+| `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a processor, on a GPU, and on layers of a giant at their true size |
 | `blin/audit.py`, `scripts/calibrate_audit.py` | audit by replay on the validator's CPU, and what its thresholds let pass |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
@@ -336,11 +361,12 @@ small validator has measured.
 | `docker/`, `scripts/demo.sh` | the Docker simulation: local chain, validator, 6 simulated devices |
 | `scripts/bench_network.py` | measures a running network: speed for one user, for a full network, first word |
 | `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
-| `scripts/scale.py`, `scripts/cities.txt` | a region of hundreds of devices on the virtual clock, and the whole Earth |
+| `scripts/scale.py`, `scripts/cities.txt` | a region of machines that serve a giant on the virtual clock, and the whole Earth |
+| `scripts/giants.py`, `scripts/giants.json` | the giants at their true size, from the header of their files: what each layer weighs, reads and passes on |
 | `site/` | the website: `giants.js` is the cost model of the giant models ([GIANTS.md](GIANTS.md)), `world.js` the 3D world, `site.js` the page |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
-| `tests/test_reference.py` | the reference test (exact split, wire precision, mixed engines) |
+| `tests/test_reference.py` | the reference test (exact split, wire precision, faithfulness of the weights) |
 | `tests/test_audit.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
 | `tests/test_attacks.py` | the attacks of [INCENTIVE.md](INCENTIVE.md) §5 that the others do not cover, and that each of them has a test |
 | `tests/test_api.py` | the format of OpenAI's API, the limits of each client, those who leave before the end |
@@ -348,6 +374,9 @@ small validator has measured.
 | `tests/test_speculation.py`, `tests/test_drafts.py`, `tests/test_cache.py` | speculation and the cache never change an answer |
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
+| `tests/test_links.py` | direct links: the same answers, audits that still catch cheats, a link that breaks |
+| `tests/test_weights.py`, `tests/test_words.py` | partial downloads against a stand-in for Hugging Face; the same tokens as its makers' tokenizer |
+| `tests/test_architectures.py` | every architecture of llama.cpp cut everywhere, lines with audits, and many conversations at once |
 | `tests/test_silent.py` | a device that goes silent mid-answer is left within seconds, and comes back by itself |
 | `tests/test_site.py` | the website and GIANTS.md say what the cost model gives, and quote measures that exist |
 | `scripts/pipeline_bench.py`, `scripts/chip_gap.py` | the measurements of [MEASURES.md](MEASURES.md) |

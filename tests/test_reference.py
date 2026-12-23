@@ -1,14 +1,14 @@
 """Stage-1 reference test: a model cut into shards computes what the whole model computes.
 
-1. Exact split   : for each engine, the logits of a chain of shards equal the logits of the whole
-                   model (prompt + greedy steps), for aligned and unaligned cuts, down to 1-layer shards.
+1. Exact split   : the logits of a chain of shards equal the logits of the whole model (prompt +
+                   greedy steps), for aligned and unaligned cuts, down to 1-layer shards.
 2. Wire precision: hidden states shipped as float16 stay far inside the float16 range, and (with the
                    reference) a float16 wire is as faithful to full precision as a float32 one.
                    Greedy equality is only reported: on CPU, llama.cpp re-quantizes activations to
                    8 bits, so any perturbation (float16 rounding, or simply another chip) can flip a
                    near-tie and fork a greedy generation without any loss of faithfulness.
-3. Mixed engines : chains that mix MLX and llama.cpp agree with the full-precision reference
-                   (transformers, float32) as well as either engine alone does.
+3. Faithfulness  : with the full-precision reference (transformers, float32: `uv sync --extra reference`),
+                   how often 8-bit and 4-bit weights choose the same word.
 Run: uv run python tests/test_reference.py [--gpu-layers 0] [--json out.json]. Exit code 0 = pass.
 """
 
@@ -17,12 +17,14 @@ import json
 import platform
 import sys
 import time
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from blin.engines import MODELS, LlamaCppShard, MlxShard, gguf_path  # noqa: E402
+from blin.engines import MODELS, LlamaCppShard, gguf_path  # noqa: E402
+from blin.words import words  # noqa: E402
 
 MODEL = "qwen3.5-0.8b"
 PROMPTS = [
@@ -115,40 +117,32 @@ def main():
     ap.add_argument("--json", help="write the measurements here")
     args = ap.parse_args()
 
-    from transformers import AutoTokenizer
-
-    tok = AutoTokenizer.from_pretrained(MODELS[MODEL]["hf"])
-    prompts = [tok(p)["input_ids"] for p in PROMPTS]
+    encode = words(MODEL, "Q8_0").encode
+    prompts = [encode(p) for p in PROMPTS]
     gguf = gguf_path(MODEL)
     log = open(Path(__file__).resolve().parent / "shards.log", "w")
-    has_mlx = platform.system() == "Darwin" and platform.machine() == "arm64"
     results = {"host": platform.node(), "machine": platform.machine(), "gpu_layers": args.gpu_layers}
 
     def llama(a, b):
         return LlamaCppShard(gguf, a, b, gpu_layers=args.gpu_layers, log=log)
 
-    def mlx(a, b):
-        return MlxShard(MODELS[MODEL]["mlx"], a, b)
-
-    engines = {"llama.cpp": llama} | ({"mlx": mlx} if has_mlx else {})
     cut_sets = [[0, 8, 16, 24], [0, 3, 4, 13, 24], [0, 1, 2, 3, 4, 5, 24]]
 
     print("1. Exact split: chain of shards vs whole model")
-    for name, make in engines.items():
-        full = make(0, -1)
-        refs = [generate([full], ids) for ids in prompts]
-        for cuts in cut_sets:
-            shards = [make(a, b) for a, b in cuts_to_ranges(cuts)]
-            worst, same = 0.0, True
-            for ids, (rtoks, rlog) in zip(prompts, refs):
-                toks, lg = generate(shards, ids)
-                worst = max(worst, float(np.abs(lg - rlog).max()))
-                same &= toks == rtoks
-            results[f"split/{name}/{cuts}"] = {"max_abs_logit_diff": worst, "same_tokens": same}
-            check(same and worst <= 1e-4, f"{name} cuts {cuts}: max |Δlogit| = {worst:.2g}, same tokens: {same}")
-            for s in shards:
-                s.close()
-        full.close()
+    full = llama(0, -1)
+    refs = [generate([full], ids) for ids in prompts]
+    for cuts in cut_sets:
+        shards = [llama(a, b) for a, b in cuts_to_ranges(cuts)]
+        worst, same = 0.0, True
+        for ids, (rtoks, rlog) in zip(prompts, refs):
+            toks, lg = generate(shards, ids)
+            worst = max(worst, float(np.abs(lg - rlog).max()))
+            same &= toks == rtoks
+        results[f"split/{cuts}"] = {"max_abs_logit_diff": worst, "same_tokens": same}
+        check(same and worst <= 1e-4, f"cuts {cuts}: max |Δlogit| = {worst:.2g}, same tokens: {same}")
+        for s in shards:
+            s.close()
+    full.close()
 
     print("2. Wire precision: float16 hidden states between shards")
     shards = [llama(0, 12), llama(12, 24)]
@@ -158,7 +152,7 @@ def main():
         t16, l16 = generate(shards, ids, wire=np.float16)
         worst = max(worst, float(np.abs(l16 - l32).max()))
         same &= t16 == t32
-    peak, text_ids = 0.0, np.array(tok(TEXT)["input_ids"], np.int32)
+    peak, text_ids = 0.0, np.array(encode(TEXT), np.int32)
     for cut in range(1, 24):  # largest hidden-state value at every possible cut, on the long text
         head = llama(0, cut)
         peak = max(peak, float(np.abs(head.forward(0, 0, text_ids, "h")).max()))
@@ -169,12 +163,12 @@ def main():
     for s in shards:
         s.close()
 
-    if has_mlx:
-        print("3. Mixed engines vs full-precision reference (teacher-forced text)")
+    if find_spec("torch") and find_spec("transformers"):
+        print("3. Against the full-precision reference (teacher-forced text)")
         import torch
         from transformers import AutoModelForCausalLM
 
-        ids = tok(TEXT)["input_ids"]
+        ids = encode(TEXT)
         t0 = time.time()
         ref_model = AutoModelForCausalLM.from_pretrained(MODELS[MODEL]["hf"], dtype=torch.float32).eval()
         with torch.no_grad():
@@ -196,12 +190,8 @@ def main():
         check(wires["float16"][1] <= wires["float32"][1] * 1.1,
               f"float16 wire as faithful as float32 (Q8_0): KL {wires['float16'][1]:.2e} vs {wires['float32'][1]:.2e}")
         configs = {
-            "llama.cpp Q8_0 (reference quality)": lambda: [LlamaCppShard(gguf_path(MODEL, "Q8_0"), 0, -1, gpu_layers=args.gpu_layers, log=log)],
+            "llama.cpp Q8_0": lambda: [LlamaCppShard(gguf_path(MODEL, "Q8_0"), 0, -1, gpu_layers=args.gpu_layers, log=log)],
             "llama.cpp Q4_0": lambda: [llama(0, -1)],
-            "mlx 4-bit": lambda: [mlx(0, -1)],
-            "mlx[0,12) -> llama.cpp[12,24)": lambda: [mlx(0, 12), llama(12, 24)],
-            "llama.cpp[0,12) -> mlx[12,24)": lambda: [llama(0, 12), mlx(12, 24)],
-            "mlx[0,8) -> llama.cpp[8,16) -> mlx[16,24)": lambda: [mlx(0, 8), llama(8, 16), mlx(16, 24)],
         }
         scores = {}
         for name, make in configs.items():
@@ -210,16 +200,10 @@ def main():
             for s in shards:
                 s.close()
             print(f"  {name:45s} top-1 agreement {scores[name][0]:.1%}  KL {scores[name][1]:.4f}")
-        results["mixed"] = {k: {"top1_agreement": a, "kl": kl} for k, (a, kl) in scores.items()}
-        # a mix must stay inside the envelope of the two pure engines: KL (the whole distribution)
-        # within 10%, top-1 agreement within two standard errors of the sample (n positions)
-        pure = [scores["llama.cpp Q4_0"], scores["mlx 4-bit"]]
-        lo_agree, hi_kl = min(a for a, _ in pure), max(kl for _, kl in pure)
-        se = (lo_agree * (1 - lo_agree) / len(ids)) ** 0.5
-        for name in [k for k in configs if "->" in k]:
-            a, kl = scores[name]
-            check(kl <= hi_kl * 1.1 and a >= lo_agree - 2 * se,
-                  f"{name}: KL {kl:.4f} ≤ {hi_kl * 1.1:.4f} and agreement {a:.1%} ≥ {lo_agree - 2 * se:.1%}")
+        results["faithfulness"] = {k: {"top1_agreement": a, "kl": kl} for k, (a, kl) in scores.items()}
+        check(scores["llama.cpp Q8_0"][1] < scores["llama.cpp Q4_0"][1], "the weights the subnet serves (8-bit) are the more faithful")
+    else:
+        print("3. skipped: no torch and transformers here (uv sync --extra reference)")
 
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=2))

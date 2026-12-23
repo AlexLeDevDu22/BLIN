@@ -1,6 +1,6 @@
-"""Draws the network with a million devices, simulated (scripts/scale.py): docs/perf/world.jpg, every light is a device.
+"""Draws a network of large machines over the Earth that runs a giant, simulated (scripts/scale.py): docs/perf/world.jpg.
 
-    uv run python scripts/scale.py world --devices 100 1000 10000 100000 1000000 --out docs/perf/world.json
+    uv run python scripts/scale.py world --devices 100 1000 10000 100000 --out docs/perf/world.json
     uv run python scripts/video/world.py
 """
 import asyncio
@@ -19,9 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from cdp import Chrome  # noqa: E402
 
-from blin.engines import model_profile  # noqa: E402
-from blin.planner import CTX_PER_SEQ, SLOTS, plan  # noqa: E402
-from scripts.scale import EARTH_KM, MODEL, QUANT, around, as_planned, cities, members, population, share_out  # noqa: E402
+from blin.planner import plan  # noqa: E402
+from scripts.scale import EARTH_KM, around, as_planned, cities, members, population, profile, share_out  # noqa: E402
 
 W, H = 3840, 2160
 SCALE, MIDDLE = W / 5.25, H * 0.552  # pixels per unit of the projection, the equator
@@ -59,22 +58,22 @@ def lights(at: np.ndarray) -> bytes:
             + chunk(b"IEND", b""))
 
 
-def one_region(at: np.ndarray, city: str) -> dict:
+def one_region(at: np.ndarray, city: str, model: str) -> dict:
     """The region around a city: where its devices are (km from the relay, east and north), and its lines as the planner makes them."""
     g, relay = around(at, share_out(at), city)
     east = np.cross([0, 0, 1], relay) / np.linalg.norm(np.cross([0, 0, 1], relay))
     xy = np.stack([(at[g] - relay) @ east, (at[g] - relay) @ np.cross(relay, east)], 1) * EARTH_KM
-    devices = members(at, g, relay)
-    chains, _ = plan([as_planned(d) for d in devices], model_profile(MODEL, QUANT, CTX_PER_SEQ * SLOTS, SLOTS))
+    devices = members(at, g, relay, profile(model))
+    chains, _ = plan(as_planned(devices, profile(model)), profile(model))
     index = {d["name"]: i for i, d in enumerate(devices)}
-    return {"kinds": [d["name"].rsplit("-", 1)[0] for d in devices], "xy": xy.round(2).tolist(),
+    return {"kinds": [d["name"].rsplit(", no.", 1)[0] for d in devices], "xy": xy.round(2).tolist(),
             "lines": [[(index[d.id], a, b) for d, a, b in c] for c in chains]}
 
 
 async def main():
     result = json.loads((ROOT / "docs/perf/world.json").read_text())[-1]
     at, names = population(result["devices"]), cities()[0]
-    region = one_region(at, CITY)
+    region = one_region(at, CITY, result["model"])
     x, y = flat(cities()[1][[names.index(CITY)]])
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "lights.png").write_bytes(lights(at))

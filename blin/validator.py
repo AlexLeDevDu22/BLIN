@@ -45,11 +45,12 @@ from starlette.requests import HTTPConnection
 
 from blin import api, common, devices
 from blin.audit import RNG, Auditor
-from blin.engines import MAX_DRAFT, MODELS, crossing, gguf_path, model_profile
+from blin.engines import MAX_DRAFT, crossing, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, Remote, knock, locate
 from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
+from blin.weights import gguf_path, pinned, title
 from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
@@ -161,11 +162,11 @@ class Validator:
         self.wallet = common.wallet(a.wallet, a.hotkey)
         self.hotkey = self.wallet.hotkey.ss58_address
         self.netuid = common.netuid()
-        self.router = Router(a.model, a.wire, a.slots, [w for w in a.without.split(",") if w])
+        self.prof = model_profile(a.model, a.quant, CTX_PER_SEQ * a.slots, a.slots)
+        self.router = Router(a.model, a.wire, a.slots, [w for w in a.without.split(",") if w] + ["mtp"] * (not self.prof["head_ctx_mib"]), a.quant)
         self.router.max_ctx = CTX_PER_SEQ
         self.router.on_failure = self.failed
         self.router.trusted = lambda w: self.score(w).streak >= PROBATION
-        self.prof = model_profile(a.model, a.quant, CTX_PER_SEQ * a.slots, a.slots)
         self.auditor, self.auditing = Auditor(gguf_path(a.model, a.quant), threads=a.audit_threads), False
         self.credit = self.paid_draw = 0.0  # audits of paid devices the traffic allows; time of the last one
         self.paid_turn = False  # the last audit was of a paid device
@@ -704,9 +705,11 @@ class Validator:
             if value((chains, standby), self.prof, self.a.slots, has) < gain * value(now, self.prof, self.a.slots, has):
                 return
         by = {w.hotkey: w for w in devs}
-        # a phone downloads only the layers it will hold: before anything moves, while the lines go on working
+        # a machine downloads only the layers it will hold: before anything moves, while the lines go on working. Those of a line where
+        # nobody works yet have nothing to wait for
+        moving = {d.id for c in chains if any(d.id in current for d, _, _ in c) for d, _, _ in c}
         fetch = [by[hk].call({**self.assign(*want), "op": "fetch"}, timeout=self.patience(*want[:2])) for hk, want in target.items()
-                 if by[hk].hello.get("partial") and current.get(hk, ())[:2] != want[:2]]
+                 if hk in moving and by[hk].hello.get("partial") and current.get(hk, ())[:2] != want[:2]]
         if fetch:
             fetching = asyncio.gather(*fetch, return_exceptions=True)
             while not fetching.done() and not self.broken:
@@ -1056,22 +1059,19 @@ class Validator:
         """Validation traffic keeps every line at its depth when users do not: every device works all
         the time and earns what its speed allows. A user request takes the place of a validation one."""
         while True:
-            await asyncio.sleep(0.2 if self.a.slots > 1 else self.a.synthetic)
+            await asyncio.sleep(0.2)
             if self.paused:
                 continue
             for line in self.router.chains():
                 inflight = max(len(w.seqs) for w in line)
                 if not self.router.tests_on(line) or not self.router.testing and inflight:
                     continue  # switched off: one short test at a time, only to prove a new device
-                if self.a.slots == 1:  # version 0: one request per line, users first
-                    if self.router.waiting or inflight:
-                        continue
-                elif inflight >= depth(*self.router.line_ms(line), self.router.line_slots(line)):
+                if inflight >= depth(*self.router.line_ms(line), self.router.line_slots(line)):
                     continue
                 tasks, topics = PROMPTS[random.choices(["en", "fr", "es"], weights=[6, 1, 1])[0]]
                 size = PROBATION_TOKENS if not all(map(self.router.trusted, line)) else VALIDATION_TOKENS
                 req = GenerateRequest(prompt=random.choice(tasks).format(random.choice(topics)),
-                                      max_tokens=size if self.a.slots > 1 else 24,
+                                      max_tokens=size,
                                       temperature=0.8, seed=random.getrandbits(32))
                 asyncio.create_task(self.quiet(self.run_request(req, organic=False, want=[w.uid for w in line])))
 
@@ -1129,7 +1129,7 @@ class Validator:
             "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit,
             "need_mib": round(shard_mib(self.prof, 0, self.prof["n_layer"], self.a.slots) + self.prof["overhead_mib"]),
             "block": self.block, "model": self.a.model,
-            "model_name": MODELS[self.a.model]["hf"].split("/")[-1], "quant": self.a.quant,
+            "model_name": title(self.a.model), "quant": self.a.quant,
             "n_layer": self.prof["n_layer"], "wire": self.a.wire, "n_embd": self.prof["n_embd"],
             "validator": {"hotkey": self.hotkey, "uid": self.my_uid, "auditing": self.auditing,
                           "audit_rate": self.a.audit_rate, "probation": PROBATION, "slots": self.a.slots,
@@ -1153,7 +1153,7 @@ class Validator:
         d = depth(c, L, slots)
         return {"uids": [w.uid for w in line], "ms": round(L, 1), "stage_ms": round(c, 1), "depth": d, "slots": slots,
                 "in_flight": max(len(w.seqs) for w in line),
-                "tok_s": round(1000 / L if self.a.slots == 1 else min(d * 1000 / L, 1000 / c), 1)}
+                "tok_s": round(min(d * 1000 / L, 1000 / c), 1)}
 
     def app(self) -> FastAPI:
         app = FastAPI(title="BLIN validator")
@@ -1369,8 +1369,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wallet", default="validator")
     ap.add_argument("--hotkey", default="default")
-    ap.add_argument("--model", default="qwen3.5-0.8b", choices=list(MODELS))
-    ap.add_argument("--quant", default="Q8_0", help="GGUF weights every miner serves (8-bit: 99 %% agreement)")
+    ap.add_argument("--model", default="qwen3.5-0.8b", help="a name of our list or any GGUF of Hugging Face, owner/repository/file.gguf "
+                                                            "(the first file, if it is in several)")
+    ap.add_argument("--quant", default="Q8_0", help="for a model of our list, the weights that every miner serves (8-bit: 99 %% agreement)")
     ap.add_argument("--wire", default="float16", choices=["float16", "float32"])
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8765)
@@ -1384,9 +1385,7 @@ def main():
     ap.add_argument("--audit-rate", type=float, default=0.3, help="audits of paid miners per completed request, at "
                                                                  "most (miners on probation: as many as it takes)")
     ap.add_argument("--ban", type=float, default=600, help="seconds a cheater is excluded, doubled at each new failure")
-    ap.add_argument("--slots", type=int, default=SLOTS, help="requests a line carries at once (1 = version 0: "
-                                                            "one request per line)")
-    ap.add_argument("--synthetic", type=float, default=1.0, help="with --slots 1: seconds between validation requests")
+    ap.add_argument("--slots", type=int, default=SLOTS, help="requests a line carries at once, at least")
     ap.add_argument("--demo", action="store_true", help="let dashboard users pick a line and compare with the "
                                                        "whole model run here")
     ap.add_argument("--tests", choices=["on", "off"], default="on", help="with --demo: start without the validator's "
@@ -1395,7 +1394,9 @@ def main():
     ap.add_argument("--audit-threads", type=int, default=2)
     ap.add_argument("--without", default="", help="switch optimizations off, to measure what they bring, separated by "
                                                   f"commas: {', '.join(OPTIMIZATIONS)}")
-    asyncio.run(Validator(ap.parse_args()).run())
+    a = ap.parse_args()
+    a.model, a.quant = pinned(a.model, a.quant)
+    asyncio.run(Validator(a).run())
 
 
 if __name__ == "__main__":

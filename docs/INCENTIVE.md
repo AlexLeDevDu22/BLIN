@@ -27,9 +27,10 @@ The last device projects hidden states onto the 248k-word vocabulary, checks the
 proposes the next ones (speculation, [PERFORMANCE.md](PERFORMANCE.md)). For a pass of three tokens and
 three drafts this costs as much as 15.5 layers of Qwen3.5-0.8B on an M5 and 15.9 on a Raspberry Pi 5
 (`blin/timing.py`, measured), so `head_units` is 16 there. **Each model has its own**, computed from what its head and its
-layers read (`blin/engines.py`, `head_units`): the layers of a giant are so heavy that its head costs less than half of one.
-There `head_units` is 1. Paying 16 would give the last machine of a line the pay of 17 layers for the work of one. Only tokens kept in the answer are paid: refused drafts are the line's own
-cost, so nobody gains by proposing bad ones. User tokens and validation tokens pay the same. Prompt
+layers read (`blin/engines.py`, `head_units`): the layers of a giant are so heavy that its head costs about one of them, and
+the layer that drafts two or three more. `head_units` is 1 for Kimi K3.1 Pro, which has no such layer in our engine, and 3 for
+DeepSeek V4 Pro and GLM 5.3. Paying 16 would give the last machine of their lines the pay of 17 layers for the work of a few.
+Only tokens kept in the answer are paid: refused drafts are the line's own cost, so nobody gains by proposing bad ones. User tokens and validation tokens pay the same. Prompt
 processing is not paid: its cost depends on prompt length, which the requester controls. The first word of an answer comes
 with the prompt, and is not paid either.
 
@@ -63,7 +64,7 @@ written would go on paying devices that left.
 A line is one copy of the model spread over a few machines ([ARCHITECTURE.md](ARCHITECTURE.md)). If it served one request at a
 time, every machine would wait while another one computes, and every round trip would be added to every token.
 
-So every shard holds **8 to 64 sequence slots** (llama.cpp `n_seq_max`, 1,024 tokens each): as many as fit in the memory that
+So every shard holds **8 to 128 sequence slots** (llama.cpp `n_seq_max`, 1,024 tokens each): as many as fit in the memory that
 the machines of the line have left once they hold their layers, as long as a pass on a full line takes at most twice what it
 takes on an empty one. A request takes one slot on every machine of its line, which then works like an assembly line: while
 one machine computes a pass of request A, the next one computes a pass of request B (a pass: one token and the drafts of the
@@ -148,12 +149,12 @@ as the planner shares the work out (`tests/test_planner.py` prints it):
 
 | Device | Share of the pay | Share of the computing power |
 |---|---:|---:|
-| gaming-pc | 39.9 % | 35.0 % |
-| laptop | 24.9 % | 26.2 % |
-| phone | 17.6 % | 17.5 % |
-| raspberry-pi | 8.4 % | 10.0 % |
-| tablet | 7.6 % | 8.7 % |
-| pi-zero | 1.7 % | 2.5 % |
+| workstation | 39.9 % | 35.0 % |
+| gpu-server | 24.9 % | 26.2 % |
+| mini-pc | 17.6 % | 17.5 % |
+| cpu-server | 8.4 % | 10.0 % |
+| old-pc | 7.6 % | 8.7 % |
+| old-server | 1.7 % | 2.5 % |
 
 The slowest devices earn a little less than their share, because fixed costs weigh more on them. No device is left out.
 
@@ -170,16 +171,18 @@ farmed by a big operator splitting itself:
 | Bonus for being needed in a line | announce just-too-small memory to be needed |
 | Cap per coldkey | coldkeys are free |
 
-With linear pay and the same planner (`tests/test_planner.py`, demo network): the gaming-pc split
+With linear pay and the same planner (`tests/test_planner.py`, demo network): the workstation split
 into two half-speed hotkeys sharing its memory earns 15.0 % instead of 39.9 %; 29.6 % if each of them
 claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 37.5 % split
-into three; announcing itself 2× slower earns 17.4 %; a Pi announcing itself 2× slower earns 4.8 %
+into three; announcing itself 2× slower earns 17.4 %; the CPU server announcing itself 2× slower earns 4.8 %
 instead of 8.4 %.
 
 ## 4. Verification (Q6)
 
-The validator is the hub: every activation goes miner → validator → next miner. So it records, for
-every call, what went in and what came out.
+The validator knows, for every call, what went into a shard and what came out. Between machines that cannot reach each other,
+the numbers go through it. Between two machines with a direct link ([ARCHITECTURE.md](ARCHITECTURE.md), section 4), both ends
+declare a digest of them, and show the numbers themselves when the request is drawn: two digests that disagree close the link, and a
+machine whose numbers do not match its digest, or that does not show them, loses the pay that was waiting and is on probation again.
 
 - **What is replayed.** One miner's shard over a whole request, recomputed on the validator's CPU
   from the exact inputs the validator sent it. Hidden-state shards: relative error of every call; the request's median
@@ -319,7 +322,7 @@ changed gets around it; the limit on the pay does not care).
 
 | Parameter | Value | Why |
 |---|---|---|
-| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 64 | requests a line carries at once, at least and at most; one is always free for a user |
+| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 128 | requests a line carries at once, at least and at most; one is always free for a user |
 | `CROWD` | 2 | a pass on a full line takes at most this many times what it takes alone: beyond, more requests only make everybody wait |
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
 | `O_MS`, `WAIT` | 0.8 ms, 0.25 | fixed cost of a hop, and share of the batch under way that a pass waits for: they fit 288 runs of lines (§2) |

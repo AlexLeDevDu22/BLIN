@@ -2,7 +2,7 @@
 # BLIN demo on Docker: a local chain, the validator and six simulated devices, on any machine.
 #   scripts/demo.sh up            build and start everything, then open the dashboard (first time: ~10 min, downloads the model)
 #   scripts/demo.sh cheat         add a device that works honestly for 90 s, then cheats: watch it get caught
-#   scripts/demo.sh unplug DEVICE cut a device off mid-run (gaming-pc, laptop, raspberry-pi, phone, tablet, pi-zero)
+#   scripts/demo.sh unplug DEVICE cut a device off mid-run (workstation, gpu-server, cpu-server, mini-pc, old-pc, old-server)
 #   scripts/demo.sh plug DEVICE   bring it back
 #   scripts/demo.sh logs [NAME]   follow the logs
 #   scripts/demo.sh down          stop and remove everything but the downloaded model
@@ -10,7 +10,7 @@
 #           BLIN_TESTS=off starts without the validator's automatic questions (also a switch in the Lab),
 #           BLIN_ENGINE=off keeps the devices off the Mac's GPU (slower, and more memory),
 #           BLIN_WITHOUT=mtp,... switches optimizations off (blin/router.py), BLIN_CPU=cpu-start the faster CPU engine,
-#           BLIN_SLOTS=1 runs version 0 (one request per line) to compare, BLIN_NO_BROWSER=1 opens nothing.
+#           BLIN_NO_BROWSER=1 opens nothing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dc() { docker compose -f docker/compose.yml "$@"; }

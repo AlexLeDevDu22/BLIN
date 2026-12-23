@@ -26,7 +26,7 @@ from cdp import Chrome
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("BLIN_URL", "http://localhost:8765")  # the real network: http://localhost:8766 (scripts/testnet.sh)
-DEVICES = ["laptop", "raspberry-pi", "phone", "gaming-pc", "tablet", "pi-zero"]  # in the order they join
+DEVICES = ["gpu-server", "cpu-server", "mini-pc", "workstation", "old-pc", "old-server"]  # in the order they join
 SCENES = ["join", "ask", "proof", "flow", "grow", "unplug", "cheat"]  # on the simulation
 QUESTION = "In two sentences, why is it useful to split a big task among many small computers?"
 STORY = "Write a short story about an old laptop that learned to think."
@@ -203,24 +203,24 @@ async def grow(f: Film):
                      " if (o) { s.value = o.value; s.dispatchEvent(new Event('change', {bubbles: true})); }"
                      " document.querySelector('#rig-name').value = ''; })()")
         await asyncio.sleep(0.4)
-        await f.c.type("#rig-name", "old-laptop", per_char=0.06)
+        await f.c.type("#rig-name", "new-server", per_char=0.06)
         await asyncio.sleep(0.5)
         start = time.time()
         await f.click("ok", "#rig-ok")
-        await until(lambda s: any(d["name"] == "old-laptop" for d in s["devices"]), 60)
+        await until(lambda s: any(d["name"] == "new-server" for d in s["devices"]), 60)
         await f.mark("joined")
-        await until(serving(*DEVICES, "old-laptop"), 120)
+        await until(serving(*DEVICES, "new-server"), 120)
         await f.mark("ready")
         facts["seconds"] = round(time.time() - start, 1)
         await asyncio.sleep(10)
-    api("/api/lab/old-laptop/remove", {})
+    api("/api/lab/new-server/remove", {})
     await until(serving(*DEVICES), 120)
 
 
 async def unplug(f: Film):
     """A device is cut off in the middle of the answer it is writing."""
     await f.open(lab=True)
-    uid = next(d["uid"] for d in api("/api/state")["devices"] if d["name"] == "gaming-pc")
+    uid = next(d["uid"] for d in api("/api/state")["devices"] if d["name"] == "workstation")
     await f.c.js(f"(() => {{ const s = document.querySelector('#line'), o = [...s.options].find(o => o.value.split(',').includes('{uid}'));"
                  f" if (o) s.value = o.value; document.querySelector('#prompt').value = {json.dumps(STORY)}; }})()")
     async with f.scene("unplug") as facts:
@@ -231,11 +231,11 @@ async def unplug(f: Film):
         await until(lambda s: (r := mine(start)(s)) and r["tokens"] > 12, 60)
         await f.c.click("#tab-devices")
         await asyncio.sleep(1.5)
-        await f.click("unplug", "#rigs [data-act=unplug][data-name=gaming-pc]")
+        await f.click("unplug", "#rigs [data-act=unplug][data-name=workstation]")
         cut = time.time()
-        await until(lambda s: any(d["name"] == "gaming-pc" and d["role"] == "offline" for d in s["devices"]), 30, every=0.1)
+        await until(lambda s: any(d["name"] == "workstation" and d["role"] == "offline" for d in s["devices"]), 30, every=0.1)
         await f.mark("gone")
-        rest = [d for d in DEVICES if d != "gaming-pc"]
+        rest = [d for d in DEVICES if d != "workstation"]
         await until(serving(*rest), 120)
         await f.mark("ready")
         facts["seconds"] = round(time.time() - cut, 1)
@@ -247,7 +247,7 @@ async def unplug(f: Film):
         await f.mark("again")
         facts["words"] = round(time.time() - cut, 1)
         await asyncio.sleep(9)
-        await f.click("plug", "#rigs [data-act=plug][data-name=gaming-pc]")
+        await f.click("plug", "#rigs [data-act=plug][data-name=workstation]")
         await until(serving(*DEVICES), 120)
         await f.mark("back")
         await asyncio.sleep(5)

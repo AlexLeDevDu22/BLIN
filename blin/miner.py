@@ -86,10 +86,9 @@ async def run(a):
         return print(ask_key(url, wallet.hotkey, validator))
     cpus = device_resources()[0]
     gpu = platform.system() == "Darwin" and platform.machine() == "arm64" or bool(os.environ.get("BLIN_ENGINE"))
-    # shortcut: miners serve GGUF weights with llama.cpp only; MLX miners need an MLX auditor (stage 3)
     # BLIN_SIM_SCALE: a whole simulation runs that many times slower, so that one laptop can run every device
     timing = Timing(a.like, a.slow * float(os.environ.get("BLIN_SIM_SCALE") or 1)) if a.like else None
-    holder = Holder("llama", a.threads or max(1, round(cpus)), 99 if gpu and not a.cpu else 0, cheat=a.cheat,
+    holder = Holder(a.threads or max(1, round(cpus)), 99 if gpu and not a.cpu else 0, cheat=a.cheat,
                     timing=timing, idle=float(os.environ.get("BLIN_IDLE_UNLOAD") or 0))
     hello = capabilities(a.label, a.mem_mib)
     if not holder.gpu_layers:

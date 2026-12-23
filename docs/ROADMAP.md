@@ -60,14 +60,17 @@ Jury : Bitstarter, General Tensor, Yuma Group, et des fondateurs des subnets 114
 
 Constat général : les subnets d'inférence populaires sont devenus un marché de **matériel professionnel**. C'est exactement l'angle de BLIN.
 
-### 2.2 Les techniques open source d'inférence distribuée sur petites machines
-| Projet | Technique | Intérêt pour BLIN |
+### 2.2 Les projets qui coupent un modèle entre des machines éloignées *(relu à la source le 23 déc.)*
+| Projet | Ce qu'il fait | Ce qu'on en retient |
 |---|---|---|
-| **Petals** (BigScience, NeurIPS 2023) | Pipeline sur Internet : chaque serveur héberge des blocs de couches, le client choisit une chaîne de serveurs selon vitesse + ping, tolérance aux pannes, équilibrage de charge décentralisé. | **Notre modèle de référence pour le routage et la tolérance aux pannes.** Montre qu'au-delà de ~50B paramètres, envoyer des activations sur un réseau lent bat le fait de charger les couches depuis le disque. |
-| **exo** | Cluster pair-à-pair d'appareils hétérogènes (Mac, Pi, téléphones), découpage proportionnel à la mémoire de chaque appareil. | Découpage proportionnel à la RAM, découverte automatique, très « Mac-friendly ». |
-| **distributed-llama** | **Tensor parallèle** sur CPU, démontré sur des grappes de Raspberry Pi (Llama 2 70B sur 8 Pi 4B). Nombre de nœuds = puissance de 2. | Ce qu'on peut faire **à l'intérieur** d'un groupe de nœuds sur le même réseau local. |
-| **prima.cpp** (ICLR 2026) | Fork de llama.cpp pour clusters domestiques hétérogènes : *piped-ring parallelism*, mmap + préchargement disque, algorithme d'assignation des couches selon CPU/GPU/RAM/disque/réseau. Revendique 30–70B sur des machines grand public, 5–17× plus rapide que llama.cpp/exo/dllama. | **Le meilleur état de l'art pour notre scheduler.** Son algorithme d'assignation (Halda) est exactement le problème « qui fait quelles couches ». |
-| **llama.cpp (backend RPC)** | Déporter des couches vers d'autres machines. | Moteur très rapide sur CPU/ARM (Pi), format GGUF quantifié. |
+| **[Shard](https://github.com/leyten/shard)** (moteur de c0mpute.ai) | DeepSeek V4 Flash sur six RTX 5090 dans quatre pays d'Europe, à 30 tok/s pour une personne ; reçus signés | Le plus proche de nous. Partis de 1,9 tok/s : les liens directs, puis un brouillon sur la dernière machine et plusieurs passages en vol ont fait le reste. |
+| **[Lampas](https://pluralis.ai/blog/decentralized-serving-of-1t-models/)** (Pluralis, publié le 16 déc.) | DeepSeek V4 Pro sur 11 cartes de 96 Go louées dans 7 pays d'Europe : 17,8 tok/s en médiane | **La preuve qu'un modèle de 1 600 milliards de paramètres répond à travers l'internet.** Une demande à la fois ; ni paiement ni contrôle des machines trouvés dans le dépôt. |
+| **[Mesh LLM](https://github.com/Mesh-LLM/mesh-llm)** | Couches réparties entre les machines d'un groupe d'amis | Pas de contrôle : on doit se faire confiance. |
+| **Petals** (BigScience, NeurIPS 2023) | Pipeline sur internet, le client choisit ses serveurs selon leur vitesse et leur distance | L'ancêtre : routage, reprise après une panne. |
+| **exo, distributed-llama, prima.cpp** | Grappes dans une même pièce, reliées par câble | Couper *l'intérieur* d'une couche n'a de sens que là. |
+| **llama.cpp** | Le moteur, sur toutes les puces, pour tous les modèles ouverts | On part de lui : notre patch lui apprend à couper n'importe quel modèle, et à porter des dizaines de conversations par ligne. |
+
+➡️ **On n'est ni les premiers ni les plus rapides à couper un modèle géant, et on ne le dit pas.** Ce qui manque à tous : des inconnus **payés** pour ce qu'ils calculent, **contrôlés** sans refaire tout le modèle, et une ligne qui sert **beaucoup de monde** à la fois. C'est là qu'est BLIN.
 
 ### 2.3 Vérifier que l'inférence a été faite honnêtement
 - **TOPLOC** (Prime Intellect, ICML 2025) : hachage des activations internes, ~258 octets pour 32 tokens, détecte un mauvais modèle / prompt / précision sans faux positif selon les auteurs. Utilisé en production pour INTELLECT-2.
@@ -84,71 +87,41 @@ Un LLM est une pile de **couches** identiques (24 pour un petit modèle, 80 pour
 BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation au nœud B qui fait 7 à 12, etc. Chaque nœud n'a besoin de stocker **que ses couches** : une carte de 96 Go peut tenir une tranche d'un modèle qui en demande 1 561.
 
 ### 3.2 La physique du problème (à connaître par cœur pour le pitch, c'est là qu'un jury technique attaque)
-- **Pour générer UN token, il faut traverser TOUTE la chaîne.** Avec 8 nœuds et 30 ms de ping entre chacun, c'est ~250 ms de réseau par token, avant même le calcul. **La latence d'une conversation est donc mauvaise par nature.**
-- **Mais le débit total peut être excellent :** pendant que le nœud B traite la requête n°1, le nœud A traite déjà la n°2. Avec beaucoup de requêtes simultanées, tous les nœuds travaillent en même temps (comme une chaîne de montage).
-- **La bande passante n'est pas le problème pendant la génération :** une activation pour un token, c'est quelques Ko (896 nombres × 2 octets ≈ 1,8 Ko pour un petit Qwen, ~16 Ko pour un 70B). C'est pendant la lecture du prompt (*prefill*, tout le texte d'un coup) que les volumes deviennent gros : c'est là que la **compression des activations** sert.
-- **Le tensor parallèle** (couper chaque couche en morceaux) exige des échanges à chaque couche : réservé aux nœuds sur le **même réseau local**.
+- **Un géant est un mélange d'experts : un mot n'utilise que quelques pour cent des poids.** DeepSeek V4 Pro pèse 865 Go, et un mot en lit 38. La mémoire décide du nombre de machines ; chacune a peu à calculer. C'est pour ça que ces modèles vont bien à BLIN.
+- **Pour écrire un mot, il faut traverser toute la ligne.** Avec 8 machines à 30 ms l'une de l'autre, 240 ms de réseau par passage avant tout calcul. **Une personne seule ne lira jamais aussi vite que sur un serveur.** Deux remèdes : des lignes courtes et de machines voisines (peu de grosses machines, l'algorithme des lignes les choisit par leur distance), et plusieurs mots par passage (la dernière machine en propose, la ligne les vérifie ensemble).
+- **Le débit, lui, ne dépend pas de la distance.** Pendant qu'une machine calcule pour une personne, les autres calculent pour d'autres, comme une chaîne de montage : une ligne porte des dizaines de conversations.
+- **Ce qui passe entre deux machines est petit :** 6 à 67 Ko par mot selon le géant. C'est en lisant une longue question que les volumes comptent : d'où les états sur 8 bits et les questions coupées en morceaux.
+- **Couper l'intérieur d'une couche** demande des échanges à chaque couche : seulement entre machines d'un même lieu.
 
-➡️ **Conséquence produit honnête :** BLIN est d'abord un réseau de **capacité et de débit** (traitement par lots, agents en tâche de fond, résumés, classification, génération de données) moins cher et plus décentralisé, pas un concurrent de Chutes sur la latence du chat. On peut ensuite réduire la latence avec les idées ci-dessous.
+➡️ **Conséquence, honnête :** BLIN est un réseau de **capacité** : porter des modèles qu'aucune de ses machines ne porte seule, pour beaucoup de monde à la fois (travaux de fond, agents, lots de textes), pas un concurrent des centres de données sur la vitesse d'une conversation.
 
-### 3.3 Les idées qui rendent BLIN vraiment intéressant (mes suggestions)
-1. **« Les petits rédigent, la chaîne vérifie » (décodage spéculatif)** : un nœud faible fait tourner seul un *petit* modèle (0,5B) qui propose 4 à 8 tokens d'avance ; la chaîne du gros modèle les vérifie **en un seul passage**. On divise le nombre d'allers-retours réseau par ~4. C'est exactement ta « contribution auxiliaire » : un rôle taillé pour les Raspberry Pi, utile, et facile à noter (taux de tokens acceptés).
-2. **Quartiers à faible latence** : le réseau mesure les pings et forme des chaînes de nœuds proches géographiquement (comme Petals). Un groupe sur le même LAN peut même passer en tensor parallèle.
-3. **Assignation adaptative** : chaque nœud annonce RAM, vitesse mesurée, bande passante ; le scheduler (inspiré de prima.cpp / Petals) attribue plus de couches aux nœuds forts. **Un gros GPU peut prendre tout le modèle seul** : il devient une chaîne d'un seul maillon. Ton exigence « ça s'adapte » est remplie par construction.
-4. **Modèles MoE (Mixture of Experts)** : des modèles comme Qwen3-30B-A3B n'activent qu'une petite partie de leurs « experts » par token. Les experts se répartissent naturellement sur des petits nœuds. Piste pour plus tard.
-5. **Activations quantifiées** (fp16 → int8) sur le fil pour le prefill.
-
----
-
-## 4. Les grandes questions à trancher (dans l'ordre où on les traitera)
-
-### Q1. Qui orchestre les chaînes ?
-Options : (a) **le validateur joue le rôle de routeur** (il reçoit les requêtes, construit la chaîne, l'exécute et la note au passage) ; (b) un orchestrateur séparé ; (c) les mineurs se coordonnent entre eux.
-*Ma recommandation : (a). C'est ce que font les subnets d'inférence (le validateur expose l'API), et ça donne au validateur toutes les mesures nécessaires pour noter.*
-
-### Q2. Comment circulent les activations ?
-Via le validateur (simple mais il devient un goulot d'étranglement et ajoute un saut) ou **directement de mineur à mineur** (plus rapide, mais plus dur à vérifier).
-*Recommandation : MVP via le validateur, puis mineur→mineur avec reçus signés.*
-
-### Q3. Quel moteur d'inférence ?
-- **PyTorch + Hugging Face transformers** en découpant les couches nous-mêmes : simple, marche sur Mac (MPS) et Pi (CPU), accès direct aux activations pour la vérification. Plus lent sur Pi.
-- **llama.cpp / GGUF** (via son RPC, ou prima.cpp) : bien plus rapide sur CPU/ARM et quantifié, mais plus dur à instrumenter.
-*Recommandation : prototype en PyTorch (on maîtrise tout, vérification facile), architecture pensée pour brancher llama.cpp ensuite si on a le temps.*
-
-### Q4. Quels modèles ?
-- Développement : **Qwen (0,5B–1,5B)**, Apache 2.0, assez de couches pour découper.
-- Démo réelle : **Qwen 3B coupé entre le Mac et le Pi 5** (voir §5.1). Un 7–8B seulement si on passe à llama.cpp en 4 bits.
-- Discours : « la même mécanique s'étend aux 70B+ ».
-
-### Q5. Le mécanisme d'incitation (30 % de la note, le plus gros chantier de réflexion)
-À définir précisément, mais les briques :
-- **Travail utile vérifié** : tokens × couches traités correctement, pondérés par la taille du modèle.
-- **Débit et latence** mesurés par le validateur sur des requêtes organiques et synthétiques.
-- **Fiabilité** : disponibilité, taux d'abandon en cours de chaîne.
-- **Couverture** : bonus pour héberger des tranches sous-représentées (sinon tout le monde veut héberger les mêmes couches).
-- **Rôle auxiliaire** : taux d'acceptation des tokens proposés par les « rédacteurs ».
-- **Piège à éviter absolument** : si on paie au calcul brut, les gros GPU raflent tout et les Pi ne gagnent rien, ce qui tue la promesse de BLIN. Mais si on donne un « bonus petite machine », un gros serveur se déguisera en 50 Pi (*sybil*). La bonne réponse est de **payer le travail utile vérifié et la couverture, pas la petitesse** : un petit job (2 couches) reste un job payé, et la demande de couverture laisse de la place aux petits.
-- **Attaques à anticiper** : renvoyer des activations bidon, faire tourner un modèle plus petit ou plus quantifié, recopier la réponse d'un autre mineur, deux mineurs consécutifs qui collusionnent, mentir sur son matériel, se mettre hors ligne au milieu d'une génération.
-
-### Q6. La vérification
-*Idée clé, très bon argument de pitch :* pour vérifier un mineur, le validateur **n'a pas besoin de refaire toute l'inférence**, seulement **ses quelques couches**. Il lui envoie de temps en temps une activation d'entrée connue (le mineur ne sait pas si c'est un test ou une vraie requête), recalcule la tranche lui-même, et compare la sortie avec une tolérance (les calculs flottants diffèrent légèrement entre Mac, Pi et GPU). Variante plus économe : hachage de type TOPLOC. Ça règle aussi la collusion entre mineurs consécutifs, puisque chaque tranche est testée séparément.
-À trancher : la tolérance numérique entre architectures (Pi ARM vs Mac vs x86), et la fréquence des contrôles.
-
-### Q7. Tolérance aux pannes
-Un Pi qui tombe au milieu d'une phrase ne doit pas tuer la requête. Approche Petals : le routeur garde les entrées de chaque étape et **rejoue** sur un nœud de remplacement. Le mineur fautif est pénalisé.
-
-### Q8. Le produit et le business (25 % de la note au total)
-- API **compatible OpenAI** exposée par les validateurs, comme Chutes.
-- Positionnement : inférence **par lots / asynchrone moins chère** et **la plus décentralisée de Bittensor** (nombre de nœuds, diversité géographique, résistance à la censure).
-- Qui paie : agents IA en tâche de fond, pipelines de données, résumés en masse, autres subnets qui ont besoin de tokens pas chers.
-- Côté offre : les stations de travail et les cartes graphiques puissantes qui dorment. « Ta machine ne peut pas porter la plus grande IA du monde. À quelques-unes, si. »
-- Go-to-market : testnet → propriétaires de grosses machines (stations GPU, homelab) → intégration OpenRouter → mainnet.
+### 3.3 Les idées qui font BLIN, et où elles en sont
+1. **La dernière machine propose, la ligne vérifie** (décodage spéculatif) : fait. DeepSeek V4 et GLM 5.3 ont une couche faite pour ça ; Kimi K3.1 demande un petit modèle à part, déjà publié : à faire.
+2. **Des lignes de voisines** : fait. Chaque machine est placée sur la carte du réseau par quelques allers-retours, et les états vont droit de l'une à l'autre.
+3. **À chacune selon ce qu'elle peut** : fait. Le validateur mesure lui-même chaque machine, et lui donne les couches qu'elle peut tenir et calculer à temps.
+4. **Contrôler une machine sans refaire le modèle** : fait. On rejoue ses quelques couches, pas les autres.
+5. **Payer le travail contrôlé, jamais la taille ni la promesse** : fait ([INCENTIVE.md](INCENTIVE.md)).
 
 ---
 
-## 5. Simuler un réseau sur un seul MacBook Air
+## 4. Les grandes questions, et ce qu'on a tranché
 
-C'est indispensable pour développer **et** pour la vidéo démo.
+| Question | Réponse | Détail |
+|---|---|---|
+| Q1. Qui forme les lignes ? | Le validateur : il reçoit les questions, mesure les machines, forme les lignes et contrôle. Il a ainsi toutes les mesures pour noter. | `ARCHITECTURE.md` §4 et §5 |
+| Q2. Par où passent les états ? | Droit d'une machine à la suivante, chiffrés ; par le validateur si le lien direct échoue, et pour ce qu'il contrôle. | `ARCHITECTURE.md` §4 |
+| Q3. Quel moteur ? | llama.cpp avec notre patch : toutes les puces, tous les modèles ouverts qui écrivent mot après mot. | `ARCHITECTURE.md` §2 |
+| Q4. Quels modèles ? | **Les plus grands modèles ouverts** : Kimi K3.1 Pro, DeepSeek V4, GLM 5.3. Le petit Qwen3.5-0.8B sert à mesurer pour de vrai sur le matériel qu'on a. | `GIANTS.md` |
+| Q5. Comment payer ? | Couches tenues × mots gardés, une fois le contrôle passé, jamais plus que ce que la machine a prouvé savoir faire. Ni prime aux petites machines (une grosse se déguiserait en cinquante), ni prime à la taille. | `INCENTIVE.md` §1 |
+| Q6. Comment vérifier ? | En rejouant les couches d'**une** machine sur des entrées qu'elle a vraiment reçues, avec des seuils mesurés entre puces. Elle ne sait pas quand. | `INCENTIVE.md` §4 |
+| Q7. Et si une machine tombe ? | La réponse reprend sur une autre ligne à partir des mots déjà écrits. | `ARCHITECTURE.md` §6 |
+| Q8. Qui paie ? | D'abord ceux qui ont des lots de texte à traiter et à qui un prix bas importe plus que la vitesse ; l'API parle le langage d'OpenAI. Côté offre : les stations de travail et les cartes de 96 Go qui dorment. « Ta machine ne peut pas porter la plus grande IA du monde. À quelques-unes, si. » | `PROPOSAL.md` |
+
+---
+
+## 5. Travailler sans le réseau dont on parle
+
+> Écrit le 14 déc., avant la directive du 22 : le matériel de cette partie est celui qu'on a sous la main pour prouver le principe, **jamais l'exemple à montrer**. Depuis, `scripts/scale.py` fait tourner le vrai code du validateur et des machines sur une horloge simulée, avec des centaines de grosses machines et des géants à leur taille réelle.
 
 1. **Localnet** : la blockchain Bittensor en local dans Docker (`subtensor-localnet`, blocs rapides). On y crée le subnet BLIN et on enregistre 1–2 validateurs + 6–10 mineurs.
 2. **Chaque mineur = un conteneur Docker** avec un **profil matériel** simulé :
@@ -291,7 +264,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 - [x] B5 — Brouillon sans modèle : relecture du prompt et des réponses passées — *Extra* → ×2 sur un texte à corriger, rien sur une histoire
 - [x] B6 — Longueur de brouillon choisie en direct pour chaque ligne et chaque question — *Max* → les questions calculées ensemble décident ensemble ; aucune longueur fixe n'est bonne à la fois pour un utilisateur seul et pour un réseau plein
 - [x] B3 — Arbres de brouillons — *Max* → **évalué, rejeté** : +7 % de tokens par passage pour 30 à 70 % de calcul en plus, car les couches récurrentes recalculent chaque branche
-- [x] B4 — Spéculation en continu — *Max* → **évaluée, rejetée pour l'instant** : 15 % au mieux, pour un utilisateur seul, payés en calcul
+- [x] B4 — Spéculation en continu — *Max* → **évaluée, rejetée pour l'instant** : 15 % au mieux avec nos brouillons, pour un utilisateur seul, payés en calcul *(23 déc. : elle rapporte beaucoup plus avec un meilleur brouillon, comme chez Shard : à rejuger après B1)*
 
 **3.2 Moins d'octets, prompts en morceaux**
 - [x] D1 — États cachés en int8 par groupes de 32 sur le fil — *Extra* → deux fois moins d'octets ; même mot suivant que le modèle en pleine précision 99,3 % du temps (99,0 % avant)
@@ -306,7 +279,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 - [x] C2 — Coût de chaque appareil selon la phase — *Max* → mesuré sur un Pi 5 et un M5 pour chaque forme de passage (`blin/timing.py`). *(19 déc. : la lecture de la question compte aussi ; sans elle, un Pi avait pris la place du portable dans la ligne rapide, et le premier mot d'une longue question passait de 1,3 à 4,6 s)*
 - [x] A9 — Chaque question prend la ligne qui la finit le plus tôt, files d'attente comprises, et les utilisateurs sont servis dans l'ordre — *Extra*
 - [x] A10 — Placement global sur un réseau énorme, vérifié en simulation à grande échelle — *Max* → lignes cherchées par fenêtres de 32 appareils : 99 % d'une recherche complète, 0,4 s par changement ; 488 appareils simulés avec le vrai code du validateur
-- [x] A5 — Ordre des appareils d'une ligne selon le plus court chemin — *Extra* → **rejeté tant que tout passe par le relais** : l'ordre ne change rien dans une étoile (à reprendre avec A7)
+- [x] A5 — Ordre des appareils d'une ligne selon le plus court chemin — *Extra* → inutile tant que tout passait par le relais ; *(23 déc. : fait avec A7. Chaque machine est placée sur la carte du réseau par quelques allers-retours, et les lignes sont faites de voisines)*
 - [x] A6 — Des relais proches des appareils — *Extra* → **simulé** : un million d'appareils = 2 097 régions de 500 au plus. Vivaldi est inutile, un appareil teste les relais. Le code à plusieurs relais est à l'étape 8 (il faut d'abord additionner les notes de plusieurs relais)
 - [x] G8 — Les utilisateurs d'abord : les questions de contrôle du validateur ne passent que dans les trous — *Max* → un utilisateur seul passe de 14,8 à 24,8 tok/s
 - [x] G9 — Un appareil muet (réseau gelé, sans déconnexion) est lâché en quelques secondes — *Extra* → **trouvé sur le vrai réseau** Mac + Pi : la liaison a gelé 45 s et la réponse a attendu 38 s. Chaque côté envoie un ping toutes les 2 s et lâche l'autre après 5 s de silence : appareil lâché en 5,2 s au lieu de 38,4, réponse finie en 7,5 s au lieu de 40,8 (`tests/test_silent.py`)
@@ -316,7 +289,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 
 **3.6 Le résultat**
 - [x] Courbe d'amélioration : le gain de chaque optimisation, avec son nom technique, prête pour la vidéo — *Extra* → `docs/perf/curve.jpg` (page à animer : `scripts/video/curve.html`). *(19 déc. : un utilisateur ×2,8, réseau plein ×2,6, premier mot d'une longue question 4,7 fois plus tôt, question suivante d'une conversation 14 fois plus tôt)*
-- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra* → *(22 déc. : mesuré sur le Mac et le Pi par internet, 3 essais avant et 3 après : un utilisateur 1,4 fois plus rapide, question suivante 4 fois plus tôt, mais premier mot plus lent et débit total inchangé, `docs/PERFORMANCE.md`. Il manque l'iPhone.)*
+- [ ] Les gains vérifiés sur le vrai réseau de test (Mac, Pi, iPhone), pas seulement en simulation — *Extra* → *(22 déc. : mesuré sur le Mac et le Pi par internet, 3 essais avant et 3 après : un utilisateur 1,4 fois plus rapide, question suivante 4 fois plus tôt, mais premier mot plus lent et débit total inchangé, `docs/PERFORMANCE.md`. La mesure avec l'iPhone a été commencée, pas finie : pas de chiffre. Depuis la directive du 22 déc., les chiffres qui comptent sont ceux de grosses machines : voir l'étape 4 bis.)*
 
 **✅ Pour valider l'étape 3**
 - [x] Chaque optimisation gardée a un gain **mesuré**, comparé au modèle de `scripts/split_cost.py` quand il existe. *(19 déc. : neuf étapes mesurées une par une, puis le réseau final privé de chacune. Le modèle n'existait que pour la spéculation : ×1,9 prévu, ×1,75 mesuré avec la tête MTP seule, car un passage ramène 2,2 mots et non 3)*
@@ -340,10 +313,10 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium* *(18 déc. : validateur du Mac derrière un tunnel, adresse sur la chaîne ; le Mac (app), le Pi (client `blin --plain`) et l'iPhone (app) inscrits sur le subnet 733, ligne formée, contrôles réussis, poids écrits sur la chaîne à 06:17 et 06:38. Avancé pour le Checkpoint #2)* *(22 déc. : refait avec le mécanisme final, et une journée d'incidents répétée en 24 minutes sur le vrai réseau : appareil débranché, tricheur attrapé en 25 s, validateur redémarré, adresse perdue puis retrouvée ; l'app iPhone et l'API publique vérifiées aussi, `docs/MEASURES.md` §11. Trois défauts trouvés et corrigés : le client terminal ne calculait plus depuis les lots du 18 déc., le validateur redémarré faisait oublier les notes trop vite, une adresse perdue ne revenait pas)*
 
 **✅ Pour valider l'étape 4**
-- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(22 déc. : 28 attaques, 27 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
+- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(23 déc. : 35 attaques, 34 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
-- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections, puis arrêté : Alex a rallumé le Pi, qui reste allumé. Relancé à 20 h 42, validateur et trois clients sur le Pi ; fin le 23 déc. vers 20 h 42. Le validateur ira sur le VPS à la fin.)*
-- [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les 34 paramètres du document à ceux du code)*
+- [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections, puis arrêté : Alex a rallumé le Pi, qui reste allumé. Relancé à 20 h 42, validateur et trois clients sur le Pi. **Pas atteint** : le Pi est devenu injoignable le 23 déc., raison inconnue ; derniers poids écrits vers 14 h 15, soit 17 h 30 de marche, avec des poids qui évoluaient. À refaire, sur le Pi ou sur le VPS.)*
+- [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les paramètres du document à ceux du code ; ils sont 39 depuis le 23 déc.)*
 
 ---
 
@@ -352,10 +325,13 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] Choisir les géants et calculer ce qu'il faut pour les porter — *Max* → `docs/GIANTS.md` et `site/public/giants.js`, vérifiés par `tests/test_site.py` *(22 déc. : Kimi K3.1 Pro = 4 stations de 512 Go ou 19 cartes de 96 Go ; calcul, pas mesure)*
 - [ ] F1 — La coupe par couches sur un MoE, au bit près comme sur le petit modèle — *Max* → d'abord un petit MoE (**téléchargement à faire valider par Alex**) *(23 déc. : au bit près sur toutes les architectures de MoE de notre llama.cpp, avec de petits modèles aux poids tirés au hasard ; il manque de vrais poids)*
 - [x] La coupe sur les architectures DeepSeek V4 et Kimi K3.1 — *Max* → se teste avec un modèle minuscule aux poids tirés au hasard, sans rien télécharger *(23 déc. : mieux, le moteur trouve tout seul où couper **n'importe quel modèle** et ce qui traverse la coupe. 149 architectures sur 156 donnent les mêmes bits une fois coupées, aucune ne donne un résultat faux, et les géants passent par le routeur et les contrôles : `tests/test_architectures.py`, `docs/MEASURES.md` §12)*
-- [x] A11 — L'algorithme des lignes repensé pour les géants — *Max* → chaque machine reçoit des couches comptées une par une, aux endroits où le modèle se coupe, pour que toutes mettent le même temps ; les groupes sont cherchés en échangeant des machines entre les lignes ; une machine qui part est remplacée sans que les autres bougent ; 8 à 64 questions par ligne selon la mémoire *(23 déc. : 100 grosses machines et un modèle de 1,56 To planifiés en 2 s ; la formule de débit vérifiée sur 36 lignes tirées au hasard, `scripts/capacity.py` ; `tests/test_planner.py`)*
+- [x] A11 — L'algorithme des lignes repensé pour les géants — *Max* → chaque machine reçoit des couches comptées une par une, aux endroits où le modèle se coupe, pour que toutes mettent le même temps ; les groupes sont cherchés en échangeant des machines entre les lignes ; une machine qui part est remplacée sans que les autres bougent ; 8 questions par ligne au moins, et autant que la mémoire le permet au-delà *(23 déc. : 100 grosses machines et un modèle de 1,56 To planifiés en 2 s ; la formule de débit vérifiée sur 36 lignes tirées au hasard, `scripts/capacity.py` ; `tests/test_planner.py`)*
 - [ ] Le moteur sur cartes NVIDIA (CUDA), et les seuils des contrôles recalibrés pour elles et pour les MoE — *Max*
-- [ ] A7 — Routage direct entre machines (les états ne passent plus par le validateur) — *Max* → les chiffres de `GIANTS.md` le supposent
-- [ ] B1 — Brouillon par un petit modèle entraîné pour le géant (DSpark, DFlash2 : déjà publiés pour Kimi K3.1) — *Max*
+- [x] N'importe quel modèle ouvert, par son nom — *Max* → `--model auteur/depot/fichier.gguf` : le découpage, les mots et le format des conversations sont lus dans le fichier du modèle, et chaque machine ne télécharge que ses propres couches *(23 déc. : `blin/weights.py`, `blin/words.py` ; `tests/test_weights.py` sert un modèle inconnu du réseau avec deux machines, sans rien télécharger d'Internet ; pas encore essayé sur un vrai géant)*
+- [x] A7 — Liens directs entre machines (les états ne passent plus par le validateur) — *Max* → `blin/links.py` : chiffrés, contrôlés quand même par rejeu, et le validateur reprend la main si un lien casse *(23 déc. : `tests/test_links.py` et la simulation ; **pas encore essayé entre deux villes**, voir la preuve ci-dessous)*
+- [x] H1 à H6 — Le moteur pour les géants — *Max* → des dizaines de conversations par ligne sans ralentir (8 conversations dispersées : 230 → 20 ms), la mémoire de DeepSeek V4 en anneau, la couche qui propose les mots suivants de DeepSeek V4 et GLM 5.3 *(23 déc. : mesuré sur des couches de DeepSeek V4 Flash à leur vraie taille, `docs/MEASURES.md` §12)*
+- [x] Les cinq idées notées par Alex, étudiées une par une — *Max* → `docs/IDEAS.md` : la classification en un passage et le droit des mineurs à utiliser le modèle sont dans le code ; l'entraînement par blocs, le chiffrement matériel et Android sont écartés pour l'instant, avec les raisons *(23 déc.)*
+- [ ] B1 — Brouillon par un petit modèle entraîné pour le géant — *Max* → pour Kimi K3.1 seulement : il n'a pas de couche faite pour ça, et des petits modèles sont publiés (DSpark)
 - [ ] F4 — Menu de modèles par région — *Max*
 - [ ] **La preuve : un modèle qu'aucune machine de la ligne ne peut porter** — *Max* → DeepSeek V4 Flash (160 Go) sur 2 ou 3 cartes de 96 Go louées dans des lieux différents (**location à faire valider par Alex**)
 
@@ -394,7 +370,7 @@ Faite en dernier, quand tout le reste est figé : elle montre le vrai produit fi
 ### Étape 7 — Soumettre le projet (10–11 janv.) → **limite : 19 janv. 16:59 (Paris)** — niveau par défaut : **Medium**
 - [ ] **Revue finale** (code, README, deck, vidéo, cohérence code ↔ mécanisme) — *Ultracode*
 - [ ] Check-list de soumission du §6.9 entièrement cochée — *Medium*
-- [ ] Validateur et appareils actifs sur le testnet jusqu'à la fin du jugement (16 janv.) — *Medium*
+- [ ] Validateur et appareils actifs sur le testnet jusqu'à la fin du jugement (date à relire sur HackQuest, la soumission ayant été repoussée au 19 janv.) — *Medium*
 - [ ] Soumission sur HackQuest : dépôt, vidéo, deck, NetUID, au plus tard le 11 janv. au soir — *toi*
 
 **✅ Pour valider l'étape 7**
@@ -435,7 +411,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 - [ ] D3 — Cache KV en 2 bits pour les longs contextes — *Max*
 - [ ] G3 — Réplication de l'état d'une session (reprise sans recalcul) — *Max*
 - [ ] G4 — Étage doublé quand un appareil prend du retard — *Max*
-- [ ] C5 — Le meilleur moteur par puce et par phase — *Extra* → fait pour le client Python (MLX sur Mac, llama.cpp sur CPU) ; MLX dans l'appli Mac et iPhone : pas fait *(22 déc. : reporté, MLX dans les applis est un gros chantier ; le client Python a déjà le meilleur moteur par puce)*
+- [ ] C5 — Le meilleur moteur par puce et par phase — *Extra* → fait pour le client Python (MLX sur Mac, llama.cpp sur CPU) ; MLX dans l'appli Mac et iPhone : pas fait *(22 déc. : reporté, MLX dans les applis est un gros chantier ; le client Python a déjà le meilleur moteur par puce)* *(23 déc. : MLX retiré du code. Il faut y réécrire chaque modèle à la main, alors que notre moteur les accepte tous)*
 
 **✅ Pour valider l'étape 8**
 - [ ] Un mois sur le testnet avec des appareils d'inconnus, sans intervention manuelle et sans triche réussie.
@@ -522,6 +498,11 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | 22 déc. | Quatre défenses prévues, abandonnées après examen | Contrôle d'une ligne entière, longues questions de validation, coût de la tête mesuré par appareil, questions identiques payées une fois par heure : aucune n'apporte quelque chose de plus que ce qui existe (raisons dans `docs/INCENTIVE.md` §5). | Les coder parce qu'elles étaient dans le plan : du code en plus, aucune triche en moins. |
 | 22 déc. | Point d'entrée des clients | **Le format de l'API d'OpenAI**, que la plupart des programmes parlent déjà, avec une limite par adresse (8 réponses à la fois, 12 000 tokens puis 50 par seconde). Ce que le réseau ne sait pas faire est refusé avec la raison. | **Notre propre format** : il faudrait écrire un client pour chaque langage. **Des clés d'API** : une clé gratuite ne limite personne ; elles viendront avec les clients payants. |
 | 22 déc. | **Nouvelle directive** (Alex) | **Viser les plus grandes IA ouvertes, portées à plusieurs par des milliers de grosses machines.** Site refait, documents réorientés, étape 4 bis créée. | **Le réseau des petits appareils** (Pi, téléphones, vieux portables) : gardé comme banc d'essai et toujours accepté, mais ce n'est plus le message. |
+| 23 déc. | **Q2 revue : les états vont droit d'une machine à l'autre** | **Liens directs chiffrés**, le validateur présente les voisines et contrôle toujours par rejeu : chaque bout déclare l'empreinte de ce qu'il a envoyé ou reçu, et montre les états quand il est tiré. | **Tout par le validateur** (décision du 14 déc.) : deux trajets par saut ; sur une ligne de onze machines, c'est le plus gros du temps. Gardé comme secours. |
+| 23 déc. | **Accepter tous les modèles ouverts** | **Le moteur lit le graphe du modèle et trouve seul où le couper** et ce qui traverse la coupe : aucun nom de modèle dans le code. | **Une règle par architecture** : cent cinquante règles à écrire, et une de plus à chaque nouveau modèle. |
+| 23 déc. | Ce qu'on montre et ce qu'on vend | **Montrer avec DeepSeek V4 Pro** (licence MIT, 11 cartes, une couche qui propose les mots suivants) ; **viser ensuite Kimi K3.1 Pro**, pour du travail qui peut attendre (lots de textes). | **Une conversation en direct** : des dizaines d'hébergeurs répondent plus vite que nous ne pourrons jamais le faire. **GLM 5.3** : ses prix de gros sont sous le coût de l'électricité de nos machines. |
+| 23 déc. | Le mode « une question par ligne » (version 0) | **Retiré du code** : il ne servait plus qu'à se comparer à une version de neuf jours. | Le garder : du code que personne ne lance et que chaque changement doit contourner. |
+| 23 déc. | Les six machines simulées | **Renommées en grosses machines** (station de travail, serveurs, mini PC), mêmes réglages : la démo est la maquette d'un réseau qui porte un géant. | Le téléphone et le Raspberry Pi d'avant : on montrait le contraire de la directive. |
 
 ### 6.9 Check-lists testnet et soumission (reprises du dépôt « master repo » du Track 1)
 
@@ -532,7 +513,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 - [x] Mineurs sur une **coldkey distincte** de celle du propriétaire (sinon leur émission est brûlée). *(22 déc. : relu sur la chaîne, le validateur, uid 0, est sur la coldkey du propriétaire, les uid 1 à 8 sur celle de `blin-devices`)*
 - [x] Validateur joignable depuis internet : il publie son adresse sur la chaîne et les mineurs l'appellent. Les mineurs, eux, n'ont besoin d'aucun port. *(22 déc. : un tunnel gratuit depuis le Mac. Cloudflare a oublié son adresse pendant que le Mac était fermé ; `scripts/testnet.sh` en prend maintenant une nouvelle tout seul, et les appareils l'ont retrouvée sur la chaîne en moins de deux minutes. Pour une adresse qui ne change pas : un petit serveur)*
 - [ ] RPC public limité à ~1 requête/s par IP : le validateur lit la chaîne toutes les 12 s en une seule session ; à garder ainsi.
-- [ ] Neurones (validateur + mineurs) actifs **jusqu'au 16 janv.**, pendant le jugement.
+- [ ] Neurones (validateur + mineurs) actifs **jusqu'à la fin du jugement**.
 - [ ] Après la création : changer le mot de passe de la coldkey et retirer la coldkey du Pi.
 
 **Soumission (étape 7)**
@@ -549,8 +530,9 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | Trop ambitieux pour ~3 semaines effectives | Ordre strict : d'abord un subnet complet simple, ensuite les optimisations. Chaque étape doit produire quelque chose de démontrable. |
 | « C'est lent » (objection du jury) | Assumer et chiffrer : réseau de débit, pas de latence ; montrer le pipelining et le décodage spéculatif comme réponses. |
 | Différences numériques entre architectures qui font échouer la vérification | **Mesuré à l'étape 1** : identique au bit près sur un même type d'appareil ; 1,2 % d'écart entre puces différentes (99–99,7 % de tokens identiques). Tolérance calibrée sur ces chiffres. |
-| Le patch llama.cpp ne marche pas sur le modèle MoE de la démo | Tester `qwen35moe` dès le début de l'étape 3 ; repli : démo avec un modèle dense plus petit. |
-| RAM du Mac insuffisante pour beaucoup de mineurs | Petits modèles pour la simulation, poids partagés en lecture (mmap). |
+| Un géant avec ses vrais poids se comporte autrement que nos copies minuscules | La coupe est vérifiée au bit près sur 149 architectures et la vitesse sur des couches à leur vraie taille ; il reste à en louer les machines, même une heure. |
+| Lampas, Shard, Mesh LLM font déjà répondre un géant coupé | Les nommer nous-mêmes. Ils répondent plus vite à une personne ; aucun ne paie ni ne contrôle des inconnus. |
+| Nos machines d'essai tombent pendant le jugement (comme le Pi le 23 déc.) | Le validateur sur un serveur avant le jugement, et une deuxième série de clients ailleurs. |
 | Engy (SN53) perçu comme « la même chose » | Le dire nous-mêmes : eux, une grappe par mineur ; nous, une machine par mineur. Reconnaître qu'ils servent déjà de gros modèles, et réussir la preuve de l'étape 4 bis. |
 
 ---

@@ -26,22 +26,30 @@ billion tokens a day. This is a calculation, with its formula and its limits: [d
 ## Where it stands
 
 **The method runs; the giants come next.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
-(Qwen3.5-0.8B) on the machines we own, which is enough to prove each part of the method:
+(Qwen3.5-0.8B) on the few machines we own, which is enough to prove each part of the method:
 
 - machines join with their key, are measured, and receive the layers they can hold and compute in time;
 - several answers cross a line at once, and an answer goes on when a machine disappears;
+- the machines of a line hand their work straight to each other, encrypted, and a line is made of neighbours;
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
 - each of the 34 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
 - programs use it through an API compatible with OpenAI's.
 
-The next stage is a model that no machine of the line could hold. The engine we build on (llama.cpp) already knows the
-architectures of the three giants; our cut must learn them.
+**The engine is ready for the giants.** It cuts 149 of the 156 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
+GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
+random weights, and its speed on layers of DeepSeek V4 Flash at their true size ([MEASURES.md](docs/MEASURES.md) §12). A model is
+served by its name on Hugging Face, and each machine downloads the layers it holds, nothing else. The next step is
+to run one with its real weights, on graphics cards far from one another.
+
+**We are not alone.** [Lampas](https://github.com/PluralisResearch/lampas) and [Shard](https://github.com/leyten/shard) have shown giants
+answering from cards in several countries, faster than we do for one person. What BLIN adds is what strangers need: pay for each part of
+the model, checks that do not trust anybody, and lines that serve dozens of people at once ([PROPOSAL.md](docs/PROPOSAL.md) §3).
 
 ## Every wait counts
 
 ![What each optimization brings, from the start to the last one](docs/perf/curve.jpg)
 
-Between two machines, the internet takes longer than the computing. Nine optimizations hide it: on the same simulated line, a user
+Between two machines, the internet takes longer than the computing. Nine optimizations hide it: on a simulated line with the small model, a user
 gets 2.8 times more words per second, the whole network makes 2.6 times more, and the first word of a long question comes 4.7
 times sooner. Speculation with the model's own MTP head, prompt lookup, int8 hidden states, chunked prefill, continuous batching, a
 conversation cache and the planner each have their measured gain, and what did not work is written too:
@@ -67,7 +75,8 @@ device checked about once a minute); the Earth is 2,097 of them. The regions are
 | [PERFORMANCE.md](docs/PERFORMANCE.md) | what each optimization brings, measured one by one |
 | [OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md) | the whole catalogue: done, rejected, later, with the equations |
 | [MEASURES.md](docs/MEASURES.md) | engines, devices, precision, audits: every other measure |
-| [SPLITTING.md](docs/SPLITTING.md) | pipeline, tensor, experts and speculation compared |
+| [IDEAS.md](docs/IDEAS.md) | five ideas we studied (choices in one pass, credits for miners, secrecy, training, Android), and the verdict on each |
+| [SPLITTING.md](docs/SPLITTING.md) | the ways to split a giant between machines, compared |
 | [ROADMAP.md](docs/ROADMAP.md) | the plan and the decisions (in French) |
 
 ## Join the test network
@@ -84,9 +93,11 @@ its own key and the validator registers it on the subnet. **Test version: the po
   ```
 
   It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB). `blin` updates itself.
-- **iPhone and Mac, the BLIN app**: the same client with a screen, in [ios/](ios/) (a native Mac app, scheme `BLINMac`). Join, then watch your device take its layers and answer.
+- **With a screen**: the BLIN app, native on Mac (scheme `BLINMac`) and iPhone, in [ios/](ios/). Join, then watch your machine take its layers and answer.
 
-## Try it: the whole subnet on one machine
+## Try it: a scale model of the network, on one computer
+
+Six simulated machines share a small model that none of them can hold alone, as large machines share a giant.
 
 Needs [Docker](https://www.docker.com/) with about 8 GB of memory, on Linux, macOS or Windows.
 
@@ -101,16 +112,15 @@ compare with the whole model, add, change or unplug devices, and compose your ow
 
 ```bash
 scripts/demo.sh cheat           # a device that works honestly for 90 s, then cheats: watch it get caught
-scripts/demo.sh unplug phone    # cut a device off mid-answer; the answer goes on. `plug phone` brings it back
+scripts/demo.sh unplug workstation   # cut a machine off mid-answer; the answer goes on. `plug workstation` brings it back
 scripts/demo.sh logs validator
 scripts/demo.sh down
 ```
 
 Each simulated device is a container with its own CPU share, memory and network delay
-([docker/compose.yml](docker/compose.yml)): a gaming PC, a laptop, a Raspberry Pi, a phone, a tablet
-and a Pi Zero. Every device finds the validator on chain, as a real one would. On a fanless laptop,
-`BLIN_SIM_SCALE=4 scripts/demo.sh up` makes every device 4 times slower, which keeps it cool longer;
-`BLIN_SLOTS=1` runs version 0 (one request per line) to compare.
+([docker/compose.yml](docker/compose.yml)): a workstation, a GPU server, a server without a GPU, a mini PC, an old PC
+and an old server, ten times slower than the first. Every device finds the validator on chain, as a real one would. On a fanless laptop,
+`BLIN_SIM_SCALE=4 scripts/demo.sh up` makes every device 4 times slower, which keeps it cool longer.
 On a Mac, `demo.sh` also lends the Mac's GPU to the simulated devices, which Docker cannot do: about 50
 tokens per second on a MacBook Air instead of 21 (`BLIN_ENGINE=off scripts/demo.sh up` to do without).
 
@@ -161,7 +171,7 @@ uv sync                                  # Python 3.12, Bittensor SDK v11
 N_MINERS=3 ./scripts/localnet_setup.sh   # local chain in Docker, subnet, validator, 3 miner hotkeys
 uv run python -m blin.validator          # dashboard on http://localhost:8765
 uv run python -m blin.miner --hotkey m1                                   # Apple GPU if there is one
-uv run python -m blin.miner --hotkey m2 --cpu --mem-mib 800 --label old-laptop
+uv run python -m blin.miner --hotkey m2 --cpu --mem-mib 800 --label second-machine
 ```
 
 A miner gives BLIN half of the machine's memory by default (`--mem-mib` to choose). It opens the
@@ -176,11 +186,11 @@ BLIN is subnet **733** on Bittensor's public testnet. Its tokens are worthless, 
 brew install cloudflared                  # the validator's public address, from behind a home router
 uv run python -m blin.devices             # once: a wallet for your devices, registered on the subnet
 scripts/testnet.sh up                     # validator and its public address on chain, while this Mac stays open
-scripts/testnet.sh local                  # three clients on this Mac, when no other device is there
-PI=user@host scripts/testnet.sh pi        # a Raspberry Pi joins with the test client, from any network
+scripts/testnet.sh local                  # three clients on this computer, when no other machine is there
+PI=user@host scripts/testnet.sh pi        # a small Linux machine joins over SSH, from any network
 ```
 
-The app ([ios/](ios/), for iPhone and, as scheme `BLINMac`, for Mac) turns a device into a miner of the same subnet: it finds the validator on chain,
+The app ([ios/](ios/)) turns a device into a miner of the same subnet: it finds the validator on chain,
 downloads only the layers it is given, computes them on its own GPU, and shows the network live. It holds
 no wallet and no money: the points it earns are for the test. To build it, with Xcode and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen):
@@ -193,6 +203,8 @@ scripts/build_engine_ios.sh && (cd ios && xcodegen generate) && open ios/BLIN.xc
 
 ```bash
 uv run python tests/test_reference.py   # the split model computes exactly what the whole model computes
+uv run python tests/test_architectures.py   # every open model, cut everywhere (after scripts/tiny_models.sh)
+uv run python tests/test_links.py       # machines that hand their work straight to each other, and those that lie about it
 uv run python tests/test_audit.py       # honest shards pass the audit, every kind of cheat is caught
 uv run python tests/test_attacks.py     # one test for each attack of INCENTIVE.md that the others do not cover
 uv run python tests/test_draw.py        # who is audited, on what, and when

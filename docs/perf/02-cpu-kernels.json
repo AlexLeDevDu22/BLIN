@@ -7,7 +7,7 @@
  "network": "ws://chain:9944",
  "devices": [
   {
-   "name": "raspberry-pi",
+   "name": "cpu-server",
    "device": "Linux aarch64",
    "engine": "llama.cpp Q8_0 cpu ×1",
    "layers": [
@@ -20,7 +20,7 @@
    "mem_mib": 973
   },
   {
-   "name": "gaming-pc",
+   "name": "workstation",
    "device": "Linux aarch64",
    "engine": "llama.cpp Q8_0 cpu ×1",
    "layers": [
@@ -33,7 +33,7 @@
    "mem_mib": 973
   },
   {
-   "name": "pi-zero",
+   "name": "old-server",
    "device": "Linux aarch64",
    "engine": "llama.cpp Q8_0 cpu ×1",
    "layers": [
@@ -46,7 +46,7 @@
    "mem_mib": 578
   },
   {
-   "name": "laptop",
+   "name": "gpu-server",
    "device": "Linux aarch64",
    "engine": "llama.cpp Q8_0 cpu ×1",
    "layers": [
@@ -59,7 +59,7 @@
    "mem_mib": 973
   },
   {
-   "name": "tablet",
+   "name": "old-pc",
    "device": "Linux aarch64",
    "engine": "llama.cpp Q8_0 cpu ×1",
    "layers": [
@@ -72,7 +72,7 @@
    "mem_mib": 730
   },
   {
-   "name": "phone",
+   "name": "mini-pc",
    "device": "Linux aarch64",
    "engine": "llama.cpp Q8_0 cpu ×1",
    "layers": [
@@ -116,7 +116,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -129,7 +129,7 @@
       "network_ms": 16.37
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -153,7 +153,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -166,7 +166,7 @@
       "network_ms": 16.47
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -192,7 +192,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -205,7 +205,7 @@
       "network_ms": 16.07
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -229,7 +229,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -242,7 +242,7 @@
       "network_ms": 16.27
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -268,7 +268,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -281,7 +281,7 @@
       "network_ms": 16.46
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -305,7 +305,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -318,7 +318,7 @@
       "network_ms": 16.38
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -344,7 +344,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -357,7 +357,7 @@
       "network_ms": 16.71
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -381,7 +381,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -394,7 +394,7 @@
       "network_ms": 16.36
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -420,7 +420,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -433,7 +433,7 @@
       "network_ms": 16.37
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -457,7 +457,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -470,7 +470,7 @@
       "network_ms": 15.85
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -496,7 +496,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -509,7 +509,7 @@
       "network_ms": 16.69
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -533,7 +533,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -546,7 +546,7 @@
       "network_ms": 16.37
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -572,7 +572,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -585,7 +585,7 @@
       "network_ms": 16.37
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -609,7 +609,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -622,7 +622,7 @@
       "network_ms": 16.45
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -648,7 +648,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -661,7 +661,7 @@
       "network_ms": 16.28
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -685,7 +685,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -698,7 +698,7 @@
       "network_ms": 16.18
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -724,7 +724,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -737,7 +737,7 @@
       "network_ms": 16.16
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -761,7 +761,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -774,7 +774,7 @@
       "network_ms": 16.02
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -800,7 +800,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -813,7 +813,7 @@
       "network_ms": 16.56
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -837,7 +837,7 @@
     "failovers": 0,
     "chain": [
      {
-      "name": "laptop",
+      "name": "gpu-server",
       "uid": 3,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",
@@ -850,7 +850,7 @@
       "network_ms": 15.75
      },
      {
-      "name": "gaming-pc",
+      "name": "workstation",
       "uid": 2,
       "device": "Linux aarch64",
       "engine": "llama.cpp Q8_0 cpu ×1",

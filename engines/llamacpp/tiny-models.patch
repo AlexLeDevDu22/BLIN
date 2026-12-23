@@ -11,8 +11,34 @@ index c39acf1..3365b04 100644
          add_kv(LLM_KV_EMBEDDING_LENGTH_PER_LAYER,    hparams.n_embd_per_layer);
      }
      add_kv(LLM_KV_BLOCK_COUNT,                       hparams.n_layer_all);
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index f2a21cd..7d310e6 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -4305,7 +4305,7 @@ llama_model_base::nextn_flags_t llama_model_base::nextn_flags(llama_model_loader
+     int mtp   = 0;
+ 
+     // a file without the first trunk layer is MTP-only, a file without the first NextN layer is trunk-only
+-    if (hparams.n_layer_nextn > 0) {
++    if (hparams.n_layer_nextn > 0 && !ml.weights_map.empty()) { // BLIN: a model made here has no file
+         if (ml.get_weight(tn(trunk_probe, "weight", 0).str().c_str()) == nullptr) {
+             trunk = TENSOR_NOT_REQUIRED;
+         }
+diff --git a/src/models/deepseek4.cpp b/src/models/deepseek4.cpp
+index 00cb596..7d1acaa 100644
+--- a/src/models/deepseek4.cpp
++++ b/src/models/deepseek4.cpp
+@@ -9,7 +9,7 @@
+ #include <string>
+ 
+ void llama_model_deepseek4::load_arch_hparams(llama_model_loader & ml) {
+-    if (hparams.n_layer_nextn > 0) {
++    if (hparams.n_layer_nextn > 0 && !ml.weights_map.empty()) { // BLIN: a model made here has no file
+         const uint32_t n_layer_main = hparams.n_layer_all - hparams.n_layer_nextn;
+         const std::string mtp_probe = "blk." + std::to_string(n_layer_main) + ".nextn.eh_proj.weight";
+         if (ml.get_weight(mtp_probe.c_str()) == nullptr) {
 diff --git a/tests/test-llama-archs.cpp b/tests/test-llama-archs.cpp
-index 2cb8eea..d2658c0 100644
+index 2cb8eea..dd45dde 100644
 --- a/tests/test-llama-archs.cpp
 +++ b/tests/test-llama-archs.cpp
 @@ -7,6 +7,7 @@
@@ -23,7 +49,29 @@ index 2cb8eea..d2658c0 100644
  
  #include <algorithm>
  #include <cinttypes>
-@@ -512,8 +513,9 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+@@ -261,7 +262,8 @@ struct kv_writer {
+     }
+ };
+ 
+-static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const uint32_t n_layer_min = 0) {
++// BLIN: `draft` more layers write drafts of the next words
++static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const uint32_t n_layer_min = 0, const uint32_t draft = 0) {
+     gguf_context_ptr ret(gguf_init_empty());
+     kv_writer ms(arch, ret.get());
+     const uint32_t n_ctx = 256;
+@@ -365,7 +367,10 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+         n_head_kv = 2;
+         n_layer   = 4;
+     }
+-    n_layer = std::max(n_layer, n_layer_min);
++    n_layer = std::max(n_layer, n_layer_min) + draft;
++    if (draft > 0) {
++        ms.add_kv(LLM_KV_NEXTN_PREDICT_LAYERS, draft);
++    }
+     const uint32_t n_embd_head = (arch == LLM_ARCH_MINICPM5_MOE ? 2 : 1) * n_embd / n_head;
+ 
+     ms.add_kv(LLM_KV_GENERAL_ARCHITECTURE,      llama_arch_name(arch));
+@@ -512,8 +517,9 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
      if (arch == LLM_ARCH_MAION_CODER) {
          ms.add_kv(LLM_KV_ATTENTION_SLIDING_WINDOW_PATTERN, std::vector<uint32_t>{1, 1, 0, 0});
      } else if (arch == LLM_ARCH_GEMMA4) {
@@ -35,7 +83,7 @@ index 2cb8eea..d2658c0 100644
          ms.add_kv(LLM_KV_ATTENTION_KEY_LENGTH_SWA,        n_embd_head);
          ms.add_kv(LLM_KV_ATTENTION_VALUE_LENGTH_SWA,      n_embd_head);
          ms.add_kv(LLM_KV_ROPE_FREQ_BASE_SWA,              10000.0f);
-@@ -615,7 +617,15 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+@@ -615,7 +621,15 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
      // note: using a realistic top-k here makes the results unstable and hard to match between CPU and GPU
      //       a large value makes things deterministic since all data is selected by the indexer
      //ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(8));
@@ -44,7 +92,7 @@ index 2cb8eea..d2658c0 100644
 +    ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(arch == LLM_ARCH_GLM_DSA ? 4 : 131072));
 +    if (arch == LLM_ARCH_GLM_DSA) {
 +        std::vector<uint32_t> indexer_types;
-+        for (uint32_t il = 0; il < n_layer; il++) {
++        for (uint32_t il = 0; il < n_layer - draft; il++) {
 +            indexer_types.push_back(il < 2 || il % 4 == 2);
 +        }
 +        ms.add_kv(LLM_KV_ATTENTION_INDEXER_TYPES, indexer_types);
@@ -52,7 +100,31 @@ index 2cb8eea..d2658c0 100644
  
      ms.add_kv(LLM_KV_ATTENTION_INDEXER_BLOCK_SIZE,   uint32_t(4));
      ms.add_kv(LLM_KV_ATTENTION_INDEXER_KPOOL,        uint32_t(4));
-@@ -1394,8 +1404,21 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
+@@ -711,7 +725,14 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+     if (arch == LLM_ARCH_DEEPSEEK4) {
+         ms.add_kv(LLM_KV_ATTENTION_OUTPUT_GROUP_COUNT,          uint32_t(8));
+         ms.add_kv(LLM_KV_ATTENTION_OUTPUT_LORA_RANK,            uint32_t(32));
+-        ms.add_kv(LLM_KV_ATTENTION_COMPRESS_RATIOS,             std::vector<uint32_t>({0, 0, 4, 128}));
++        std::vector<uint32_t> ratios = {0, 0};
++        while (ratios.size() < n_layer) {
++            ratios.push_back(ratios.size() % 2 ? 128 : 4);
++        }
++        if (draft > 0) {
++            ratios.back() = 0; // the layer that drafts compresses nothing
++        }
++        ms.add_kv(LLM_KV_ATTENTION_COMPRESS_RATIOS,             ratios);
+         ms.add_kv(LLM_KV_ATTENTION_COMPRESS_ROPE_FREQ_BASE,     160000.0f);
+         ms.add_kv(LLM_KV_HYPER_CONNECTION_COUNT,                uint32_t(4));
+         ms.add_kv(LLM_KV_HYPER_CONNECTION_SINKHORN_ITERATIONS,  uint32_t(2));
+@@ -980,6 +1001,7 @@ static llama_model_ptr get_model(
+     GGML_ASSERT((gguf_ctx == nullptr) != (file == nullptr));
+     llama_model_params model_params = llama_model_default_params();
+     model_params.progress_callback = silent_model_load_progress;
++    model_params.load_mtp = true;
+     std::vector<ggml_backend_dev_t> devs_copy = devs;
+     devs_copy.push_back(nullptr);
+     model_params.devices = devs_copy.data();
+@@ -1394,8 +1416,23 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
                  LOG_INF("%s: %s model (%s) is unsupported, skipping\n", __func__, llama_arch_name(arch), moe ? "MoE" : "dense");
                  continue;
              }
@@ -63,7 +135,9 @@ index 2cb8eea..d2658c0 100644
 +            llama_model_ptr model;
 +            for (uint32_t n : {uint32_t(arch == LLM_ARCH_EXAONE4 ? 64 : arch == LLM_ARCH_GLM_DSA ? 11 : arch == LLM_ARCH_SMALLTHINKER ? 8 : 6), uint32_t(4), uint32_t(0)}) {
 +                try {
-+                    gguf_ctx = get_gguf_ctx(arch, moe, n);
++                    // with the layer that drafts the next words, for the giants that have one
++                    const uint32_t draft = arch == LLM_ARCH_DEEPSEEK4 || arch == LLM_ARCH_GLM_DSA;
++                    gguf_ctx = get_gguf_ctx(arch, moe, n, draft);
 +                    model = get_model(gguf_ctx.get(), nullptr, seed, stdev, {});
 +                    break;
 +                } catch (const std::exception & err) {
@@ -76,7 +150,7 @@ index 2cb8eea..d2658c0 100644
              const std::string path = dir + "/" + llama_arch_name(arch) + (moe ? "-moe.gguf" : "-dense.gguf");
              LOG_INF("%s: '%s %s' -> %s ...", __func__, llama_arch_name(arch), moe ? "MoE" : "dense", path.c_str());
              llama_model_save_to_file(model.get(), path.c_str());
-@@ -1407,6 +1430,129 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
+@@ -1407,6 +1444,132 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
      return 0;
  }
  
@@ -91,10 +165,11 @@ index 2cb8eea..d2658c0 100644
 +        { "glm-5.3",           LLM_ARCH_GLM_DSA,   78, GGML_TYPE_Q8_0,  GGML_TYPE_Q8_0 },
 +    };
 +    for (const giant & g : giants) {
-+        gguf_context_ptr ctx = get_gguf_ctx(g.arch, true, g.n_layer);
++        const uint32_t draft = g.arch != LLM_ARCH_KIMI_K31; // the layer that drafts the next words
++        gguf_context_ptr ctx = get_gguf_ctx(g.arch, true, g.n_layer, draft);
 +        kv_writer ms(g.arch, ctx.get());
-+        std::vector<uint32_t> each(g.n_layer);
-+        auto layers = [&](auto f) { for (uint32_t i = 0; i < g.n_layer; i++) each[i] = f(i); return each; };
++        std::vector<uint32_t> each(g.n_layer + draft);
++        auto layers = [&](auto f) { for (uint32_t i = 0; i < each.size(); i++) each[i] = f(i); return each; };
 +        ms.add_kv(LLM_KV_CONTEXT_LENGTH, uint32_t(1048576));
 +        ms.add_kv(LLM_KV_ROPE_DIMENSION_COUNT, uint32_t(64));
 +        ms.add_kv(LLM_KV_EXPERT_GATING_FUNC, uint32_t(2)); // sigmoid
@@ -133,7 +208,7 @@ index 2cb8eea..d2658c0 100644
 +            ms.add_kv(LLM_KV_ATTENTION_OUTPUT_GROUP_COUNT, uint32_t(pro ? 16 : 8));
 +            ms.add_kv(LLM_KV_ATTENTION_OUTPUT_LORA_RANK, uint32_t(1024));
 +            ms.add_kv(LLM_KV_ATTENTION_SLIDING_WINDOW, uint32_t(128));
-+            ms.add_kv(LLM_KV_ATTENTION_COMPRESS_RATIOS, layers([&](uint32_t i) { return i < 2 ? (pro ? 128 : 0) : i % 2 ? 128 : 4; }));
++            ms.add_kv(LLM_KV_ATTENTION_COMPRESS_RATIOS, layers([&](uint32_t i) { return i == g.n_layer ? 0 : i < 2 ? (pro ? 128 : 0) : i % 2 ? 128 : 4; }));
 +            ms.add_kv(LLM_KV_HYPER_CONNECTION_COUNT, uint32_t(4));
 +            ms.add_kv(LLM_KV_HYPER_CONNECTION_SINKHORN_ITERATIONS, uint32_t(20));
 +            ms.add_kv(LLM_KV_HASH_LAYER_COUNT, uint32_t(3));
@@ -165,7 +240,8 @@ index 2cb8eea..d2658c0 100644
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_HEAD_COUNT, uint32_t(32));
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_KEY_LENGTH, uint32_t(128));
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K, uint32_t(2048));
-+            ms.add_kv(LLM_KV_ATTENTION_INDEXER_TYPES, layers([&](uint32_t i) { return i < 3 || i % 4 == 2; }));
++            layers([&](uint32_t i) { return i < 3 || i % 4 == 2; });
++            ms.add_kv(LLM_KV_ATTENTION_INDEXER_TYPES, std::vector<uint32_t>(each.begin(), each.end() - draft));
 +        }
 +        const uint32_t n_vocab = g.arch == LLM_ARCH_KIMI_K31 ? 163840 : g.arch == LLM_ARCH_DEEPSEEK4 ? 129280 : 154880;
 +        std::vector<std::string> words;
@@ -177,6 +253,7 @@ index 2cb8eea..d2658c0 100644
 +        ms.add_kv(LLM_KV_TOKENIZER_SCORES, std::vector<float>(n_vocab));
 +        llama_model_params params = llama_model_default_params();
 +        params.no_alloc = true;
++        params.load_mtp = true;
 +        llama_model_ptr model(llama_model_init_from_user(ctx.get(), set_tensor_data, nullptr, params));
 +        if (!model) {
 +            fprintf(stderr, "%s: no model\n", g.name);
@@ -206,7 +283,7 @@ index 2cb8eea..d2658c0 100644
  // the CPU and the GPU of an Apple SoC carry the same description, the name tells them apart (CPU, MTL0)
  static std::string get_device_label(ggml_backend_dev_t dev) {
      const char * desc = ggml_backend_dev_description(dev);
-@@ -2191,6 +2337,8 @@ int main(int argc, char ** argv) {
+@@ -2191,6 +2354,8 @@ int main(int argc, char ** argv) {
                  usage(argv);
                  return 1;
              }

@@ -1,5 +1,5 @@
-# A whole BLIN subnet on one machine: a local chain, the validator with its dashboard, and six
-# simulated devices. Each device is a container with its own speed, memory and network delay, and
+# A whole BLIN subnet on one computer: a local chain, the validator with its dashboard, and six
+# simulated devices, which share a small model as large machines share a giant. Each device is a container with its own speed, memory and network delay, and
 # finds the validator on chain, as a real device would. Start it with scripts/demo.sh.
 #
 # Speed: Docker caps a container's CPU time but cannot slow its cores down. A capped container runs
@@ -7,7 +7,7 @@
 # slow device. So each device takes the time a real one was measured to take for the same pass: --like cpu (a
 # Raspberry Pi 5) or gpu (a MacBook's), --slow times 0.7 ms per layer. A Pi 5 is 4 (blin/timing.py).
 #
-# Network: each device has its own round trip (RTT_MS) and upload speed (UP_MBIT), as on fiber, Wi-Fi or 4G.
+# Network: each device has its own round trip (RTT_MS) and upload speed (UP_MBIT), as on a fast or a slow connection.
 #
 # No device lends enough memory to run the whole model alone (1.7 GB with eight sequence slots), nor
 # even two thirds of it: every line of the demo is a team.
@@ -50,8 +50,7 @@ services:
     <<: *image
     build: {context: .., dockerfile: docker/Dockerfile}
     pull_policy: build
-    command: [python, -c, "from blin.engines import gguf_path; from transformers import AutoTokenizer;
-              print(gguf_path('qwen3.5-0.8b', 'Q8_0')); AutoTokenizer.from_pretrained('Qwen/Qwen3.5-0.8B')"]
+    command: [python, -c, "from blin.weights import gguf_path; print(gguf_path('qwen3.5-0.8b', 'Q8_0'))"]
 
   setup:  # wallets, subnet and registrations, with the same script as on a host
     <<: *image
@@ -62,8 +61,8 @@ services:
   validator:
     <<: *image
     environment: {<<: *env, BLIN_HOST: "${BLIN_HOST:-}"}
-    # --demo: the dashboard may pick a line and compare; BLIN_SLOTS=1 runs version 0 (one request per line)
-    command: [python, -m, blin.validator, --demo, --slots, "${BLIN_SLOTS:-8}", --tests, "${BLIN_TESTS:-on}",
+    # --demo: the dashboard may pick a line and compare
+    command: [python, -m, blin.validator, --demo, --tests, "${BLIN_TESTS:-on}",
               --lab, "http://lab:8766", --audit-threads, "1", --sponsor, miner, --without, "${BLIN_WITHOUT:-}"]
     # this machine only: the dashboard can start containers. BLIN_BIND=0.0.0.0 lets a phone on the same Wi-Fi join
     ports: ["${BLIN_BIND:-127.0.0.1}:${BLIN_PORT:-8765}:8765"]
@@ -79,45 +78,45 @@ services:
     restart: unless-stopped
     depends_on: *ready
 
-  gaming-pc:
+  workstation:
     <<: *device
     environment: {<<: *env, RTT_MS: "6", UP_MBIT: "300"}
-    command: [python, -m, blin.miner, --hotkey, m1, --label, gaming-pc, --slow, "1.5", --like, gpu]
+    command: [python, -m, blin.miner, --hotkey, m1, --label, workstation, --slow, "1.5", --like, gpu]
     mem_limit: 1024m
     memswap_limit: 1024m
 
-  laptop:
+  gpu-server:
     <<: *device
     environment: {<<: *env, RTT_MS: "12", UP_MBIT: "100"}
-    command: [python, -m, blin.miner, --hotkey, m2, --label, laptop, --slow, "2", --like, gpu]
+    command: [python, -m, blin.miner, --hotkey, m2, --label, gpu-server, --slow, "2", --like, gpu]
     mem_limit: 1024m
     memswap_limit: 1024m
 
-  raspberry-pi:
+  cpu-server:
     <<: *device
     environment: {<<: *env, RTT_MS: "2", UP_MBIT: "100"}
-    command: [python, -m, blin.miner, --hotkey, m3, --label, raspberry-pi, --slow, "4", --like, "${BLIN_CPU:-cpu}"]
+    command: [python, -m, blin.miner, --hotkey, m3, --label, cpu-server, --slow, "4", --like, "${BLIN_CPU:-cpu}"]
     mem_limit: 1024m
     memswap_limit: 1024m
 
-  phone:
+  mini-pc:
     <<: *device
     environment: {<<: *env, RTT_MS: "35", UP_MBIT: "15"}
-    command: [python, -m, blin.miner, --hotkey, m4, --label, phone, --slow, "3", --like, gpu]
+    command: [python, -m, blin.miner, --hotkey, m4, --label, mini-pc, --slow, "3", --like, gpu]
     mem_limit: 832m
     memswap_limit: 832m
 
-  tablet:
+  old-pc:
     <<: *device
     environment: {<<: *env, RTT_MS: "20", UP_MBIT: "20"}
-    command: [python, -m, blin.miner, --hotkey, m5, --label, tablet, --slow, "6", --like, gpu]
+    command: [python, -m, blin.miner, --hotkey, m5, --label, old-pc, --slow, "6", --like, gpu]
     mem_limit: 768m
     memswap_limit: 768m
 
-  pi-zero:
+  old-server:
     <<: *device
     environment: {<<: *env, RTT_MS: "8", UP_MBIT: "20"}
-    command: [python, -m, blin.miner, --hotkey, m6, --label, pi-zero, --slow, "16", --like, "${BLIN_CPU:-cpu}"]
+    command: [python, -m, blin.miner, --hotkey, m6, --label, old-server, --slow, "16", --like, "${BLIN_CPU:-cpu}"]
     mem_limit: 608m
     memswap_limit: 608m
 

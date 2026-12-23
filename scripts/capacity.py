@@ -1,7 +1,7 @@
 """Does the planner's formula (blin/planner.py, capacity) tell what a line makes? Lines drawn at random are run by the real
 router and the real worker loop on the virtual clock of scripts/bench.py, and their passes per second counted.
 
-    uv run python scripts/capacity.py [lines]        # 36 by default, with 1 to 64 requests each: 12 minutes
+    uv run python scripts/capacity.py [lines]        # 36 by default, with 1 to 128 requests each: 20 minutes
 """
 import asyncio
 import itertools
@@ -22,7 +22,7 @@ from blin.engines import model_profile  # noqa: E402
 from blin.planner import capacity  # noqa: E402
 
 N, WORDS = 24, 128
-REQUESTS = (1, 4, 8, 16, 32, 64)
+REQUESTS = (1, 4, 8, 16, 32, 64, 128)
 
 
 def draw(rng: random.Random) -> tuple[list[dict], list[tuple]]:

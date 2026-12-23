@@ -106,8 +106,8 @@ chains, standby = check([Device(f"d{i}", 800, 1.0 + i) for i in range(6)])
 assert len(chains) >= 2
 
 # 5. devices measured on the M5 localnet: the best plan
-devs = [Device("macbook", 2000, 0.34, 1.3), Device("laptop", 800, 0.34, 0.5), Device("pi", 700, 0.28, 0.6),
-        Device("phone", 600, 0.44, 0.3), Device("pi-zero", 450, 0.52, 0.4)]
+devs = [Device("macbook", 2000, 0.34, 1.3), Device("gpu-server", 800, 0.34, 0.5), Device("pi", 700, 0.28, 0.6),
+        Device("mini-pc", 600, 0.44, 0.3), Device("old-server", 450, 0.52, 0.4)]
 assert value(check(devs), PROF) >= 0.99 * oracle(devs)
 
 # 6. a slow big device lends its memory to fast small ones when they cannot form a line without it
@@ -117,8 +117,8 @@ assert len(chains) == 1 and len(chains[0]) == 3, "the slow big device lends its 
 
 # 7. the simulated network of docker/compose.yml, as the validator sees it: the speed of a device (--slow), what a pass
 # costs it (blin/timing.py), its round trip plus 6 ms for a hop in Docker, 95 % of the container's memory
-COMPOSE = [("gaming-pc", 1024, "gpu", 1.5, 6), ("laptop", 1024, "gpu", 2, 12), ("raspberry-pi", 1024, "cpu", 4, 2),
-           ("phone", 832, "gpu", 3, 35), ("tablet", 768, "gpu", 6, 20), ("pi-zero", 608, "cpu", 16, 8)]
+COMPOSE = [("workstation", 1024, "gpu", 1.5, 6), ("gpu-server", 1024, "gpu", 2, 12), ("cpu-server", 1024, "cpu", 4, 2),
+           ("mini-pc", 832, "gpu", 3, 35), ("old-pc", 768, "gpu", 6, 20), ("old-server", 608, "cpu", 16, 8)]
 
 
 def device(name, mem, like, slow, rtt):
@@ -148,11 +148,11 @@ mine, best = value(after, PROF), oracle(DEMO)
 print(f"   value of this plan {mine:.1f}, of the best of all 203 groupings {best:.1f}")
 assert mine >= 0.99 * best
 
-# 7b. a Pi that writes nearly as fast as a laptop reads a question six times more slowly, and users wait for both. What the
-# validator measured in Docker one day (ms per layer for one token, ms per hop), when it made raspberry-pi + gaming-pc the
+# 7b. a processor that writes nearly as fast as a GPU reads a question six times more slowly, and users wait for both. What the
+# validator measured in Docker one day (ms per layer for one token, ms per hop), when it made cpu-server + workstation the
 # express line: the first word of a long question took 4.6 s instead of 1.3
-SEEN = {"raspberry-pi": (2.62, 3.3), "gaming-pc": (1.32, 8.3), "pi-zero": (10.40, 11.6), "laptop": (1.49, 15.9),
-        "tablet": (4.53, 26.0), "phone": (2.24, 40.9)}
+SEEN = {"cpu-server": (2.62, 3.3), "workstation": (1.32, 8.3), "old-server": (10.40, 11.6), "gpu-server": (1.49, 15.9),
+        "old-pc": (4.53, 26.0), "mini-pc": (2.24, 40.9)}
 router, seen = Router("qwen3.5-0.8b", without=["batching"]), []
 for n, mem, like, *_ in COMPOSE:
     w = Worker(None, {"name": n, "gpu": like == "gpu", "mem_mib": mem * 0.95})
@@ -161,7 +161,7 @@ for n, mem, like, *_ in COMPOSE:
 chains, _ = check(seen)
 express = {d.id for d, _, _ in min(chains, key=lambda c: chain_ms(c, PROF))}
 print("   with the times measured in Docker, the express line is", " + ".join(sorted(express)))
-assert express == {"gaming-pc", "laptop"}
+assert express == {"workstation", "gpu-server"}
 
 
 # 8. a device gains nothing by splitting itself or by lying about itself
@@ -170,21 +170,21 @@ def pay_of(devs, ids):
     return sum(s[i][0] for i in ids)
 
 
-honest, rest, me = s1["gaming-pc"][0], DEMO[1:], DEMO[0]
-lie = lambda mem, slow, i="": replace(me, id=f"gaming-pc{i}", mem_mib=mem * 0.95, unit_ms=me.unit_ms * slow)
+honest, rest, me = s1["workstation"][0], DEMO[1:], DEMO[0]
+lie = lambda mem, slow, i="": replace(me, id=f"workstation{i}", mem_mib=mem * 0.95, unit_ms=me.unit_ms * slow)
 lies = [("as 2 half-speed hotkeys sharing its memory", [lie(1024 / 2, 2, i) for i in range(2)]),
         ("as 2 half-speed hotkeys, its memory counted twice", [lie(1024, 2, i) for i in range(2)]),
         ("as 3 third-speed hotkeys, its memory counted 3 times", [lie(1024, 3, i) for i in range(3)]),
         ("announcing itself 2x slower", [lie(1024, 2)])]
 for name, devs in lies:
     got = pay_of(devs + rest, [d.id for d in devs])
-    print(f"   gaming-pc {name}: {got:.1%} of the pay (honest: {honest:.1%})")
+    print(f"   workstation {name}: {got:.1%} of the pay (honest: {honest:.1%})")
     # layers are whole: the rounding can favour one split by a few percent, less than registering it costs
     assert got <= honest * 1.05, f"{name} earns {got:.1%} > {honest:.1%}"
-pi = [replace(d, unit_ms=d.unit_ms * 2) if d.id == "raspberry-pi" else d for d in DEMO]
-got = pay_of(pi, ["raspberry-pi"])
-print(f"   raspberry-pi announcing itself 2x slower: {got:.1%} (honest: {s1['raspberry-pi'][0]:.1%})")
-assert got < s1["raspberry-pi"][0]
+pi = [replace(d, unit_ms=d.unit_ms * 2) if d.id == "cpu-server" else d for d in DEMO]
+got = pay_of(pi, ["cpu-server"])
+print(f"   cpu-server announcing itself 2x slower: {got:.1%} (honest: {s1['cpu-server'][0]:.1%})")
+assert got < s1["cpu-server"][0]
 
 # 9. whichever device leaves or joins, the plan is the best one, and a device waits only if it would cost the network more
 # than its share
@@ -226,19 +226,21 @@ assert value((chains, standby), PROF) >= 0.9 * value(fresh, PROF)
 
 # 11. a machine leaves: another one without work takes its layers, and nobody else loads anything
 devs = DEMO + [device("spare", 1024, "gpu", 3, 10)]
-broken = [[(None if d.id == "laptop" else d, a, b) for d, a, b in c] for c in after[0]]
-lines, idle = keep([d for d in devs if d.id != "laptop"], PROF, SLOTS, broken)
+broken = [[(None if d.id == "gpu-server" else d, a, b) for d, a, b in c] for c in after[0]]
+lines, idle = keep([d for d in devs if d.id != "gpu-server"], PROF, SLOTS, broken)
 assert [[(a, b) for _, a, b in c] for c in sorted(lines, key=len)] == [[(a, b) for _, a, b in c] for c in sorted(after[0], key=len)]
 assert not idle and sum(d.id == "spare" for c in lines for d, _, _ in c) == 1
-lines, idle = keep([d for d in DEMO if d.id != "laptop"], PROF, SLOTS, broken)
-assert len(lines) == len(after[0]) - 1 and {d.id for d in idle} == {"gaming-pc", "pi-zero"}, "nobody can: its line is free for the next plan"
+lines, idle = keep([d for d in DEMO if d.id != "gpu-server"], PROF, SLOTS, broken)
+mates = {d.id for c in broken if any(d is None for d, _, _ in c) for d, _, _ in c if d}
+assert len(lines) == len(after[0]) - 1 and mates and {d.id for d in idle} == mates, "nobody can: its line is free for the next plan"
 
 # 12. the largest open models, over large machines that each hold a small part of them: layers of very different sizes, few places
 # to cut GLM 5.3, up to nine vectors at a cut of Kimi K3.1 Pro
 KINDS = [(94, 1790), (78, 3350), (480, 819), (230, 819), (62, 3000), (31, 1790), (118, 273)]  # GB for BLIN, GB/s
-_, *moe = Timing("moe").typical(3, 0, 3)
 for name, prof in giants().items():
-    assert prof["moe"] and prof["head_units"] == 1, "the end of a giant costs less than one of its layers"
+    drafts = prof["head_ctx_mib"] > 0  # it has a layer that proposes the next words
+    _, *moe = Timing("moe").typical(3, 3 * drafts, 3)
+    assert prof["moe"] and prof["head_units"] == (3 if drafts else 1), "the end of a giant costs about one of its layers, and its drafts two"
     if "deepseek" in name:  # its first three layers read the words themselves: only the first machine knows them
         assert not prof["cuts"][1] and not prof["cuts"][2] and prof["cuts"][3]
     rng, reads = random.Random(1), sum(prof["reads_mib"]) / prof["n_layer"] / 1024
@@ -283,7 +285,9 @@ assert wrong < 0.15 and worths[0] > 1.2 * worths[1]
 
 # 14. the layers of a giant take minutes to load: lines at work stay as they are when the measures of their devices only wander a
 # little, and are drawn again when the time to load costs nothing
-few = [replace(d, mib_ms=0.35) for d in fleet[:14]]
+prof = giants()["deepseek-v4-pro"]
+few = [replace(d, unit_ms=d.unit_ms * sum(prof["reads_mib"]) / prof["n_layer"] / 1024 / reads, mib_ms=0.35) for d in fleet[:30]]
+few = few[:next(k for k in range(1, 30) if sum(d.mem_mib for d in few[:k]) > 2.6 * sum(prof["layer_mib"]))]
 now, _ = plan(few, prof)
 wander, moves = random.Random(5), []
 for mib_ms in (0.35, 0.0):
@@ -294,6 +298,6 @@ for mib_ms in (0.35, 0.0):
         new, _ = plan(again, prof, now=[[(of[d.id], a, b) for d, a, b in c] for c in now])
         moved += len(held(new) - held(now))
     moves.append(moved)
-print(f"   14 machines at work, their measures wander: {moves[0] / 4:.1f} load other layers, {moves[1] / 4:.1f} if loading were free")
+print(f"   {len(few)} machines at work, their measures wander: {moves[0] / 4:.1f} load other layers, {moves[1] / 4:.1f} if loading were free")
 assert moves[0] < moves[1]
 print("ok")

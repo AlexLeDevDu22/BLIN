@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>BLIN, a million devices</title>
+<title>BLIN, a giant over the Earth</title>
 <style>
 :root { --ivory: #F4EBDA; --text: #E8EEF5; --muted: #9DAEC4; --gold: #EDBE4F;
   --sign: "DIN Alternate", "Bahnschrift", system-ui, sans-serif; --body: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
@@ -22,19 +22,20 @@ dd { margin: 8px 0 0; color: var(--muted); }
 <body>
 <img id="lights" alt="">
 <canvas width="3840" height="2160"></canvas>
-<header><h1>The same network with a million devices</h1><p>A simulation. Every light is a device that computes a part of the model.</p></header>
+<header><h1></h1><p>A simulation. Every light is a machine that holds a few layers of the model: none could hold it alone.</p></header>
 <p id="scale"></p>
 <dl></dl>
 <script>
 "use strict";
-const KIND = {"gaming-pc": "#4FC3F7", laptop: "#FF9A5A", "raspberry-pi": "#A98BF5", phone: "#6CCB6A", tablet: "#F07FB0", "old-pc": "#5C82F5"};  // as on the dashboard
-const {result, region, from, lights} = DATA, million = (n) => `${(n / 1e6).toPrecision(2)} million`;
+const KIND = {"512 GB workstation": "#FF9A5A", "96 GB graphics card": "#4FC3F7", "128 GB mini PC": "#A98BF5"}, NAME = {"deepseek-v4-pro": "DeepSeek V4 Pro", "deepseek-v4-flash": "DeepSeek V4 Flash", "kimi-k3.1-pro": "Kimi K3.1 Pro", "glm-5.3": "GLM 5.3"};
+const {result, region, from, lights} = DATA, short = (n) => n < 1e6 ? (+n.toPrecision(2)).toLocaleString("en") : `${+(n / 1e6).toPrecision(2)} million`;
+document.querySelector("h1").textContent = `${NAME[result.model]} on ${result.devices.toLocaleString("en")} machines`;
 document.querySelector("#lights").src = lights;
-document.querySelector("dl").innerHTML = [[result.relays.toLocaleString("en"), "regions, each with its relay"], [million(result["users at once"]), "users at once"],
-  [million(result.tok_s), "tokens per second"]].map(([n, what]) => `<div><dt>${n}</dt><dd>${what}</dd></div>`).join("");
+document.querySelector("dl").innerHTML = [[short(result.lines), "copies of the model awake"], [short(result["users at once"]), "users at once"],
+  [short(result.tok_s), "tokens per second"]].map(([n, what]) => `<div><dt>${n}</dt><dd>${what}</dd></div>`).join("");
 const g = document.querySelector("canvas").getContext("2d");
 g.scale(2, 2);
-// one region through a magnifying glass: its devices where they are, and who shares a line with whom
+// one region through a magnifying glass: its machines where they are, and who shares a line with whom
 const R = 176, cx = 72 + R, cy = 716;
 const middle = [0, 1].map((k) => { const v = region.xy.map((p) => p[k]).sort((a, b) => a - b); return (v[Math.floor(v.length * 0.01)] + v[Math.floor(v.length * 0.99)]) / 2; });
 const far = region.xy.map(([x, y]) => Math.hypot(x - middle[0], y - middle[1])).sort((a, b) => a - b), zoom = (R - 16) / far[Math.floor(far.length * 0.99)];
@@ -56,7 +57,7 @@ region.lines.forEach(path);
 g.globalAlpha = 1;
 region.kinds.forEach((k, i) => { g.fillStyle = KIND[k]; g.beginPath(); g.arc(...at[i], 2.3, 0, 7); g.fill(); });
 g.lineWidth = 3; g.strokeStyle = "#F4EBDA"; g.fillStyle = "#0B1524"; g.beginPath(); g.arc(...relay, 8, 0, 7); g.fill(); g.stroke();
-document.querySelector("#scale").innerHTML = `<b>A region:</b> ${region.kinds.length} devices around their relay,<br>${region.lines.length} lines that each hold the whole model`;
+document.querySelector("#scale").innerHTML = `<b>A region:</b> ${region.kinds.length} machines around their validator,<br>${region.lines.length} lines of neighbours, each a whole model`;
 </script>
 </body>
 </html>

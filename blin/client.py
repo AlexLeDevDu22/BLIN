@@ -13,7 +13,6 @@ This is the test version: the points it earns have no value.
 import argparse
 import asyncio
 import contextlib
-import glob
 import json
 import math
 import os
@@ -38,7 +37,6 @@ import bittensor as bt  # noqa: E402
 from bittensor.sp_core import Keypair  # noqa: E402
 
 from blin.common import around  # noqa: E402
-from blin.engines import gguf_path  # noqa: E402
 from blin.miner import ask_key, find_validator, handshake  # noqa: E402
 from blin.worker import Holder, capabilities, device_name, device_resources, serve  # noqa: E402
 
@@ -79,7 +77,7 @@ def get(url: str) -> dict:
 
 class Counting(Holder):
     """The worker's shard, plus what the view shows: tokens computed and the layers being loaded."""
-    tokens, loading = 0, None
+    tokens, loading, view = 0, None, None
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
@@ -91,6 +89,10 @@ class Counting(Holder):
             return super().load(model, quant, l0, l1, *rest)
         finally:
             self.loading = False
+
+    def told(self, done, total):
+        if self.view:
+            self.view.say("Downloading its layers", f"{done / 1e9:,.2f} of {total / 1e9:,.2f} GB. Once: they stay on this computer.")
 
     def forward(self, frames):
         n, t0 = sum(h["n"] for h, _ in frames), time.monotonic()
@@ -339,14 +341,11 @@ async def run(a, view: View):
                 view.say(*why(e, chain and not a.validator))
                 await asyncio.sleep(10)
 
-    url, validator, base, state = await reach()
-    model, quant = state["model"], state["quant"]
-    await asyncio.to_thread(download, model, quant, view)
-
+    url, validator, base, _ = await reach()
     cpus = device_resources()[0]
     gpu = platform.system() == "Darwin" and platform.machine() == "arm64" and not a.cpu
-    holder = Counting("llama", a.threads or max(1, round(cpus)), 99 if gpu else 0)
-    view.holder = holder
+    holder = Counting(a.threads or max(1, round(cpus)), 99 if gpu else 0)
+    view.holder, holder.view = holder, view
     hello = capabilities(view.name, a.memory)
     if not gpu:
         hello["gpu"] = None
@@ -394,25 +393,6 @@ def join(base: str, me: Keypair, validator: str, view: View):
             return
         view.say("Joining", "The validator registers this computer on the test subnet: about a minute.")
         time.sleep(4)
-
-
-def download(model: str, quant: str, view: View):
-    """The model's weights, once, before serving: the validator does not wait for a download."""
-    done = threading.Event()
-
-    def watch():
-        while not done.wait(1):
-            part = sum(os.path.getsize(p) for p in glob.glob(str(Path.home() / ".cache/huggingface/hub/*/blobs/*.incomplete")))
-            if part:
-                view.say("Downloading the model", f"{part / 1e6:,.0f} MB so far. Once: it stays on this computer.")
-    if not view.plain:
-        from huggingface_hub.utils import disable_progress_bars
-        disable_progress_bars()
-    threading.Thread(target=watch, daemon=True).start()
-    try:
-        gguf_path(model, quant)
-    finally:
-        done.set()
 
 
 def newer() -> bool:

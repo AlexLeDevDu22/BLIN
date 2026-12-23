@@ -1,6 +1,6 @@
 """Gate for pipelined lines: a shard serving several sequences at once computes, for each of them,
 exactly what a shard serving that sequence alone computes, and forgetting one sequence leaves the
-others untouched. If this fails, run the validator with --slots 1 (one request per line).
+others untouched.
 
     uv run python tests/test_pipeline.py [--gpu-layers 99]     exit code 0 = pass
 """

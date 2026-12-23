@@ -49,14 +49,14 @@ import numpy as np
 from blin.wire import row_bytes
 
 HEAD_UNITS = 16  # pay for the output head and the drafts of Qwen3.5-0.8B, in layers: what they cost (14 to 18 layers, on a GPU or a
-# CPU). Another model has its own (blin/engines.py, head_units): 1 for a giant without drafts
-SLOTS, MAX_SLOTS = 8, 64  # requests a line carries at once, at least and at most: one is always left for a user
+# CPU). Another model has its own (blin/engines.py, head_units): 1 for a giant, 3 if it drafts
+SLOTS, MAX_SLOTS = 8, 128  # requests a line carries at once, at least and at most: one is always left for a user
 CTX_PER_SEQ = 1024  # tokens per request, prompt and answer: what each slot's memory is sized for
 CROWD = 2.0  # a pass on a full line takes at most this many times what it takes alone, if the line has more than SLOTS requests
 WAIT = 0.25  # share of a batch that a pass waits for before its own, on a machine that never stops
 O_MS = 0.8  # fixed device cost of a hop (framing, Python), part of every stage
 STARTS = 12  # shuffled plans the search also starts from
-ROWS = 6  # rows that cross a cut for each pass: a token, two drafts, and three tokens of the question
+ROWS = 6, 2.4  # rows that cross a cut for each pass: a token, two drafts if the model makes them, and its share of the question
 TRIES = 60  # changes tried for each machine of a plan
 DEAL, SWAP = .15, .6  # share of the tries that deal two lines again; below SWAP, the others swap two machines, above they move one
 SEARCH_MAX = 16  # devices up to which the plan is searched as a whole, from several starts
@@ -113,7 +113,7 @@ def shape(prof: dict, slots: int) -> Shape:
 
 def link_ms(d: Device, l1: int, prof: dict) -> float:
     """What a pass takes of its connection: the rows it sends on."""
-    return d.kb_ms * ROWS * row_bytes("int8", prof["cuts"][l1]) / 1024 if d.kb_ms and l1 < prof["n_layer"] else 0.0
+    return d.kb_ms * ROWS[not prof["head_ctx_mib"]] * row_bytes("int8", prof["cuts"][l1]) / 1024 if d.kb_ms and l1 < prof["n_layer"] else 0.0
 
 
 def shortcut_ms(a: Device, b: Device) -> float:
@@ -528,7 +528,8 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
             for first in (size // 2, size):
                 made, rest = join([better(g) for g in cut([*made, *rest], first, near)])
             plans.append((made, rest))
-        return max(plans, key=lambda p: value(p, prof, slots))
+        best = max(plans, key=lambda p: value(p, prof, slots))
+        return better(best) if len(devices) <= 8 * WINDOW else best  # then all the lines at once, while that takes a few seconds
     made, idle = join([draw(g[1], prof, slots) for g in cut(idle)])
     chains, idle = join([better(g, only_idle=True) if g[1] else g for g in cut([*chains, *made, *idle])])
     turn, near = divmod(turn, 2) if located else (turn, False)  # neighbours by speed, then on the network

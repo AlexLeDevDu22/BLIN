@@ -1,7 +1,7 @@
 """Start a router and workers on this machine, run generations through each pipeline, print measurements.
 
-Each argument is one pipeline: space-separated workers "engine:a:b" (engine llama, llama-cpu or mlx).
-    uv run python scripts/pipeline_bench.py "llama:0:24" "llama:0:12 llama:12:24" "mlx:0:12 llama:12:24"
+Each argument is one pipeline: space-separated workers "engine:a:b" (engine llama or llama-cpu).
+    uv run python scripts/pipeline_bench.py "llama:0:24" "llama:0:12 llama:12:24"
 Workers that dial in from other machines (e.g. through an SSH tunnel) can join with --remote N.
 """
 
@@ -20,10 +20,7 @@ PROMPT = "Explain in three sentences why the sky is blue."
 def start_worker(spec: str, router: str) -> subprocess.Popen:
     engine, a, b = spec.split(":")
     args = [sys.executable, "-m", "blin.worker", "--router", router, "--layers", f"{a}:{b}", "--name", spec]
-    if engine == "mlx":
-        args += ["--engine", "mlx"]
-    else:
-        args += ["--engine", "llama"] + (["--gpu-layers", "0"] if engine == "llama-cpu" else [])
+    args += ["--gpu-layers", "0"] if engine == "llama-cpu" else []
     return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

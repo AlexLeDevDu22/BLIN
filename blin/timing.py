@@ -15,15 +15,18 @@ import numpy as np
 
 CALIBRATIONS = Path(__file__).parent / "calibration"
 SLOW_MS = 0.7  # a device of speed factor 1 takes this long for one token through one layer; a Raspberry Pi 5 is 4
-READ = 3  # tokens of the question for each pass of the answer: in scripts/bench.py, 156 tokens for 60 passes
+READ = 3, 1.4  # tokens of the question for each pass of the answer, with drafts and without: in scripts/bench.py, 156 tokens for 60 passes
 
 
 def _grid(points: dict[int, float], v: float) -> float:
-    """Straight lines between the measured sizes, and beyond them."""
+    """Straight lines between the measured sizes. Beyond them, the slope from the first to the last: that of the last two says
+    little (a chip computes 16 rows at a time, the 17th costs it as much as ten others)."""
     xs = sorted(points)
     if v <= xs[0]:
         return points[xs[0]]
-    i = min(int(np.searchsorted(xs, v)), len(xs) - 1)
+    if v > xs[-1]:
+        return points[xs[-1]] + (points[xs[-1]] - points[xs[0]]) / max(xs[-1] - xs[0], 1) * (v - xs[-1])
+    i = int(np.searchsorted(xs, v))
     a, b = xs[i - 1], xs[i]
     return points[a] + (points[b] - points[a]) * (v - a) / (b - a)
 
@@ -50,7 +53,7 @@ class Timing:
         b, per = together, lambda b, layers, last: self.pass_ms(
             layers, [tokens] * b, b * tokens * last, [drafts] * b * last) / b
         layer, lone = per(b, 100, 0) / 100, per(1, 100, 0) / 100
-        return layer, lone / layer, (per(b, 1, 1) - per(b, 1, 0)) / layer, READ * self.layer_ms(128) / 128 / layer
+        return layer, lone / layer, (per(b, 1, 1) - per(b, 1, 0)) / layer, READ[not drafts] * self.layer_ms(128) / 128 / layer
 
     def layer_ms(self, n: int, b: int = 1) -> float:
         """One layer, for b sequences of n tokens each."""

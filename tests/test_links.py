@@ -34,7 +34,7 @@ MODELS = {"kimi-k31-moe": "Kimi K3.1", "deepseek4-moe": "DeepSeek V4", "glm-dsa-
 
 
 class Tok(Words):
-    eos_token = "\0"
+    close = "\0"
 
 
 class Counted(Pipe):
@@ -57,7 +57,7 @@ class Line:
 
     def __init__(self, path: Path, without=()):
         self.path, self.router, self.failed = str(path), Router("qwen3.5-0.8b", slots=2, without=without), []
-        self.router.model, self.router.tok, self.router.eos, self.router.max_ctx = "m", Tok(), set(), 128
+        self.router.model, self.router.tok, self.router.max_ctx = "m", Tok(), 128
         self.router.on_failure = lambda w, e: self.failed.append(w.name)
 
     async def __aenter__(self):

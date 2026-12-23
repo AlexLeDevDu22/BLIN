@@ -34,10 +34,11 @@ class Device(Worker):
     def __init__(self, tok):
         super().__init__(None, {"name": "a", "shard": {"model": MODEL, "engine": "fake", "l0": 0, "l1": 24, "n_layer": 24, "n_embd": 4, "in": (), "out": (),
                                                       "first": True, "last": True, "ms_per_token": 1.0}})
-        self.uid, self.hotkey, self.line = 1, "a", 0
-        self.words, self.start, self.pause, self.finds = [*tok(TEXT)["input_ids"], tok.eos_token_id], {}, 0.0, {}
+        self.uid, self.hotkey, self.line, self.asks = 1, "a", 0, Keypair.create_from_uri("//miner").ss58_address
+        self.words, self.start, self.pause, self.finds = [*tok.encode(TEXT), min(tok.ends)], {}, 0.0, {}
 
     async def call(self, header, payload=b"", timeout=None):
+        assert VISITOR["cf-connecting-ip"] not in json.dumps(header) and self.asks not in json.dumps(header), "a machine is not told who asks"
         if header["op"] != "forward":
             return {"ok": True}, b""
         await asyncio.sleep(self.pause)
@@ -148,7 +149,7 @@ async def main():
     assert v.requests[0] is last, "none of them reached the network"
 
     # ---- decisions: one pass, nothing written, paid for the reading ----
-    token = lambda t: v.router.tok(t, add_special_tokens=False)["input_ids"][0]
+    token = lambda t: v.router.tok.encode(t, start=False)[0]
     device.finds, owed = {token("B"): .6, token(" C"): .2, token(" B"): .1, token("The"): .1}, score.earned
     questions = {"route": {"type": "choice", "instructions": "Which team?", "criteria": {"billing": None, "shipping": "parcels", "technical": None}},
                  "angry": {"type": "noul", "instructions": "Is the customer angry?"},

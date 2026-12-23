@@ -89,11 +89,12 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs);
 // Drops positions >= p of a sequence (p < 0: forgets it). 1 if the memory could do it.
 int blin_trim(blin_engine * e, int seq, int p);
 
-// Text <-> tokens, for a device that runs the whole model by itself. Both return the length, or a negative
+// Text <-> tokens: the tokenizer of the model, from its file. Both return the length, or a negative
 // number when `cap` is too small (its absolute value is the room needed).
-int blin_tokenize(const blin_engine * e, const char * text, int32_t * out, int cap);
+int blin_tokenize(const blin_engine * e, const char * text, int len, int32_t * out, int cap);
 int blin_piece(const blin_engine * e, int32_t token, char * out, int cap);
 int blin_is_end(const blin_engine * e, int32_t token);
+int blin_start(const blin_engine * e);  // the token that this model reads before any text, -1 if there is none
 
 #ifdef __cplusplus
 }

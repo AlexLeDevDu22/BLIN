@@ -65,10 +65,9 @@ class Device(Worker):
 
 
 class Tok:
+    ends, close = set(), None
     decode = staticmethod(lambda ids: " ".join(map(str, ids)))
-
-    def __call__(self, text):
-        return {"input_ids": [1, 2]}
+    encode = staticmethod(lambda text, start=True: [1, 2])
 
 
 def network(*devices, **more) -> Validator:
@@ -76,7 +75,7 @@ def network(*devices, **more) -> Validator:
     v.a = Namespace(**{"model": MODEL, "quant": QUANT, "slots": SLOTS, "wire": "float16", "demo": False, "audit_rate": 0.3, "ban": 600} | more)
     v.prof, v.scores, v.lines, v.manual = PROFILE, {}, [], None
     v.router = Router(MODEL, slots=2, without=OPTIMIZATIONS)
-    v.router.tok, v.router.eos, v.router.workers = Tok(), set(), list(devices)
+    v.router.tok, v.router.workers = Tok(), list(devices)
     v.router.on_failure, v.router.trusted = v.failed, lambda w: v.score(w).streak >= PROBATION
     v.totals, v.audits, v.credit, v.auditing, v.unseen = {"audits": 0, "caught": 0, "requests": 0, "tokens": 0}, 0, 0.0, False, asyncio.Event()
     v.replan, v.broken, v.paused, v.turn, v.log = asyncio.Event(), False, False, 0, []
@@ -325,7 +324,7 @@ async def impostor():
             continue
         raise AssertionError("a false validator was believed")
     loads, holder = [], worker.Holder()
-    worker.load_shard = lambda *a: loads.append(a)
+    worker.load_shard = lambda *a, **how: loads.append(a)
     ws = Pipe()  # one that says nothing about itself
     await ws.send_bytes(pack({"op": "assign", "id": 1, "model": MODEL, "quant": QUANT, "l0": 0, "l1": 24}))
 

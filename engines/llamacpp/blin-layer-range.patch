@@ -147,6 +147,21 @@ index d3612a6..c198177 100644
              for (int64_t i11 = i11_processed + ith; i11 < ne11; i11 += nth) {
                  from_float((float *) (data_ptr + i11 * nb11), (void *) (wdata_ptr + i11 * nbw1), ne10);
              }
+diff --git a/ggml/src/ggml-metal/ggml-metal-common.cpp b/ggml/src/ggml-metal/ggml-metal-common.cpp
+index 60a6f6d..f5918e1 100644
+--- a/ggml/src/ggml-metal/ggml-metal-common.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-common.cpp
+@@ -46,7 +46,9 @@ bool ggml_metal_op_mul_mat_id_use_mm(const struct ggml_tensor * op, bool has_sim
+     const int64_t ne02 = op->src[0]->ne[2];
+     const int64_t ne21 = op->src[2]->ne[1];
+ 
+-    return has_simdgroup_mm && ne00 >= 64 && ne02 <= 1024 && ne21 >= 32;
++    // with hundreds of experts, a few dozen tokens give each of them a row or none: one at a time is faster (measured with 256
++    // experts of DeepSeek V4 Flash, 6 per token, on an M5: up to 75 tokens)
++    return has_simdgroup_mm && ne00 >= 64 && ne02 <= 1024 && ne21 >= 32 && 4*ne21*op->src[2]->ne[0] >= 7*ne02;
+ }
+ 
+ // the most src1 rows of the few-row MMA kernels
 diff --git a/include/llama.h b/include/llama.h
 index 3fb2bb3..704476a 100644
 --- a/include/llama.h
@@ -203,6 +218,19 @@ index 3fb2bb3..704476a 100644
      // Select which appended NextN block the DECODER_MTP graph runs (offset past
      // the trunk: il = n_layer() + offset). Used by the speculative NextN driver to
      // chain multiple trained NextN heads. Default 0 (first head).
+diff --git a/src/llama-batch.cpp b/src/llama-batch.cpp
+index b13a81a..38008dd 100644
+--- a/src/llama-batch.cpp
++++ b/src/llama-batch.cpp
+@@ -750,7 +750,7 @@ llama_ubatch llama_batch_allocr::split_equal(uint32_t n_ubatch, bool sequential,
+ 
+         // accept only increasing sequence ids
+         if (sequential) {
+-            add = add && (cur_seq_set.empty() || batch.seq_id[i][0] == last_seq_id + 1);
++            add = add && (cur_seq_set.empty() || batch.seq_id[i][0] > last_seq_id);
+         }
+ 
+         if (add) {
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
 index 77c9d4b..baa4c5c 100644
 --- a/src/llama-context.cpp
@@ -512,7 +540,7 @@ index bc93fe5..d329ebb 100644
      // per-token adapter selection. -1 when the model has no such layer.
      int32_t  router_layer = -1;
 diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
-index 93ff4cf..7a66160 100644
+index 93ff4cf..024d0d0 100644
 --- a/src/llama-kv-cache-dsv4.cpp
 +++ b/src/llama-kv-cache-dsv4.cpp
 @@ -1,6 +1,7 @@
@@ -523,7 +551,41 @@ index 93ff4cf..7a66160 100644
  #include "llama-impl.h"
  #include "llama-batch.h"
  #include "llama-io.h"
-@@ -979,6 +980,11 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
+@@ -23,7 +24,7 @@ static constexpr uint32_t DSV4_STATE_VERSION       = 1;
+ static constexpr uint32_t DSV4_STATE_MODE_FULL     = 0;
+ static constexpr uint32_t DSV4_STATE_MODE_PARTIAL  = 1;
+ static constexpr uint32_t DSV4_K_CACHE_STATE_VER   = 2;
+-static constexpr uint32_t DSV4_COMP_STATE_VER      = 1;
++static constexpr uint32_t DSV4_COMP_STATE_VER      = 2;
+ 
+ static uint32_t dsv4_comp_size(uint32_t kv_size, uint32_t ratio) {
+     return std::max<uint32_t>(1, (kv_size + ratio - 1)/ratio);
+@@ -814,10 +815,6 @@ static llama_kv_cache::slot_info_vec_t dsv4_build_comp_sinfos(
+             sinfo.idxs[s].resize(1, 0);
+         }
+ 
+-        if (n_stream > 1 && sinfo.s1 - sinfo.s0 + 1 != ns) {
+-            throw std::runtime_error("DSV4 compressed streams are not contiguous in ubatch");
+-        }
+-
+         sinfos.push_back(std::move(sinfo));
+     }
+ 
+@@ -923,10 +920,12 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
+                  uint32_t   state_size,
+                  uint32_t   n_embd_state,
+                  uint32_t   n_rs_seq,
++                 uint32_t   n_ubatch,
+                const char * name,
+         const llama_memory_i::layer_filter_cb & filter) :
+     ratio(ratio),
+-    state_size(state_size),
++    state_size(state_size + n_rs_seq),
++    overlap(state_size == 2*ratio),
+     n_embd_state(n_embd_state),
+     n_stream(unified ? 1 : n_seq_max),
+     n_rs_seq(n_rs_seq),
+@@ -979,6 +978,11 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
              dev_name = ggml_backend_dev_name(dev);
          }
  
@@ -535,8 +597,230 @@ index 93ff4cf..7a66160 100644
          LLAMA_LOG_DEBUG("%s: layer %3d: dev = %s\n", __func__, il, dev_name);
  
          ggml_context * ctx = ctx_for_buft(buft);
+@@ -986,9 +990,11 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
+             throw std::runtime_error("failed to create ggml context for DSV4 compressor state");
+         }
+ 
+-        const uint32_t n_planes = n_stream*(1 + n_rs_seq);
+-        ggml_tensor * kv    = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd_state, state_size, n_planes);
+-        ggml_tensor * score = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd_state, state_size, n_planes);
++        // after the sequences, room for the rows of a ubatch and an empty one (with_rows)
++        const uint32_t rows     = this->state_size;
++        const uint32_t n_planes = n_stream + (n_ubatch + 1 + rows - 1)/rows;
++        ggml_tensor * kv    = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd_state, rows, n_planes);
++        ggml_tensor * score = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, n_embd_state, rows, n_planes);
+ 
+         ggml_format_name(kv,    "dsv4_%s_state_kv_l%d",    name, il);
+         ggml_format_name(score, "dsv4_%s_state_score_l%d", name, il);
+@@ -997,8 +1003,8 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
+         std::vector<ggml_tensor *> score_stream;
+ 
+         for (uint32_t s = 0; s < n_stream; ++s) {
+-            kv_stream.push_back(ggml_view_2d(ctx, kv, n_embd_state, state_size, kv->nb[1], s*kv->nb[2]));
+-            score_stream.push_back(ggml_view_2d(ctx, score, n_embd_state, state_size, score->nb[1], s*score->nb[2]));
++            kv_stream.push_back(ggml_view_2d(ctx, kv, n_embd_state, rows, kv->nb[1], s*kv->nb[2]));
++            score_stream.push_back(ggml_view_2d(ctx, score, n_embd_state, rows, score->nb[1], s*score->nb[2]));
+         }
+ 
+         map_layer_ids[il] = layers.size();
+@@ -1014,7 +1020,7 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
+     }
+ 
+     LLAMA_LOG_INFO("%s: %s ratio = %u, state = %u x %u, streams = %u, rs_seq = %u, layers = %zu, size = %7.2f MiB\n",
+-            __func__, name, ratio, state_size, n_embd_state, n_stream, n_rs_seq, layers.size(), total_size()/1024.0/1024.0);
++            __func__, name, ratio, this->state_size, n_embd_state, n_stream, n_rs_seq, layers.size(), total_size()/1024.0/1024.0);
+ }
+ 
+ void llama_dsv4_comp_state::clear(llama_seq_id seq_id, bool data) {
+@@ -1026,11 +1032,8 @@ void llama_dsv4_comp_state::clear(llama_seq_id seq_id, bool data) {
+         GGML_ASSERT((uint32_t) seq_id < n_stream);
+ 
+         for (const auto & layer : layers) {
+-            for (uint32_t d = 0; d <= n_rs_seq; ++d) {
+-                const uint32_t stream = d*n_stream + (uint32_t) seq_id;
+-                dsv4_clear_tensor_stream(layer.kv,    stream);
+-                dsv4_clear_tensor_stream(layer.score, stream);
+-            }
++            dsv4_clear_tensor_stream(layer.kv,    (uint32_t) seq_id);
++            dsv4_clear_tensor_stream(layer.score, (uint32_t) seq_id);
+         }
+         return;
+     }
+@@ -1071,7 +1074,7 @@ uint32_t llama_dsv4_comp_state::get_ratio() const {
+ }
+ 
+ bool llama_dsv4_comp_state::is_overlap() const {
+-    return state_size == 2*ratio;
++    return overlap;
+ }
+ 
+ uint32_t llama_dsv4_comp_state::get_state_size() const {
+@@ -1111,7 +1114,7 @@ void llama_dsv4_comp_state::state_write(
+         if (seq >= rs_idx.size() || rs_idx[seq] > n_rs_seq) {
+             throw std::runtime_error("DSV4 recurrent state rollback index out of range");
+         }
+-        stream_ids[s] = rs_idx[seq]*n_stream + s0 + s;
++        stream_ids[s] = s0 + s;
+     }
+ 
+     const uint32_t version      = DSV4_COMP_STATE_VER;
+@@ -1178,14 +1181,14 @@ ggml_tensor * llama_dsv4_comp_state::get_kv_all(ggml_context * ctx, int32_t il)
+     const int32_t ids = map_layer_ids.at(il);
+     ggml_tensor * state = layers[ids].kv;
+ 
+-    return ggml_view_2d(ctx, state, state->ne[0], get_n_rows()*(1 + n_rs_seq), state->nb[1], 0);
++    return ggml_view_2d(ctx, state, state->ne[0], get_n_rows(), state->nb[1], 0);
+ }
+ 
+ ggml_tensor * llama_dsv4_comp_state::get_score_all(ggml_context * ctx, int32_t il) const {
+     const int32_t ids = map_layer_ids.at(il);
+     ggml_tensor * state = layers[ids].score;
+ 
+-    return ggml_view_2d(ctx, state, state->ne[0], get_n_rows()*(1 + n_rs_seq), state->nb[1], 0);
++    return ggml_view_2d(ctx, state, state->ne[0], get_n_rows(), state->nb[1], 0);
+ }
+ 
+ ggml_tensor * llama_dsv4_comp_state::get_kv(ggml_context * ctx, int32_t il) const {
+@@ -1202,6 +1205,18 @@ ggml_tensor * llama_dsv4_comp_state::get_score(ggml_context * ctx, int32_t il) c
+     return ggml_view_2d(ctx, state, state->ne[0], get_n_rows(), state->nb[1], 0*row_size);
+ }
+ 
++ggml_tensor * llama_dsv4_comp_state::with_rows(ggml_context * ctx, ggml_cgraph * gf, ggml_tensor * state, ggml_tensor * rows) const {
++    const int64_t n = rows->ne[1];
++
++    state = state->view_src ? state->view_src : state;
++    if (get_n_rows() + n > state->ne[1]*state->ne[2]) { // a graph that is only looked at, larger than any ubatch
++        return ggml_concat(ctx, ggml_view_2d(ctx, state, state->ne[0], get_n_rows(), state->nb[1], 0), rows, 1);
++    }
++    ggml_build_forward_expand(gf, ggml_cpy(ctx, rows, ggml_view_2d(ctx, state, state->ne[0], n, state->nb[1], get_n_rows()*state->nb[1])));
++
++    return ggml_view_2d(ctx, state, state->ne[0], get_n_rows() + n, state->nb[1], 0);
++}
++
+ ggml_tensor * llama_dsv4_comp_state::cpy_kv(ggml_context * ctx, ggml_tensor * cur, ggml_tensor * idxs, int32_t il) const {
+     return ggml_set_rows(ctx, get_kv_all(ctx, il), cur, idxs);
+ }
+@@ -1402,19 +1417,19 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
+ 
+     csa_state = std::make_unique<llama_dsv4_comp_state>(
+             model, no_alloc, offload, unified_compressed, n_seq_max, ratio_csa, csa_state_size,
+-            csa_state_embd, n_rs_seq, "csa", filter_csa_state);
++            csa_state_embd, n_rs_seq, n_ubatch, "csa", filter_csa_state);
+ 
+     LLAMA_LOG_INFO("%s: creating DSV4 HCA compressor state\n", __func__);
+ 
+     hca_state = std::make_unique<llama_dsv4_comp_state>(
+             model, no_alloc, offload, unified_compressed, n_seq_max, ratio_hca, ratio_hca,
+-            model.hparams.n_embd_head_k(), n_rs_seq, "hca", filter_hca_state);
++            model.hparams.n_embd_head_k(), n_rs_seq, n_ubatch, "hca", filter_hca_state);
+ 
+     LLAMA_LOG_INFO("%s: creating DSV4 lightning-indexer compressor state\n", __func__);
+ 
+     lid_state = std::make_unique<llama_dsv4_comp_state>(
+             model, no_alloc, offload, unified_compressed, n_seq_max, DSV4_CSA_RATIO, 2*DSV4_CSA_RATIO,
+-            2*model.hparams.indexer_head_size, n_rs_seq, "lid", filter_lid);
++            2*model.hparams.indexer_head_size, n_rs_seq, n_ubatch, "lid", filter_lid);
+ 
+     // DSV4 attention reads compressed-K / compressor-state rows that the current
+     // graph does not necessarily overwrite; uninitialized buffer contents would
+@@ -2228,13 +2243,13 @@ llama_kv_cache_dsv4_context::llama_kv_cache_dsv4_context(
+     ubatches(std::move(ubatches)),
+     plans_csa(dsv4_build_comp_plans(this->ubatches, kv->get_csa_state()->get_ratio(), kv->get_csa_state()->is_overlap(), true,
+                 kv->get_csa_state()->get_state_size(), kv->get_csa()->get_size(), kv->get_csa_state()->get_n_stream(),
+-                kv->get_n_rs_seq(), kv->get_rs_idx())),
++                0, kv->get_rs_idx())), // the ring holds what a rollback needs
+     plans_hca(dsv4_build_comp_plans(this->ubatches, kv->get_hca_state()->get_ratio(), kv->get_hca_state()->is_overlap(), false,
+                 kv->get_hca_state()->get_state_size(), kv->get_hca()->get_size(), kv->get_hca_state()->get_n_stream(),
+-                kv->get_n_rs_seq(), kv->get_rs_idx())),
++                0, kv->get_rs_idx())), // the ring holds what a rollback needs
+     plans_lid(dsv4_build_comp_plans(this->ubatches, kv->get_lid_state()->get_ratio(), kv->get_lid_state()->is_overlap(), true,
+                 kv->get_lid_state()->get_state_size(), kv->get_lid()->get_size(), kv->get_lid_state()->get_n_stream(),
+-                kv->get_n_rs_seq(), kv->get_rs_idx())),
++                0, kv->get_rs_idx())), // the ring holds what a rollback needs
+     ctx_raw(std::make_unique<llama_kv_cache_dsv4_raw_context>(
+                 kv->get_raw(),
+                 std::move(sinfos_raw_base_write),
+@@ -2427,7 +2442,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
+ 
+     reserve_plan_csa = dsv4_build_reserve_comp_plan(
+             ubatch, csa_state->get_ratio(), csa_state->is_overlap(),
+-            csa_state->get_state_size(), get_csa()->get_n_kv(), csa_state->get_n_stream(), csa_state->get_n_rs_seq());
++            csa_state->get_state_size(), get_csa()->get_n_kv(), csa_state->get_n_stream(), 0);
+ 
+     return reserve_plan_csa;
+ }
+@@ -2441,7 +2456,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
+ 
+     reserve_plan_hca = dsv4_build_reserve_comp_plan(
+             ubatch, hca_state->get_ratio(), hca_state->is_overlap(),
+-            hca_state->get_state_size(), get_hca()->get_n_kv(), hca_state->get_n_stream(), hca_state->get_n_rs_seq());
++            hca_state->get_state_size(), get_hca()->get_n_kv(), hca_state->get_n_stream(), 0);
+ 
+     return reserve_plan_hca;
+ }
+@@ -2455,7 +2470,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
+ 
+     reserve_plan_lid = dsv4_build_reserve_comp_plan(
+             ubatch, lid_state->get_ratio(), lid_state->is_overlap(),
+-            lid_state->get_state_size(), get_lid()->get_n_kv(), lid_state->get_n_stream(), lid_state->get_n_rs_seq());
++            lid_state->get_state_size(), get_lid()->get_n_kv(), lid_state->get_n_stream(), 0);
+ 
+     return reserve_plan_lid;
+ }
+diff --git a/src/llama-kv-cache-dsv4.h b/src/llama-kv-cache-dsv4.h
+index c22ca1a..2d312ef 100644
+--- a/src/llama-kv-cache-dsv4.h
++++ b/src/llama-kv-cache-dsv4.h
+@@ -24,6 +24,7 @@ public:
+                      uint32_t   state_size,
+                      uint32_t   n_embd_state,
+                      uint32_t   n_rs_seq,
++                     uint32_t   n_ubatch,
+                    const char * name,
+         const llama_memory_i::layer_filter_cb & filter);
+ 
+@@ -48,6 +49,9 @@ public:
+     ggml_tensor * get_kv_all   (ggml_context * ctx, int32_t il) const;
+     ggml_tensor * get_score_all(ggml_context * ctx, int32_t il) const;
+ 
++    // the rows of the state, then these new ones, written after it in its own buffer: a pass does not copy the state of every sequence
++    ggml_tensor * with_rows(ggml_context * ctx, ggml_cgraph * gf, ggml_tensor * state, ggml_tensor * rows) const;
++
+     ggml_tensor * cpy_kv   (ggml_context * ctx, ggml_tensor * cur, ggml_tensor * idxs, int32_t il) const;
+     ggml_tensor * cpy_score(ggml_context * ctx, ggml_tensor * cur, ggml_tensor * idxs, int32_t il) const;
+ 
+@@ -63,7 +67,8 @@ private:
+     };
+ 
+     const uint32_t ratio;
+-    const uint32_t state_size;
++    const uint32_t state_size; // rows of a sequence, in a ring: n_rs_seq more than its window, so that a rollback finds the ones it needs
++    const bool     overlap;
+     const uint32_t n_embd_state;
+     const uint32_t n_stream;
+     const uint32_t n_rs_seq;
+diff --git a/src/llama-kv-cache-iswa.cpp b/src/llama-kv-cache-iswa.cpp
+index 8ce8e01..b5729ce 100644
+--- a/src/llama-kv-cache-iswa.cpp
++++ b/src/llama-kv-cache-iswa.cpp
+@@ -1,5 +1,6 @@
+ #include "llama-kv-cache-iswa.h"
+ 
++#include "llama-blin.h"
+ #include "llama-impl.h"
+ #include "llama-batch.h"
+ #include "llama-model.h"
+@@ -70,7 +71,7 @@ llama_kv_cache_iswa::llama_kv_cache_iswa(
+ 
+     // note: the SWA cache is always padded to 256 for performance
+     //       https://github.com/ggml-org/llama.cpp/issues/17037
+-    uint32_t size_swa = GGML_PAD(std::min(size_base, hparams.n_swa*(unified ? n_seq_max : 1) + n_ubatch), 256);
++    uint32_t size_swa = GGML_PAD(std::min(size_base, (hparams.n_swa + LLAMA_BLIN_BACK)*(unified ? n_seq_max : 1) + n_ubatch), 256);
+ 
+     // when using full-size SWA cache, we set the SWA cache size to be equal to the base cache size
+     if (swa_full) {
 diff --git a/src/llama-kv-cache.cpp b/src/llama-kv-cache.cpp
-index 7acee23..a27c334 100644
+index 7acee23..ba99281 100644
 --- a/src/llama-kv-cache.cpp
 +++ b/src/llama-kv-cache.cpp
 @@ -1,5 +1,6 @@
@@ -558,6 +842,121 @@ index 7acee23..a27c334 100644
          LLAMA_LOG_DEBUG("%s: layer %3d: dev = %s\n", __func__, il, dev_name);
  
          ggml_context * ctx = ctx_for_buft(buft);
+@@ -1076,6 +1082,7 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+                 //    - (disabled) mask causally, if the sequence is the same as the one we are inserting
+                 //    - mask SWA, using current max pos for that sequence in the cache
+                 //                always insert in the cell with minimum pos
++                //                BLIN: the last tokens may be taken back, and then the window reaches further back
+                 //  - the cell is shared by several sequences (e.g. after llama_memory_seq_cp in a unified cache):
+                 //    - mask SWA, the cell must be masked for all of its sequences
+                 bool can_use = cells.is_empty(idx);
+@@ -1093,7 +1100,7 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+                         const llama_seq_id seq_id_cell = cells.seq_get(idx);
+ 
+                         // SWA mask
+-                        if (llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, cells.seq_pos_max(seq_id_cell) + 1)) {
++                        if (llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, std::max(cells.seq_pos_max(seq_id_cell) + 1 - LLAMA_BLIN_BACK, 0))) {
+                             can_use = true;
+                         }
+                     }
+@@ -1106,7 +1113,7 @@ llama_kv_cache::slot_info llama_kv_cache::find_slot(const llama_ubatch & ubatch,
+ 
+                     for (uint32_t seq_id_cell = 0; seq_id_cell < LLAMA_MAX_SEQ; ++seq_id_cell) {
+                         if (seq_set.test(seq_id_cell) &&
+-                            !llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, cells.seq_pos_max(seq_id_cell) + 1)) {
++                            !llama_hparams::is_masked_swa(n_swa, swa_type, pos_cell, std::max(cells.seq_pos_max(seq_id_cell) + 1 - LLAMA_BLIN_BACK, 0))) {
+                             can_use = false;
+                             break;
+                         }
+@@ -1422,6 +1429,25 @@ uint32_t llama_kv_cache::get_n_kv_rows(const llama_ubatch & ubatch) const {
+     return std::min(std::max(n_pad_cur, GGML_PAD(n_max, n_pad_cur)), get_size());
+ }
+ 
++// The part of a cache that belongs to these streams: a view if they follow one another, the parts joined two by two if not
++static ggml_tensor * view_streams(ggml_context * ctx, ggml_tensor * t, int64_t ne0, int64_t ne1, int64_t ne2, size_t nb1, size_t nb2, size_t nb3,
++        const llama_kv_cache::slot_info & sinfo) {
++    std::vector<ggml_tensor *> parts;
++    for (uint32_t s = 0, n = 1; s < sinfo.n_stream(); s += n, n = 1) {
++        while (s + n < sinfo.n_stream() && sinfo.strm[s + n] == sinfo.strm[s] + (llama_seq_id) n) {
++            ++n;
++        }
++        parts.push_back(ggml_view_4d(ctx, t, ne0, ne1, ne2, n, nb1, nb2, nb3, nb3*sinfo.strm[s]));
++    }
++    while (parts.size() > 1) {
++        for (size_t i = 0; i < parts.size(); i += 2) {
++            parts[i/2] = i + 1 < parts.size() ? ggml_concat(ctx, parts[i], parts[i + 1], 3) : parts[i];
++        }
++        parts.resize((parts.size() + 1)/2);
++    }
++    return parts[0];
++}
++
+ ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
+     const int32_t ikv = map_layer_ids.at(il);
+ 
+@@ -1432,14 +1458,11 @@ ggml_tensor * llama_kv_cache::get_k(ggml_context * ctx, int32_t il, uint32_t n_k
+ 
+     assert(n_embd_k_gqa == hparams.n_embd_k_gqa(il));
+ 
+-    const uint32_t ns = sinfo.s1 - sinfo.s0 + 1;
+-
+-    return ggml_view_4d(ctx, k,
+-            hparams.n_embd_head_k(il), hparams.n_head_kv(il), n_kv, ns,
++    return view_streams(ctx, k,
++            hparams.n_embd_head_k(il), hparams.n_head_kv(il), n_kv,
+             ggml_row_size(k->type, hparams.n_embd_head_k(il)),
+             ggml_row_size(k->type, n_embd_k_gqa),
+-            ggml_row_size(k->type, n_embd_k_gqa*kv_size),
+-            ggml_row_size(k->type, n_embd_k_gqa*kv_size)*sinfo.s0);
++            ggml_row_size(k->type, n_embd_k_gqa*kv_size), sinfo);
+ }
+ 
+ ggml_tensor * llama_kv_cache::get_v(ggml_context * ctx, int32_t il, uint32_t n_kv, const slot_info & sinfo) const {
+@@ -1453,25 +1476,21 @@ ggml_tensor * llama_kv_cache::get_v(ggml_context * ctx, int32_t il, uint32_t n_k
+     // [TAG_V_CACHE_VARIABLE]
+     assert(n_embd_v_gqa >= hparams.n_embd_v_gqa(il));
+ 
+-    const uint32_t ns = sinfo.s1 - sinfo.s0 + 1;
+-
+     if (!v_trans) {
+         // note: v->nb[1] <= v->nb[2]
+-        return ggml_view_4d(ctx, v,
+-                hparams.n_embd_head_v(il), hparams.n_head_kv(il), n_kv, ns,
++        return view_streams(ctx, v,
++                hparams.n_embd_head_v(il), hparams.n_head_kv(il), n_kv,
+                 ggml_row_size(v->type, hparams.n_embd_head_v(il)),          // v->nb[1]
+                 ggml_row_size(v->type, n_embd_v_gqa),                   // v->nb[2]
+-                ggml_row_size(v->type, n_embd_v_gqa*kv_size),           // v->nb[3]
+-                ggml_row_size(v->type, n_embd_v_gqa*kv_size)*sinfo.s0);
++                ggml_row_size(v->type, n_embd_v_gqa*kv_size), sinfo);   // v->nb[3]
+     }
+ 
+     // note: v->nb[1] > v->nb[2]
+-    return ggml_view_4d(ctx, v,
+-            n_kv, hparams.n_head_kv(il), hparams.n_embd_head_v(il), ns,
++    return view_streams(ctx, v,
++            n_kv, hparams.n_head_kv(il), hparams.n_embd_head_v(il),
+             ggml_row_size(v->type, kv_size*hparams.n_embd_head_v(il)),  // v->nb[1]
+             ggml_row_size(v->type, kv_size),                        // v->nb[2]
+-            ggml_row_size(v->type, kv_size*n_embd_v_gqa),           // v->nb[3]
+-            ggml_row_size(v->type, kv_size*n_embd_v_gqa)*sinfo.s0);
++            ggml_row_size(v->type, kv_size*n_embd_v_gqa), sinfo);   // v->nb[3]
+ }
+ 
+ ggml_tensor * llama_kv_cache::get_k_scale(int32_t il) const {
+diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
+index 3866d59..0d2694c 100644
+--- a/src/llama-memory-hybrid-idx.cpp
++++ b/src/llama-memory-hybrid-idx.cpp
+@@ -324,7 +324,7 @@ static std::vector<uint32_t> llama_memory_hybrid_idx_ns(const llama_kv_cache::sl
+     res.reserve(sinfos.size());
+ 
+     for (const auto & sinfo : sinfos) {
+-        res.push_back(sinfo.s1 - sinfo.s0 + 1);
++        res.push_back(sinfo.n_stream());
+     }
+ 
+     return res;
 diff --git a/src/llama-memory-recurrent.cpp b/src/llama-memory-recurrent.cpp
 index 0af0557..3540b26 100644
 --- a/src/llama-memory-recurrent.cpp
@@ -720,6 +1119,81 @@ index f2a21cd..196d0e1 100644
      };
  
      return result;
+diff --git a/src/models/deepseek4.cpp b/src/models/deepseek4.cpp
+index 00cb596..a12d939 100644
+--- a/src/models/deepseek4.cpp
++++ b/src/models/deepseek4.cpp
+@@ -537,8 +537,6 @@ ggml_tensor * llama_model_deepseek4::graph::build_overlap_compressed_kv_from_sta
+     GGML_ASSERT(score_state->ne[0] == 2*n_embd_head);
+     GGML_ASSERT(n_embd_head >= n_embd_head_rope);
+ 
+-    kv_state    = dsv4_append_zero_row(ctx0, kv_state,    false);
+-    score_state = dsv4_append_zero_row(ctx0, score_state, true);
+ 
+     const int64_t n_read = ratio*n_blocks;
+ 
+@@ -959,8 +957,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_attention_impl(
+         ggml_tensor * csa_base_score = dsv4_view_2d(
+                 ctx0, csa_restored.score, csa_restored.score->ne[0], csa_state->get_n_rows(), 0);
+ 
+-        ggml_tensor * csa_source_kv = ggml_concat(ctx0, csa_base_kv, csa_state_kv, 1);
+-        ggml_tensor * csa_source_score = ggml_concat(ctx0, csa_base_score, csa_state_score, 1);
++        ggml_tensor * csa_source_kv = csa_state->with_rows(ctx0, gf, csa_base_kv, dsv4_append_zero_row(ctx0, csa_state_kv, false));
++        ggml_tensor * csa_source_score = csa_state->with_rows(ctx0, gf, csa_base_score, dsv4_append_zero_row(ctx0, csa_state_score, true));
+ 
+         ggml_tensor * kv_comp_csa_state = build_overlap_compressed_kv_from_state(
+                 csa_source_kv,
+@@ -1028,8 +1026,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_attention_impl(
+         ggml_tensor * lid_base_score = dsv4_view_2d(
+                 ctx0, lid_restored.score, lid_restored.score->ne[0], lid_state->get_n_rows(), 0);
+ 
+-        ggml_tensor * lid_source_kv = ggml_concat(ctx0, lid_base_kv, lid_state_kv, 1);
+-        ggml_tensor * lid_source_score = ggml_concat(ctx0, lid_base_score, lid_state_score, 1);
++        ggml_tensor * lid_source_kv = lid_state->with_rows(ctx0, gf, lid_base_kv, dsv4_append_zero_row(ctx0, lid_state_kv, false));
++        ggml_tensor * lid_source_score = lid_state->with_rows(ctx0, gf, lid_base_score, dsv4_append_zero_row(ctx0, lid_state_score, true));
+ 
+         ggml_tensor * kv_comp_lid_state = build_overlap_compressed_kv_from_state(
+                 lid_source_kv,
+@@ -1089,8 +1087,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_attention_impl(
+         ggml_tensor * hca_base_score = dsv4_view_2d(
+                 ctx0, hca_restored.score, hca_restored.score->ne[0], hca_state->get_n_rows(), 0);
+ 
+-        hca_source_kv = ggml_concat(ctx0, hca_base_kv, hca_state_kv, 1);
+-        hca_source_score = ggml_concat(ctx0, hca_base_score, hca_state_score, 1);
++        hca_source_kv = hca_state->with_rows(ctx0, gf, hca_base_kv, hca_state_kv);
++        hca_source_score = hca_state->with_rows(ctx0, gf, hca_base_score, hca_state_score);
+ 
+         ggml_tensor * kv_comp_hca = build_hca_compressed_kv_from_state(
+                 hca_source_kv,
+@@ -1127,8 +1125,8 @@ ggml_tensor * llama_model_deepseek4::graph::build_attention_impl(
+             ggml_tensor * hca_base_score = dsv4_view_2d(
+                     ctx0, hca_restored.score, hca_restored.score->ne[0], hca_state->get_n_rows(), 0);
+ 
+-            hca_source_kv = ggml_concat(ctx0, hca_base_kv, hca_state_kv, 1);
+-            hca_source_score = ggml_concat(ctx0, hca_base_score, hca_state_score, 1);
++            hca_source_kv = hca_state->with_rows(ctx0, gf, hca_base_kv, hca_state_kv);
++            hca_source_score = hca_state->with_rows(ctx0, gf, hca_base_score, hca_state_score);
+         }
+ 
+         ggml_tensor * hca_snapshot_source_kv = ggml_concat(ctx0,
+diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
+index 8011859..8b733a4 100644
+--- a/src/models/deepseek41.cpp
++++ b/src/models/deepseek41.cpp
+@@ -643,11 +643,10 @@ ggml_tensor * llama_model_deepseek41::graph::build_attention41(
+ 
+             if (ci.state_write_idxs) {
+                 const int64_t n_blocks = ci.state_write_pos->ne[0];
+-                const int64_t n_state  = comp_state->get_n_rows();
+                 GGML_ASSERT(ci.state_read_idxs->ne[0] == ratio*n_blocks);
+ 
+-                ggml_tensor * src_kv    = ggml_concat(ctx0, ggml_view_2d(ctx0, restored_kv,    restored_kv->ne[0],    n_state, restored_kv->nb[1],    0), state_kv,    1);
+-                ggml_tensor * src_score = ggml_concat(ctx0, ggml_view_2d(ctx0, restored_score, restored_score->ne[0], n_state, restored_score->nb[1], 0), state_score, 1);
++                ggml_tensor * src_kv    = comp_state->with_rows(ctx0, gf, restored_kv,    state_kv);
++                ggml_tensor * src_score = comp_state->with_rows(ctx0, gf, restored_score, state_score);
+ 
+                 ggml_tensor * v = ggml_get_rows(ctx0, src_kv,    ci.state_read_idxs);
+                 ggml_tensor * s = ggml_get_rows(ctx0, src_score, ci.state_read_idxs);
 diff --git a/src/models/delta-net-base.cpp b/src/models/delta-net-base.cpp
 index 4ea6fb7..ec36372 100644
 --- a/src/models/delta-net-base.cpp

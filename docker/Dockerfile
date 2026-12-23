@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 libgom
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/
 WORKDIR /app
 ENV PATH=/app/.venv/bin:$PATH UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
-    HF_HOME=/hf BLIN_IN_DOCKER=1 PYTHONUNBUFFERED=1
+    HF_HOME=/hf BLIN_MODELS=/hf/blin BLIN_IN_DOCKER=1 PYTHONUNBUFFERED=1
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 COPY --from=engine /src/engines/llamacpp/build/blin-shard engines/llamacpp/build/

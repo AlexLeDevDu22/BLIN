@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <vector>
@@ -547,7 +548,10 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
         pieces.clear();
         m = n_out = 0;
     };
-    for (int j = 0; j < n_jobs; ++j) {
+    std::vector<int> order(n_jobs);  // by sequence: llama.cpp only computes together the ones that come in the order of their numbers
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&](int i, int j) { return jobs[i].seq < jobs[j].seq; });
+    for (int j : order) {
         const blin_job & b = jobs[j];
         if (b.error) continue;
         const int cap = b.out == 'a' ? std::min(N_BATCH, MAX_OUT) : N_BATCH;
@@ -610,12 +614,17 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
 
 // ---- text ----
 
-int blin_tokenize(const blin_engine * e, const char * text, int32_t * out, int cap) {
-    return llama_tokenize(llama_model_get_vocab(e->model), text, (int32_t) strlen(text), out, cap, false, true);
+int blin_tokenize(const blin_engine * e, const char * text, int len, int32_t * out, int cap) {
+    return llama_tokenize(llama_model_get_vocab(e->model), text, len, out, cap, false, true);
 }
 
 int blin_piece(const blin_engine * e, int32_t token, char * out, int cap) {
-    return llama_token_to_piece(llama_model_get_vocab(e->model), token, out, cap, 0, false);
+    return llama_token_to_piece(llama_model_get_vocab(e->model), token, out, cap, 0, true);
+}
+
+int blin_start(const blin_engine * e) {
+    const llama_vocab * vocab = llama_model_get_vocab(e->model);
+    return llama_vocab_get_add_bos(vocab) ? llama_vocab_bos(vocab) : -1;
 }
 
 int blin_is_end(const blin_engine * e, int32_t token) {

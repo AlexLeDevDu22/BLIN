@@ -6,8 +6,15 @@ checkpoint had closed: it therefore says what already works, and what is still t
 ## 1. The problem and the solution
 
 The best open models have outgrown the machines that people own. Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,561 GB; a
-powerful graphics card holds 96. Everybody may download these models, and almost nobody can run them: they answer from a few data
-centers. Meanwhile thousands of powerful machines (GPU workstations, 512 GB desktops, AI mini PCs) run medium models, or nothing.
+powerful graphics card holds 96. Everybody may download these models, and almost no owner can run them alone at a useful speed. So
+they answer from data centers, which set the price and choose when a model goes: Together AI
+[removed](https://docs.together.ai/docs/deprecations) DeepSeek V4 Pro twice this year. Meanwhile thousands of powerful machines
+(GPU workstations, 512 GB desktops, AI mini PCs) run medium models, or nothing.
+
+A part of a giant is worth nothing until the last of its owners arrives, so nobody starts. A laboratory has just shown eleven
+graphics cards in seven countries [answering together](https://pluralis.ai/blog/decentralized-serving-of-1t-models/) with
+DeepSeek V4 Pro: it had to rent the eleven. What is missing is not the technique. It is a reason for strangers to bring a machine
+each, and a way to trust what it computes.
 
 **BLIN (Bittensor Lightweight Intelligence Network) splits a giant open model by layers across those machines.** Each one
 loads only the layers its memory allows; a few of them form a *line* that holds the whole model and answers together over the
@@ -29,9 +36,10 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Miners | Python client (Linux, macOS) and a native app (iPhone, Mac). They dial out: no port to open | works |
 | Validator, relay | Every hop goes through it: it times the devices, keeps what goes in and out, and sends a request to another line when a device disappears | works |
 | Planner | Gives each device the layers it computes in the same time as the others, from measured speeds and memory | works |
-| Speculation | The model's own MTP head and prompt lookup draft several tokens, the line checks them in one pass | works |
+| Speculation | The model's own draft layer (Qwen3.5, DeepSeek V4 and GLM 5.3 have one) and prompt lookup propose several tokens, the line checks them in one pass | works |
+| Direct links | The machines of a line hand their work straight to each other, encrypted; the validator still checks it | works between computers of one network; not tried between cities |
 | Regions | One relay per region of 500 devices at most | one region runs, many are simulated |
-| Giant models | The same cut on models that no machine of the line can hold. Our engine's base already knows Kimi K3.1, DeepSeek V4 and GLM 5; only Qwen3.5-0.8B has run so far | next |
+| Giant models | The engine cuts any open model: 149 of the 156 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
 
 ### The path of a token
 
@@ -55,11 +63,9 @@ Open-source software that runs in BLIN today:
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) and GGUF | The engine of every miner, on processors and on Apple GPUs, and of the validator's audits. We add a patch that loads and runs a range of layers, and our own kernels for small batches |
 | [Qwen3.5-0.8B](https://huggingface.co/Qwen/Qwen3.5-0.8B) | The open model we serve, with its multi-token prediction head |
 | [Bittensor SDK](https://github.com/opentensor/bittensor) and a local subtensor chain | Hotkeys, registration, commitments, weights; the local chain runs our Docker simulation |
-| Hugging Face `transformers`, `tokenizers`, `huggingface_hub` | Text to tokens, download of the weights, and with PyTorch the full-precision reference of our tests |
+| Hugging Face `huggingface_hub`, `transformers` | Finds the files of a model; with PyTorch, the full-precision reference of our tests |
 | FastAPI, Uvicorn, `websockets` | The validator's server and the connections that miners open to it |
 | Docker | The simulation of six devices, with their speed, memory and network limits |
-
-[MLX](https://github.com/ml-explore/mlx), Apple's engine, runs our layer ranges in tests. It does not serve on the subnet yet.
 
 Research and projects we learned from. We use their ideas, not their code:
 
@@ -85,7 +91,7 @@ Six simulated devices running the real engine, before and after nine optimizatio
 | First word of the next question of a chat | 2.58 s | 0.18 s |
 
 The nine, one by one: planner, CPU kernels, MTP speculation, prompt lookup, adaptive draft length, int8 on the wire, chunked
-prefill, continuous batching, conversation cache. Details: [ARCHITECTURE.md](ARCHITECTURE.md),
+prefill, continuous batching, conversation cache. Direct links between machines came after. Details: [ARCHITECTURE.md](ARCHITECTURE.md),
 [PERFORMANCE.md](PERFORMANCE.md), and [OPTIMIZATIONS.md](OPTIMIZATIONS.md) for the whole catalogue, with what did not work.
 
 ## 3. Bittensor integration
@@ -102,11 +108,17 @@ prefill, continuous batching, conversation cache. Details: [ARCHITECTURE.md](ARC
   cheating miner is caught and its weight falls to 0. We list 35 attacks: 34 have a defence with an automatic test, and one
   (copying the weights of another validator) is an accepted limit.
 - **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers
-  for work that can be verified, which is what a subnet is.
-
-- **Closest competitor.** Miners of [Engy, subnet 53](https://github.com/hanlinai/engy), serve a whole model from their own GPUs: a
+  for work that can be verified, which is what a subnet is. And emissions pay a line from its first day: the validator keeps it
+  busy with its own questions while customers come.
+- **Closest on Bittensor.** Miners of [Engy, subnet 53](https://github.com/hanlinai/engy), serve a whole model from their own GPUs: a
   trillion-parameter model takes a cluster per miner. In BLIN a miner brings one machine, and strangers share the model.
   Engy already serves large models and we do not yet; its machines, side by side, also answer one person faster.
+- **Closest in method, outside Bittensor.** Three open-source projects split giants between distant machines:
+  [Lampas](https://github.com/PluralisResearch/lampas) (above, 17.8 tokens per second for one person),
+  [Shard](https://github.com/leyten/shard) (DeepSeek V4 Flash on six cards in four countries, 30 tokens per second, signed receipts) and
+  [Mesh LLM](https://github.com/Mesh-LLM/mesh-llm) (between friends). They answer one person faster than we do. We found in none of
+  them what BLIN is built around: strangers paid for each part of a model, each part checked by computing it again, and lines
+  that serve dozens of people at once.
 
 Known limits: one validator plans the network today, and a subnet has 256 places, so a larger network needs pools of
 devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).
@@ -118,6 +130,6 @@ devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCE
 | Done, 14–22 December | Layer-split engine, validator, miners, audits, planner, Docker simulation, testnet subnet 733, iPhone, Mac and Linux clients, nine measured optimizations, final incentive mechanism with an automatic test for each defence, OpenAI-compatible API |
 | Until early January | **The giants**: the cut on mixtures of experts, then a model that no machine of the line can hold, on rented GPUs far from one another. 24 hours on the testnet with moving weights |
 | 8–19 January | Installation tested by someone outside the project, pitch deck, final video, submission |
-| After | Trillion-parameter models in service, direct links between machines, several validators, one relay per region, pools beyond 256 places, privacy of the prompts, external review, then mainnet |
+| After | Trillion-parameter models in service, several validators, one relay per region, pools beyond 256 places, privacy of the prompts, external review, then mainnet |
 
 The detailed plan, with its decisions, is in [ROADMAP.md](ROADMAP.md) (in French).

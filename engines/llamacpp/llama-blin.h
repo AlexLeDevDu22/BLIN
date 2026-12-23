@@ -18,6 +18,10 @@ struct llama_model;
 struct llama_ubatch;
 struct llm_graph_params;
 
+// Tokens that a sequence may take back, refused drafts and fillers (BLIN_MAX_DRAFT): a cache that keeps a window of the last tokens
+// keeps this many more, or the ones that come back into the window would be gone
+constexpr int LLAMA_BLIN_BACK = 16;
+
 // A buffer type that takes no memory, for what the other machines hold
 ggml_backend_buffer_type_t llama_blin_ghost();
 

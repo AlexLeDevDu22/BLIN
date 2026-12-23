@@ -35,15 +35,14 @@ class Fake(Worker):
 
 
 class Tok:
+    ends, close = set(), None
     decode = staticmethod(lambda ids: " ".join(map(str, ids)))
-
-    def __call__(self, text):
-        return {"input_ids": [1, 2]}
+    encode = staticmethod(lambda text, start=True: [1, 2])
 
 
 def run(event, organic=True):
     r = Router("qwen3.5-0.8b", slots=2, without=OPTIMIZATIONS)
-    r.model, r.tok, r.eos = "m", Tok(), set()
+    r.model, r.tok = "m", Tok()
     a, b = Fake("a", 0), Fake("b", 1)
     b.base_ms = 50.0  # users prefer a
     a.event[5] = lambda: event(a)
@@ -75,7 +74,7 @@ assert [x[0] for x in legs] == ["b"], legs  # a never finished its part
 def unlucky(at):
     """An answer whose devices are unplugged one after the other, each at its at-th pass."""
     r = Router("qwen3.5-0.8b", slots=2, without=OPTIMIZATIONS)
-    r.model, r.tok, r.eos, r.workers = "m", Tok(), set(), [Fake(str(i), i) for i in range(8)]
+    r.model, r.tok, r.workers = "m", Tok(), [Fake(str(i), i) for i in range(8)]
     for w in r.workers:
         w.event[at] = lambda w=w: unplugged(w)
     return r, asyncio.run(asyncio.wait_for(r.generate(GenerateRequest(prompt="hi", max_tokens=12, chat=False)), 5))
@@ -135,7 +134,7 @@ async def users_first():
     assert went == ["6 s", "5 s", "too long", "last"] and not w.door and w.ahead == 0, (went, w.ahead)
 
     r = Router("qwen3.5-0.8b", slots=2, without=OPTIMIZATIONS)
-    r.model, r.tok, r.eos, r.workers = "m", Tok(), set(), [w]
+    r.model, r.tok, r.workers = "m", Tok(), [w]
     w.shard["n_seq"] = 2
     ask = lambda organic: asyncio.create_task(r.generate(GenerateRequest(prompt="hi", max_tokens=25, chat=False), organic=organic))
     tests = [ask(False)]
@@ -150,7 +149,7 @@ async def users_first():
         await asyncio.sleep(60 if header["op"] == "forward" else 0)
         return {"ok": True}, b""
     r = Router("qwen3.5-0.8b", slots=4, without=OPTIMIZATIONS)
-    r.model, r.tok, r.eos, r.workers = "m", Tok(), set(), [Fake("a", 0), Fake("b", 1)]
+    r.model, r.tok, r.workers = "m", Tok(), [Fake("a", 0), Fake("b", 1)]
     for w in r.workers:
         w.call, w.shard["n_seq"] = slow, 4
     r.workers[1].base_ms = 50.0

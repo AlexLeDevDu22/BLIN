@@ -34,7 +34,7 @@ from blin import worker  # noqa: E402
 from blin.engines import model_profile  # noqa: E402
 from blin.links import NEAR, locate  # noqa: E402
 from blin.audit import BLOCK  # noqa: E402
-from blin.planner import CTX_PER_SEQ, SLOTS, Device, capacity, chain_ms, line_slots, pass_ms, plan  # noqa: E402
+from blin.planner import CTX_PER_SEQ, SLOTS, Device, capacity, chain_ms, line_slots, link_ms, net_ms, pass_ms, plan  # noqa: E402
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import SLOW_MS, Timing  # noqa: E402
 from blin.validator import PROBATION, Validator  # noqa: E402
@@ -58,9 +58,9 @@ MOE = Timing("moe")
 AUDIT_MS = 0.1, 1.2  # two cores of a MacBook Air redo one layer of the small model for one token, score one word (tests/test_audit.py)
 EARTH_KM = 6371
 TOWNS = 0.4  # share of the machines that live in towns along the roads between two cities
-# Regions on the virtual clock: tokens per pass, and per pass that the planner promises when all the places are taken
-# (reading the questions takes the rest)
-PER_PASS, PER_PROMISE = 2.1, 1.36
+# Regions on the virtual clock, for a model with a layer that drafts (True) and one without: tokens per pass, and per pass that
+# the planner promises when all the places are taken (reading the questions takes the rest)
+PER_PASS, PER_PROMISE = {True: 2.1, False: 1.0}, {True: 1.36, False: 0.8}
 
 
 def profile(model: str) -> dict:
@@ -114,7 +114,7 @@ class Region:
         v.a = Namespace(model=model, quant=QUANT, slots=SLOTS, wire="float16", demo=False, audit_rate=0.3, ban=600)
         v.prof = self.prof
         blin.validator.crossing = self.crossing
-        v.router, v.scores, v.lines, v.manual, v.paused, v.broken = Router(SMALL, slots=SLOTS, without=without), {}, [], None, False, False
+        v.router, v.scores, v.lines, v.manual, v.paused, v.broken = Router(SMALL, slots=SLOTS, without={*without, *([] if self.prof["head_ctx_mib"] else ["mtp"])}), {}, [], None, False, False
         v.replan, v.probes, v.turn = asyncio.Event(), asyncio.Semaphore(blin.validator.PROBES), 0
         v.compute_plan, v.replay = self.compute_plan, self.replay
         v.router.model, v.router.max_ctx, v.router.on_failure = model, CTX_PER_SEQ, v.failed
@@ -200,7 +200,7 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
     lines = [v.router.line(c) for c in v.router.chains()]
     slots = [line_slots(c, v.prof) for c in lines]
     promised = sum(capacity(c, v.prof, s) for c, s in zip(lines, slots))
-    questions, done, made, failed, waits = itertools.cycle(PROMPTS.values()), [], [0, 0], [], []
+    questions, done, made, failed, waits, firsts = itertools.cycle(PROMPTS.values()), [], [0, 0], [], [], []
     paid, owe = Counter(), v.owe  # tokens of each line that its devices are owed, those of validation included
     passes, credited, credit = Counter(), Counter(), Worker.credit  # of each device: its pay has a limit
 
@@ -223,8 +223,16 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
 
     async def user():
         while True:
+            asked, waiting = loop.time(), True
+
+            def told(kind, **d):
+                nonlocal waiting
+                count_tokens(kind, **d)
+                if waiting and kind == "token":  # noted at once: answers that end within the measure are the fastest ones
+                    waiting = False
+                    firsts.append((asked, loop.time() - asked))
             try:
-                done.append(await v.run_request(GenerateRequest(prompt=next(questions), max_tokens=TOKENS), True, count_tokens))
+                done.append(await v.run_request(GenerateRequest(prompt=next(questions), max_tokens=TOKENS), True, told))
             except Exception as e:
                 failed.append(str(getattr(e, "detail", e)))
                 await asyncio.sleep(1)
@@ -242,7 +250,7 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
         if churn:
             net.leave(rng.choice(list(net.sessions)))
             net.join(next(more))
-    took = loop.time() - start
+    took, firsts = loop.time() - start, [s for asked, s in firsts if asked >= start]
     for t in [*users, *net.loops]:
         t.cancel()
     kinds = [kind for _, kind, _ in net.log[moves:]]
@@ -253,7 +261,7 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
             "passes of a device, share of what it is paid for at most": round(statistics.median(n / took / w.most for w, n in passes.items()), 2),
             "passes paid, of the device that has the least": round(min(credited[w] / n for w, n in passes.items() if n), 3),
             "tok_s per user": round(statistics.median(r["decode_tok_s"] for r in done), 2) if done else None,
-            "first word ms": round(statistics.median(r["ttft_ms"] for r in done)) if done else None,
+            "first word ms": round(statistics.median(firsts) * 1000) if firsts else None,
             "devices at work": round(statistics.mean(work), 3), "answers": len(done), "failed": failed,
             "answers that changed line": sum(r["failovers"] > 0 for r in done), "reloads": kinds.count("assign"),
             "audits per s": round((v.totals["audits"] - audits) / took, 1),
@@ -345,7 +353,7 @@ def members(at: np.ndarray, group: np.ndarray, relay: np.ndarray, prof: dict) ->
     return [device(random.Random(int(i)), int(i), prof, at[i], relay) for i in group]
 
 
-def as_planned(devices: list[dict], direct: bool = True) -> list[Device]:
+def as_planned(devices: list[dict], prof: dict, direct: bool = True) -> list[Device]:
     """What the validator measures of the machines, where they are included."""
     rng, on = random.Random(0), {i: ((0.0, 0.0, 0.0), 0.0) for i in range(len(devices))}
     for _ in range(2 * direct):
@@ -354,7 +362,7 @@ def as_planned(devices: list[dict], direct: bool = True) -> list[Device]:
             on[i] = locate([((0.0, 0.0, 0.0), 0.0, d["rtt_ms"]), *((*on[j], trip(d, devices[j])) for j in some if j != i)])
     out = []
     for i, d in enumerate(devices):
-        unit, *rest = Timing(d["like"], d["slow"]).typical(3, 3, 3)
+        unit, *rest = Timing(d["like"], d["slow"]).typical(*(3, 3, 3) if prof["head_ctx_mib"] else (1, 0, 3))
         out.append(Device(d["name"], d["mem_mib"], unit, d["rtt_ms"] + FRAME_MS, *rest, 8.192 / d["up_mbit"], at=on[i][0] if direct else (),
                           mib_ms=1000 / DISK_MIB_S, port=direct))
     return out
@@ -363,12 +371,13 @@ def as_planned(devices: list[dict], direct: bool = True) -> list[Device]:
 def planned(devices: list[dict], model: str, direct: bool = True) -> dict:
     """A region as the planner makes it."""
     prof = profile(model)
-    chains, idle = plan(as_planned(devices, direct), prof)
+    chains, idle = plan(as_planned(devices, prof, direct), prof)
     slots = [line_slots(c, prof) for c in chains]
     return {"devices": len(devices), "idle": len(idle), "lines": len(chains), "places": sum(slots),
             "passes_s": sum(capacity(c, prof, s) for c, s in zip(chains, slots)), "rtt_ms": statistics.median(d["rtt_ms"] for d in devices),
             "full_ms": [float(pass_ms(c, prof, s)) for c, s in zip(chains, slots) for _ in range(s)],  # a pass of each user, all places taken
-            "alone_ms": [chain_ms(c, prof) for c in chains]}
+            "alone_ms": [chain_ms(c, prof) for c in chains],
+            "step_ms": [float(net_ms(c) + sum(link_ms(d, b, prof) for d, _, b in c)) / len(c) for c in chains]}  # from a machine to the next
 
 
 def world(n: int, model: str, sample: int, pool, one_relay: bool = False, direct: bool = True) -> dict:
@@ -379,13 +388,14 @@ def world(n: int, model: str, sample: int, pool, one_relay: bool = False, direct
     homes = relays(at, groups)
     r = list(pool.map(planned, [members(at, groups[i], where[homes[i]], prof) for i in chosen], itertools.repeat(model), itertools.repeat(direct)))
     total = lambda key: sum(x[key] for x in r)
-    all_, full = n / total("devices"), [ms for x in r for ms in x["full_ms"]]
+    all_, every, drafts = n / total("devices"), lambda key: [ms for x in r for ms in x[key]], bool(prof["head_ctx_mib"])
     return {"model": model, "devices": n, "relays": len(groups), "regions planned": len(r), "lines": round(total("lines") * all_),
             "devices per line": round((total("devices") - total("idle")) / total("lines"), 2),
             "round trip ms": round(statistics.median(x["rtt_ms"] for x in r)), "devices at work": round(1 - total("idle") / total("devices"), 4),
-            "users at once": round(total("places") * all_), "passes_s": round(total("passes_s") * all_), "tok_s": round(total("passes_s") * all_ * PER_PROMISE),
-            "tok_s per user, all places taken": round(1000 * PER_PASS / statistics.median(full), 1),
-            "tok_s of a user alone": round(1000 * PER_PASS / statistics.median([ms for x in r for ms in x["alone_ms"]]), 1)}
+            "from a machine to the next, ms": round(statistics.median(every("step_ms")), 1),
+            "users at once": round(total("places") * all_), "passes_s": round(total("passes_s") * all_), "tok_s": round(total("passes_s") * all_ * PER_PROMISE[drafts]),
+            "tok_s per user, all places taken": round(1000 * PER_PASS[drafts] / statistics.median(every("full_ms")), 1),
+            "tok_s of a user alone": round(1000 * PER_PASS[drafts] / statistics.median(every("alone_ms")), 1)}
 
 
 async def inline(f, *args):
@@ -409,7 +419,7 @@ def virtual(coro) -> dict:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=["region", "world"])
-    ap.add_argument("--model", default="deepseek-v4-pro", choices=[*giants(), SMALL])
+    ap.add_argument("--model", nargs="+", default=["deepseek-v4-pro"], choices=[*giants(), SMALL], help="world: one or several")
     ap.add_argument("--devices", type=int, nargs="+", default=[100])
     ap.add_argument("--city", default="Paris", help="region: where the validator is")
     ap.add_argument("--km", type=float, default=0.0, help="region: how far from it the machines are, at most (0: anywhere)")
@@ -427,21 +437,21 @@ def main():
     without = [w for w in a.without.split(",") if w]
     if a.what == "world":
         with ProcessPoolExecutor() as pool:
-            results = [world(n, a.model, a.sample, pool, a.one_relay, "direct" not in without) for n in a.devices]
+            results = [world(n, m, a.sample, pool, a.one_relay, "direct" not in without) for m in a.model for n in a.devices]
         print(json.dumps(results, indent=1))
         if a.out:
             Path(a.out).write_text(json.dumps(results, indent=1) + "\n")
         return
-    n, t, more = a.devices[0], time.perf_counter(), []
+    n, t, more, model = a.devices[0], time.perf_counter(), [], a.model[0]
     if a.demo:
-        a.model, devices = SMALL, compose_devices()
+        model, devices = SMALL, compose_devices()
     else:
         names, where, *_ = cities()
         relay, at, many = where[names.index(a.city)], population(100_000), n + round(a.seconds / a.churn if a.churn else 0) + 1
         there = np.flatnonzero(km(at, relay) < (a.km or math.inf))
-        devices = members(at, random.Random(0).sample(list(there), many), relay, profile(a.model))
+        devices = members(at, random.Random(0).sample(list(there), many), relay, profile(model))
         devices, more = devices[:n], devices[n:]
-    print(json.dumps(virtual(region(devices, a.model, a.churn, a.load, a.seconds, a.users, without, more, not a.whole))
+    print(json.dumps(virtual(region(devices, model, a.churn, a.load, a.seconds, a.users, without, more, not a.whole))
                      | {"took s": round(time.perf_counter() - t)}, indent=1))
 
 

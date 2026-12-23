@@ -26,7 +26,7 @@ from websockets.protocol import State
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import blin.router  # noqa: E402
 import blin.worker  # noqa: E402
-from blin.engines import MAX_DRAFT, MODELS, TOP_K, model_profile  # noqa: E402
+from blin.engines import MAX_DRAFT, TOP_K, model_profile  # noqa: E402
 from blin.links import WARM_S, Peers  # noqa: E402
 from blin.planner import CTX_PER_SEQ, SLOTS, line_slots, plan  # noqa: E402
 from blin.router import GAP, OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
@@ -107,12 +107,12 @@ def record(model: str, quant: str, path: Path):
             s = Spec.read(sh.forward(0, pos, x, "s", check=0, draft=TRACE_DRAFTS))
             answers[i, k], drafts[i, k, :len(s.drafts)], p[i, k, :len(s.p)] = s.topk[0][0], s.drafts, s.p
             pos, x = pos + len(x), np.array([answers[i, k]], np.int32)
-            if answers[i, k] in router.eos:
+            if answers[i, k] in router.tok.ends:
                 break
         if i == len(PROMPTS) - 1:
             talk = []
         elif i >= len(PROMPTS):  # the conversation goes on after an answer as long as the ones of the measure
-            said = [t for t in answers[i, :min(k + 1, TOKENS)].tolist() if t not in router.eos]
+            said = [t for t in answers[i, :min(k + 1, TOKENS)].tolist() if t not in router.tok.ends]
             talk = [*talk, {"role": "assistant", "content": router.tok.decode(said)}]
         print(f"{name:>10}: {len(prompts[i])} tokens read, {k + 1} written", flush=True)
     sh.close()
@@ -378,7 +378,7 @@ def simulate(devices, tokens=TOKENS, **kw) -> tuple[dict, Network]:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default="qwen3.5-0.8b", choices=list(MODELS))
+    ap.add_argument("--model", default="qwen3.5-0.8b")
     ap.add_argument("--quant", default="Q8_0")
     ap.add_argument("--record", action="store_true")
     ap.add_argument("--without", default="", help=f"switch optimizations off, separated by commas: {', '.join(OPTIMIZATIONS)}, "

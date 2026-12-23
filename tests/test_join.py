@@ -149,7 +149,7 @@ whole = {"n_layer": 2 * K, "devices": devices, "lines": lines, "requests": [{**r
 part = terminal.around(whole, "h14")
 assert len(json.dumps(part)) < 20_000 and part["total"] == {"devices": crowd, "lines": 100, "rank": crowd - 14}
 assert "user" not in "".join(r["prompt"] for r in part["requests"]) and terminal.around(part, "h14") is part
-view.me, view.holder = "h14", terminal.Counting("llama", 1, 0)
+view.me, view.holder = "h14", terminal.Counting(1, 0)
 view.holder.passes.extend([(time.monotonic() - 1, 50, 4.0), (time.monotonic(), 50, 6.0)])
 assert view.holder.pace()[:2] == (10, 5)
 for state, size in ((whole, (100, 40)), (part, (80, 24))):
@@ -170,7 +170,7 @@ for version, want in (("0.0.9", False), (terminal.VERSION, False), ("0.10.0", Tr
     assert terminal.newer() == want, version
 
 # what this client does with the frames of the validator, several at once, on layers that return zeros
-shard = terminal.Counting("llama", 1, 0)
+shard = terminal.Counting(1, 0)
 shard.engine = Namespace(first=True, gives=vector(12, 24, 32), run=lambda jobs: [np.zeros((len(j["x"]), 32), np.float32) for j in jobs])
 frames = [({"op": "forward", "seq": k, "pos": 0, "n": n, "out": "h", "dtype": "int8"}, np.zeros(n, np.int32).tobytes()) for k, n in enumerate((3, 2))]
 sent = asyncio.run(answer(shard, asyncio.to_thread, frames))

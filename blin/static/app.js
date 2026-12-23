@@ -20,6 +20,8 @@ const GLYPHS = {  // small line drawings, about 18 units wide, centered
   tablet: "M-6.5 -8h13a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-13a1.5 1.5 0 0 1-1.5-1.5v-13a1.5 1.5 0 0 1 1.5-1.5z M-1 5.5h2",
   board: "M-8.5 -6h17v12h-17z M-3 -2.5h6v5h-6z M-6.5 -8.5v2.5 M-3.5 -8.5v2.5 M-0.5 -8.5v2.5 M2.5 -8.5v2.5 M5.5 -8.5v2.5",
   desktop: "M-8.5 -7h17v11h-17z M0 4v3.5 M-4.5 7.5h9",
+  tower: "M-5 -9h10v18h-10z M-2.5 -5.5h5 M-2.5 -2.5h5 M-1 5h2",
+  server: "M-9 -8h18v5h-18z M-9 -2.5h18v5h-18z M-9 3h18v5h-18z M4.5 -5.5h2 M4.5 0h2 M4.5 5.5h2",
   chip: "M-6 -6h12v12h-12z M-2.5 -2.5h5v5h-5z M-3 -9v3 M3 -9v3 M-3 6v3 M3 6v3 M-9 -3h3 M-9 3h3 M6 -3h3 M6 3h3",
 };
 function kindOf(name) {
@@ -28,7 +30,9 @@ function kindOf(name) {
   if (/tablet|ipad/.test(s)) return "tablet";
   if (/\bpi\b|pi-|raspberry|zero|board/.test(s)) return "board";
   if (/laptop|macbook|notebook/.test(s)) return "laptop";
-  if (/pc|desktop|gaming|server|tower|mac/.test(s)) return "desktop";
+  if (/server|rack/.test(s)) return "server";
+  if (/workstation|studio|tower/.test(s)) return "tower";
+  if (/pc|desktop|gaming|mac/.test(s)) return "desktop";
   return "chip";
 }
 const glyph = (name, uid) => `<svg viewBox="-12 -11 24 22" style="--c:${color(uid)}" aria-hidden="true"><path d="${GLYPHS[kindOf(name)]}"/></svg>`;
@@ -182,10 +186,10 @@ const tokenText = (t) => t.trim() ? `“${t.trim()}”` : "a line break";
 function renderTop() {
   const serving = new Set(S.lines.flat().filter((d) => here(d.uid)).map((d) => d.uid)).size, V = S.validator;
   html($("subnet"), `Subnet ${num(S.testnet_netuid).replace(",", "")} <span>on Bittensor testnet</span>`);
-  $("headline").textContent = serving ? `One AI model, running on ${word(serving)} everyday device${serving === 1 ? "" : "s"}` : "One AI model, ready to run on everyday devices";
+  $("headline").textContent = serving ? `One AI model, running on ${word(serving)} machine${serving === 1 ? "" : "s"}` : "One AI model, ready to run on many machines";
   const most = Math.max(0, ...S.devices.filter(isLive).map((d) => d.mem_mib || 0));
-  html($("subline"), `<b>${esc(S.model_name)}</b> needs ${size(S.need_mib)} of memory. ` + (most && most < S.need_mib ? `The biggest device here gives ${size(most)}. ` : "")
-    + "BLIN cuts the model into layers, each device runs a few, and together they answer.");
+  html($("subline"), `<b>${esc(S.model_name)}</b> needs ${size(S.need_mib)} of memory. ` + (most && most < S.need_mib ? `The largest machine here gives ${size(most)}. ` : "")
+    + "BLIN cuts the model into layers, each machine runs a few, and together they answer.");
   const running = V.paused ? 0 : S.requests.filter((r) => r.status === "running").length;
   count($("at-once"), running);
   html($("at-once-what"), V.paused ? "questions: the<br>network is stopped" : `question${running === 1 ? "" : "s"} answered<br>at the same time`);
@@ -274,11 +278,11 @@ $("load").addEventListener("click", (e) => { if (e.target.id === "measure") tell
 // ---------------------------------------------------------------- the models this network is made for
 const MODELS = fetch("static/models.json").then((r) => r.json());
 $("model").addEventListener("click", async () => {
-  const badge = {running: "Running in this test", ready: "Next to be tested", next: "Planned"}, devices = (m) => Math.max(Math.ceil(m.billions * 1.07 / 2), 1);
-  $("library").innerHTML = `<h3 id="library-title">Every open model is made of layers</h3><p>This test runs a small one, to fit a few devices. The split is the same for the biggest: more layers, so more devices.</p>
+  const badge = {running: "Running in this test", ready: "Cut checked on a tiny copy"}, devices = (m) => Math.ceil(m.layers / Math.min(m.layers, Math.floor(88 / (m.gb / m.layers))));
+  $("library").innerHTML = `<h3 id="library-title">Every open model is made of layers</h3><p>This test runs a small one, on few machines. The split is the same for the largest in the world.</p>
     <ul>${(await MODELS).map((m) => `<li class="${m.status}"><svg viewBox="0 0 ${93 * 4} 26" preserveAspectRatio="xMinYMid meet" aria-hidden="true">${Array.from({length: m.layers}, (_, i) => `<path d="M${i * 4} 5l3-4v20l-3 4z"/>`).join("")}</svg>
-      <b>${esc(m.name)}</b><span>${esc(m.by)}, ${m.layers} layers, ${num(m.billions * 1.07, m.billions < 10 ? 1 : 0)} GB</span><em>${badge[m.status]}</em><strong>${num(devices(m))}<small>device${devices(m) > 1 ? "s" : ""}</small></strong></li>`).join("")}</ul>
-    <p class="note">Devices needed if each lends 2 GB of memory. Sizes at 8 bits per number.</p><form method="dialog"><button>Close</button></form>`;
+      <b>${esc(m.name)}</b><span>${esc(m.by)}, ${m.layers} layers, ${num(m.gb, m.gb < 10 ? 1 : 0)} GB</span><em>${badge[m.status]}</em><strong>${num(devices(m))}<small>machine${devices(m) > 1 ? "s" : ""}</small></strong></li>`).join("")}</ul>
+    <p class="note">Machines with a 96 GB graphics card needed to hold it, if each lends 88 GB.</p><form method="dialog"><button>Close</button></form>`;
   $("library").showModal();
 });
 $("library").addEventListener("click", (e) => { if (e.target === $("library")) $("library").close(); });

@@ -9,7 +9,8 @@ be reproduced (commands at the end). What each optimization brought to the whole
   vocabulary 248,320.
 - Devices: **MacBook Air M5** (16 GB, Metal GPU) and **Raspberry Pi 5** (16 GB, 4 Cortex-A76 cores).
 - Engines: llama.cpp `2b4e7f6` + BLIN layer-range patch (GGUF Q4_0 / Q8_0 from ggml-org), MLX 0.32.5 /
-  mlx-lm 0.32.2 (mlx-community 4-bit), transformers 5.27.1 in float32 as the reference.
+  mlx-lm 0.32.2 (mlx-community 4-bit), transformers 5.27.1 in float32 as the reference. MLX left the code on 23 December
+  (OPTIMIZATIONS, C5): its lines in sections 1 to 5 are kept as they were measured.
 - Network: the Mac and the Pi are on two different internet connections. The Pi's worker dials
   out to the Mac's router through an SSH reverse tunnel, which stands in for the public address
   a validator will have.
@@ -269,26 +270,27 @@ others.
 
 **Plan and pay of the six demo devices** (`tests/test_planner.py`, with the speeds, memory and
 network delays of `docker/compose.yml`; the planner's choice matches the best of all 203 ways to
-group the devices). No device lends enough memory to hold more than two thirds of the model:
+group the devices). No device lends enough memory to hold more than two thirds of the model. (On 23 December the six were
+given the names of larger machines; their settings are the same.)
 
 | | Version 0 (one request per line) | Version 1 (balanced pipelined lines) |
 |---|---|---|
-| Lines | laptop → gaming-pc; raspberry-pi → phone; tablet and pi-zero without work | pi-zero → phone → laptop; raspberry-pi → tablet → gaming-pc |
+| Lines | gpu-server → workstation; cpu-server → mini-pc; old-pc and old-server without work | old-server → mini-pc → gpu-server; cpu-server → old-pc → workstation |
 | Network throughput (planner's estimate) | 28.0 tok/s | **90.5 tok/s** |
 | Pay of the four small devices | 33 % | **41 %**, for 41 % of the compute |
 
 | Device | Pay v0 | Pay v1 | Share of the compute | Busy v0 | Busy v1 |
 |---|---:|---:|---:|---:|---:|
-| gaming-pc | 51.6 % | 34.1 % | 33.7 % | 44 % | 94 % |
-| laptop | 15.9 % | 25.0 % | 25.3 % | 18 % | 92 % |
-| raspberry-pi | 15.3 % | 13.0 % | 12.6 % | 35 % | 96 % |
-| phone | 17.2 % | 17.1 % | 16.8 % | 30 % | 95 % |
-| tablet | 0 % | 8.1 % | 8.4 % | 0 % | 90 % |
-| pi-zero | 0 % | 2.6 % | 3.2 % | 0 % | 78 % |
+| workstation | 51.6 % | 34.1 % | 33.7 % | 44 % | 94 % |
+| gpu-server | 15.9 % | 25.0 % | 25.3 % | 18 % | 92 % |
+| cpu-server | 15.3 % | 13.0 % | 12.6 % | 35 % | 96 % |
+| mini-pc | 17.2 % | 17.1 % | 16.8 % | 30 % | 95 % |
+| old-pc | 0 % | 8.1 % | 8.4 % | 0 % | 90 % |
+| old-server | 0 % | 2.6 % | 3.2 % | 0 % | 78 % |
 
 "Share of the compute" is each device's speed over the total. In version 1 every device has work and is
 paid about its share, with no bonus for being small, so splitting one machine into many hotkeys does not
-pay: the gaming-pc earns 34.1 % as one hotkey, 33.8 % as two half-speed ones sharing its memory, 13.5 %
+pay: the workstation earns 34.1 % as one hotkey, 33.8 % as two half-speed ones sharing its memory, 13.5 %
 as three, 35.6 % as four with 2.4 times its memory (the rounding of whole layers), and 19.6 % if it
 pretends to be twice slower.
 
@@ -303,7 +305,7 @@ one fanless laptop doing everybody's work: the estimate above is for devices wit
 goes on from the words already written, on another line (`tests/test_move.py`).
 
 **Measuring a fast device on a busy network.** A layer of a fast device costs less than the jitter of its
-network: timed by the validator's clock alone while the other lines were working, the gaming-pc once
+network: timed by the validator's clock alone while the other lines were working, the workstation once
 seemed to compute for free (0.01 ms per layer) and was handed 19 layers out of 24. The cost of a layer is
 now the larger of two values, the validator's and the one the device reports, over the fastest quarter of
 24 calls, and never less than half of what the device computes for the whole test: a report can only make
@@ -312,7 +314,7 @@ a device look slower.
 **Measuring devices in service.** A hop's time is the device's compute plus a cost per hop
 (network, the validator's own work). On the Docker simulation, a hop took 25 to 280 ms more than the
 device's own compute (medians). Charged per layer, it made a 4-layer device look 8 times slower than its probe
-(pi-zero: 76 → 639 ms per layer), so the planner sidelined the small devices. In-service times now
+(old-server: 76 → 639 ms per layer), so the planner sidelined the small devices. In-service times now
 charge a layer what the device computes (never less than the validator's own measurement) and the
 rest of the hop per hop.
 
@@ -426,15 +428,70 @@ zeros:
 
 | Tokens computed together | 1 | 2 | 3 | 8 | 32 | 128 | 512 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| ms per layer | 4.6 | 5.6 | 6.4 | 10.9 | 45.8 | 73.8 | 115.5 |
-| ms per token | 4.62 | 2.78 | 2.14 | 1.37 | 1.43 | 0.58 | 0.23 |
+| ms per layer | 1.4 | 2.9 | 3.6 | 8.4 | 31.2 | 72.8 | 111.0 |
+| ms per token | 1.37 | 1.47 | 1.20 | 1.05 | 0.98 | 0.57 | 0.22 |
 
-- Tokens share less than on a small model, because each one goes through its own experts: three requests together cost
-  1.84 times one request, against 1.58 on Qwen3.5-0.8B.
-- For one token, the chip reads at a third of the speed its memory allows. We have not found yet where the rest of the time goes.
-- The output head takes 0.5 of a layer. On Qwen3.5-0.8B it takes 12.
+A pass takes 1.7 ms more, whatever the number of layers.
 
-**Not checked:** real weights of a mixture of experts, NVIDIA cards.
+- For one token, a layer takes about what its memory needs to be read (0.23 GB: 1.5 ms).
+- Tokens share little, because each one goes through its own experts: three together cost 2.6 times one. Sharing starts for good
+  beyond 64 tokens. So a line of giants gains little from drafts when it is full, and much when it waits for the network.
+- The output head takes 0.7 of a layer, and the layer that drafts 2.5 more. On Qwen3.5-0.8B both take 16.
+- These are the best times of each shape: with a nearly full memory, a pass now and then waits 50 to 150 ms for the system.
+
+**The memory to work.** Beside its layers, a machine needs room for the numbers of a pass (as the engine reserves it on a GPU):
+
+| Requests on the line | 8 | 16 | 64 | 256 |
+|---|---:|---:|---:|---:|
+| Kimi K3.1 Pro | 0.3 GB | 0.4 | 0.8 | 2.7 |
+| DeepSeek V4 Pro | 2.4 GB | 4.5 | 4.6 | 4.9 |
+| GLM 5.3 | 0.4 GB | 0.4 | 0.5 | 1.0 |
+| DeepSeek V4 Flash | 1.2 GB | 2.3 | 2.4 | 2.7 |
+
+The planner counts it, and once more on the last machine if it drafts.
+
+**Many conversations on one line.** What the engine had to learn (`engines/llamacpp/llama-blin.cpp`), measured on two of these
+layers with 16 places, before and after:
+
+| One pass, two layers | llama.cpp's way | Now |
+|---|---:|---:|
+| one conversation | 21.7 ms | **5.0** |
+| 4 conversations, in neighbouring places | 28 | **11** |
+| 4 conversations, in places apart | 118 | **12** |
+| 8 conversations, in neighbouring places | 40 | **18** |
+| 8 conversations, one place out of two | 230 | **20** |
+
+- A line opened for 64 conversations costs what a line opened for 8 costs: 2.3 ms per layer for a single word in both (45 ms before
+  with 64 places). DeepSeek V4 copied the long memory of every place for each word; it now lives in a ring.
+- On Apple's GPUs, llama.cpp multiplies the words that share an expert as a matrix. With hundreds of experts they hardly ever share
+  one, and one row at a time is faster up to about 64 words: 45 → 36 ms for 32 words through a layer. Beyond, the matrix wins again.
+
+**The draft layer.** DeepSeek V4 and GLM 5.3 come with a layer that guesses the next words. On tiny copies of both, cut or whole,
+on the GPU and on the processor, the answers are the same words with the guesses and without, and the guesses are the same
+whether the model is cut or not.
+
+**Not checked:** real weights of a mixture of experts, how often their guesses are right, NVIDIA cards.
+
+## 13. Direct links (23 December)
+
+The machines of a line hand their work straight to each other, encrypted, without going back to the validator
+([ARCHITECTURE.md](ARCHITECTURE.md) §4). `tests/test_links.py` runs real miners on one computer: same words as through the validator,
+audits included; a link that breaks goes back through the validator, and nobody loses an answer.
+
+**A connection that rests forgets its speed.** After a pause, TCP starts again with a few packets and waits for a round trip before
+it sends more. In a line, each connection rests between two passes. So a machine sends a few bytes every 0.1 s to its neighbour
+(`BEAT_S`). Time to deliver a message after a pause of 0.5 to 1 s, between two Linux containers, 300 Mbit/s:
+
+| Message | Round trip | Without the beat | With it |
+|---|---:|---:|---:|
+| 30 KB (one word of DeepSeek V4 Pro) | 40 ms | 88 ms | **43** |
+| 30 KB | 100 ms | 212 ms | **104** |
+| 30 KB | 200 ms | 410 ms | **203** |
+| 90 KB (three words) | 100 ms | 212 ms | **106** |
+
+The time counts the way there and the acknowledgement back. **The beat halves it.**
+
+**Not checked:** machines in different cities, IPv6, home routers that open no port.
 
 ## Reproduce
 
@@ -448,8 +505,8 @@ uv run python tests/test_pipeline.py           # section 7 (add --gpu-layers 99 
 uv run python tests/test_planner.py            # section 7, plan and pay of the demo devices, today's planner
 uv run python scripts/calibrate.py             # section 9 (see the script's help)
 uv run python scripts/chip_gap.py dump in.npz  # section 4, chip gap (see the script's help)
-uv run python scripts/pipeline_bench.py "llama:0:24" "mlx:0:12 llama:12:24"   # section 5
-uv run python scripts/bench_engines.py mlx     # section 1 (llama.cpp: llama-bench)
+uv run python scripts/pipeline_bench.py "llama:0:24" "llama:0:12 llama:12:24"   # section 5
+uv run python scripts/bench_engines.py mlx     # section 1 (with mlx-lm installed; llama.cpp: llama-bench)
 HOUR=60 scripts/testnet.sh day                 # section 11, after `up` and `local`
 ./scripts/tiny_models.sh && uv run python tests/test_architectures.py   # section 12
 ```

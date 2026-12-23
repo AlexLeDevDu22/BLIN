@@ -4,7 +4,7 @@ The worker dials out over a WebSocket (never the other way round), so it runs be
 connection or a phone network, with no port to open. It either loads fixed layers at start
 (standalone router, benchmarks) or waits for the validator to tell it which layers to load.
 
-    uv run python -m blin.worker --router ws://HOST:8765/ws --engine llama --layers 0:12
+    uv run python -m blin.worker --router ws://HOST:8765/ws --layers 0:12
 """
 
 import argparse
@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-from blin.engines import DRAFT_VOCAB, MAX_DRAFT, MODELS, TOP_K, LlamaCppShard, MlxShard, gguf_path
+from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, gguf_path
 from blin.links import BadStates, Peers
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
@@ -66,18 +66,13 @@ def capabilities(label: str | None, mem_mib: float | None) -> dict:
     apple = platform.system() == "Darwin" and platform.machine() == "arm64"
     return {"name": label or platform.node(), "device": device_name(), "os": platform.system(),
             "arch": platform.machine(), "cpus": round(cpus, 2), "ram_mib": round(mem), "mem_mib": round(mem_mib),
-            "gpu": "metal" if apple else None}
+            "gpu": "metal" if apple else None, "partial": True}  # it downloads its layers only, ahead of time if asked to
 
 
-def load_shard(engine: str, model: str, quant: str, l0: int, l1: int, threads: int, gpu_layers: int,
-               n_ctx: int = 4096, n_seq: int = 1):
+def load_shard(model: str, quant: str, l0: int, l1: int, threads: int, gpu_layers: int, n_ctx: int = 4096, n_seq: int = 1, told=None):
     """Loads layers [l0, l1) with n_seq sequence slots sharing n_ctx tokens; returns (engine, backend)."""
-    if engine == "mlx":
-        if n_seq > 1:
-            raise ValueError("the mlx engine serves one sequence at a time")
-        return MlxShard(MODELS[model]["mlx"], l0, l1), "mlx 4-bit"
     log = open(Path(tempfile.gettempdir()) / f"blin-shard-{os.getpid()}.log", "w")
-    shard = LlamaCppShard(gguf_path(model, quant), l0, l1, n_ctx=n_ctx, gpu_layers=gpu_layers, threads=threads,
+    shard = LlamaCppShard(gguf_path(model, quant, (l0, l1), told=told), l0, l1, n_ctx=n_ctx, gpu_layers=gpu_layers, threads=threads,
                           log=log, n_seq=n_seq, draft_vocab=DRAFT_VOCAB)
     gpu = gpu_layers > 0 and platform.system() == "Darwin"
     return shard, f"llama.cpp {quant} " + ("metal" if gpu else f"cpu ×{threads or os.cpu_count()}")
@@ -273,19 +268,30 @@ class Batcher:
 class Holder:
     """The shard this worker holds, if any, and how to load another one."""
 
-    def __init__(self, engine_kind="llama", threads=0, gpu_layers=99, cheat: float | None = None,
+    def __init__(self, threads=0, gpu_layers=99, cheat: float | None = None,
                  timing: Timing | None = None, idle: float = 0.0):
-        self.kind, self.threads, self.gpu_layers, self.timing = engine_kind, threads, gpu_layers, timing
+        self.threads, self.gpu_layers, self.timing = threads, gpu_layers, timing
         self.idle = idle  # seconds without work after which the weights leave the memory (0: never)
         self.args, self.active, self.used, self.batcher = None, set(), time.monotonic(), None
         self.cheat_at = None if cheat is None else time.monotonic() + cheat  # test only: when cheating starts
         self.engine, self.info = None, None
+        self.said = 0.0
+
+    def told(self, done: int, total: int):
+        """How far the download of its layers is, in bytes."""
+        if done == total or time.monotonic() - self.said > 10:
+            self.said = time.monotonic()
+            print(f"downloading its layers: {done / 1e9:.1f} of {total / 1e9:.1f} GB", flush=True)
+
+    def fetch(self, model, quant, l0, l1):
+        """Downloads layers that this device will be given soon, while it goes on computing those it holds."""
+        gguf_path(model, quant, (l0, l1), keep=self.args[2:4] if self.args else (0, 0), told=self.told)
 
     def load(self, model, quant, l0, l1, n_ctx=4096, n_seq=1) -> dict | None:
         self.unload()
         if l0 is None:
             return None
-        self.args = (self.kind, model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx, n_seq)
+        self.args = (model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx, n_seq)
         engine, backend = self._open()
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
@@ -295,7 +301,7 @@ class Holder:
         return self.info
 
     def _open(self):
-        engine, backend = load_shard(*self.args)
+        engine, backend = load_shard(*self.args, told=self.told)
         return Slow(engine, self.timing) if self.timing else engine, backend
 
     def unload(self):
@@ -344,14 +350,15 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
 
     async def reach(h):
         try:
-            told = await (peers.dial(h) if h["op"] == "dial" else peers.reach(h["to"]))
-            told["ok"] = True
+            told = await (asyncio.to_thread(holder.fetch, h["model"], h["quant"], h["l0"], h["l1"]) if h["op"] == "fetch" else
+                          peers.dial(h) if h["op"] == "dial" else peers.reach(h["to"]))
+            told = {**(told or {}), "ok": True}
         except Exception as e:
             told = {"ok": False, "error": f"{type(e).__name__}: {e}"}
         replies.put_nowait(pack({"id": h.get("id"), **told}))
 
     def linked(h, payload) -> bool:
-        """What concerns the links does not wait for the computations."""
+        """What concerns the links, or a download, does not wait for the computations."""
         if h["op"] == "assign":
             peers.forget(None)
         elif h["op"] == "reset":
@@ -366,7 +373,7 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
             peers.caller = h["link"], bytes.fromhex(h["key"])
             replies.put_nowait(pack({"id": h.get("id"), "ok": True}))
             return True
-        elif h["op"] in ("dial", "knock"):
+        elif h["op"] in ("dial", "knock", "fetch"):
             calls.add(task := asyncio.create_task(reach(h)))
             task.add_done_callback(calls.discard)
             return True
@@ -502,18 +509,17 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--router", default="ws://127.0.0.1:8765/ws")
-    ap.add_argument("--model", default="qwen3.5-0.8b", choices=list(MODELS))
-    ap.add_argument("--engine", default="llama", choices=["llama", "mlx"])
+    ap.add_argument("--model", default="qwen3.5-0.8b", help="see blin/weights.py")
     ap.add_argument("--layers", required=True, help="a:b, layers [a, b); b = -1 for the last layer")
-    ap.add_argument("--quant", default="Q4_0", help="llama engine: GGUF quantization")
-    ap.add_argument("--gpu-layers", type=int, default=99, help="llama engine: 0 = CPU only")
-    ap.add_argument("--threads", type=int, default=0, help="llama engine: 0 = all cores")
+    ap.add_argument("--quant", default="Q4_0", help="GGUF quantization, for a model of our list")
+    ap.add_argument("--gpu-layers", type=int, default=99, help="0 = CPU only")
+    ap.add_argument("--threads", type=int, default=0, help="0 = all cores")
     ap.add_argument("--name", default=platform.node())
     ap.add_argument("--port", type=int, default=0, help="open to the other machines of the line (blin/links.py)")
     args = ap.parse_args()
 
     a, b = (int(v) for v in args.layers.split(":"))
-    holder = Holder(args.engine, args.threads, args.gpu_layers)
+    holder = Holder(args.threads, args.gpu_layers)
     info = holder.load(args.model, args.quant, a, b)
     print(f"shard ready: {info}", flush=True)
     asyncio.run(serve(args.router, capabilities(args.name, None), holder, port=args.port))

@@ -29,8 +29,8 @@ GIANTS = {"deepseek4-moe": "DeepSeek V4", "kimi-k31-moe": "Kimi K3.1", "glm-dsa-
 TALK = [[(0, 13)], [(0, 1)], [(1, 5)], [(0, 3), (1, 3)], [(1, 1)], [(0, 1), (1, 1)], [(0, 32)], [(0, 1)]]
 
 
-def shard(path: str, l0: int, l1: int) -> LlamaCppShard:
-    return LlamaCppShard(path, l0, l1, n_ctx=256, gpu_layers=0, threads=1, n_seq=2)
+def shard(path: str, l0: int, l1: int, draft_vocab: int = -1) -> LlamaCppShard:
+    return LlamaCppShard(path, l0, l1, n_ctx=256, gpu_layers=0, threads=1, n_seq=2, draft_vocab=draft_vocab)
 
 
 def talk(line: list[LlamaCppShard]) -> bytes:
@@ -81,24 +81,63 @@ def check(path: str) -> tuple[str, str]:
         [s.close() for s in line]
 
 
+def crowd(path: str, places: int = 8, words: int = 300) -> tuple[bool, str]:
+    """A busy line: long conversations, whichever are ready computed together, with wrong drafts that are taken back. Each one
+    gets the scores that it gets alone. (GLM 5.3 is left out: its tiny model looks at 4 words only, and a hair changes which.)"""
+    rng, at, got = np.random.default_rng(0), [0] * places, [[] for _ in range(places)]
+    e = LlamaCppShard(path, 0, -1, n_ctx=512 * places, gpu_layers=0, threads=1, n_seq=places)
+    alone = LlamaCppShard(path, 0, -1, n_ctx=512, gpu_layers=0, threads=1)
+    try:
+        texts, most, back = rng.integers(1, 100, (places, words)).astype(np.int32), min(e.max_draft, 8), 0
+        while min(at) < words:
+            jobs = []
+            for s in rng.permutation(places)[:rng.integers(1, places + 1)].tolist():
+                right = min(int(rng.integers(1, 6) if rng.random() < 0.8 else rng.integers(20, 80)), words - at[s])
+                wrong = rng.integers(1, 100, max(int(rng.integers(0, most + 2)) - right, 0))
+                if right:
+                    jobs.append((right, {"seq": s, "pos": at[s], "out": "a", "x": np.append(texts[s, at[s]:at[s] + right], wrong).astype(np.int32)}))
+                    back += len(wrong)
+            for (right, job), y in zip(jobs, e.run([j for _, j in jobs]) if jobs else []):
+                if isinstance(y, Exception):
+                    raise y
+                got[job["seq"]].append(y.reshape(-1, e.n_vocab)[:right].copy())
+                at[job["seq"]] += right
+        worst = 0.0
+        for text, y in zip(texts, got):
+            alone.reset(0)
+            want = np.concatenate([alone.run([{"seq": 0, "pos": p, "x": text[p:p + 7], "out": "a"}])[0].reshape(-1, e.n_vocab) for p in range(0, words, 7)])
+            worst = max(worst, float((((np.concatenate(y) - want) ** 2).sum(1) / (want ** 2).sum(1)).max()))
+        return worst < 1e-5, f"{places} conversations of {words} words together, {back} drafts taken back, error {worst:.0e}"
+    finally:
+        e.close(), alone.close()
+
+
 class Tok:
     """Words of the tiny models: numbers."""
+    ends, close = set(), None
     decode = staticmethod(lambda ids: " ".join(map(str, ids)))
-
-    def __call__(self, text):
-        return {"input_ids": [1 + b % 100 for b in text.encode()]}
+    encode = staticmethod(lambda text, start=True: [1 + b % 100 for b in text.encode()])
 
 
 async def serve(path: str, router: Router) -> tuple[bool, str]:
-    """An answer of three devices, then the audit of each: honest, it passes; with one part of its work wrong, it does not."""
+    """An answer of three devices, the last one proposing the next words if the model has a layer for that: the same as without.
+    Then the audit of each: honest, it passes; with one part of its work wrong, it does not."""
     whole = shard(path, 0, 0)
     n, cuts = whole.n_layer, [c for c, (*_, parts) in enumerate(whole.costs()[1:-1]) if parts and not any(ids for _, _, ids in parts)]
     whole.close()
     ends = [0, *([cuts[len(cuts) // 3], cuts[-1]] if len(cuts) > 1 else cuts), n]
-    line, auditor, pool, log = [shard(path, a, b) for a, b in zip(ends, ends[1:])], Auditor(path, threads=1), ThreadPoolExecutor(1), []
+    line, auditor, pool, log = [shard(path, a, b, 0) for a, b in zip(ends, ends[1:])], Auditor(path, threads=1), ThreadPoolExecutor(1), []
     try:
-        await router.generate(GenerateRequest(prompt="a line of machines", chat=False, max_tokens=40, temperature=0.8, seed=1), audit=log,
-                              chain=[LocalWorker(e, shard_info(e, "cpu", "m", "F32", 1.0, 2), pool) for e in line])
+        async def answer(audit=None) -> list[int]:
+            return (await router.generate(GenerateRequest(prompt="a line of machines", chat=False, max_tokens=40, temperature=0.8, seed=1), audit=audit,
+                                          chain=[LocalWorker(e, shard_info(e, "cpu", "m", "F32", 1.0, 2), pool) for e in line]))["token_ids"]
+
+        words = await answer(log)
+        drafts = sum(max(check_, 0) for *_, check_ in log[-1][3])
+        line[-1].close()
+        line[-1] = shard(path, ends[-2], n)
+        if words != await answer():
+            return False, "drafts change the answer"
         rng, caught = np.random.default_rng(1), 0
         for w, l0, l1, calls, _ in log:
             ok, why, _ = auditor.replay(l0, l1, calls)
@@ -114,7 +153,7 @@ async def serve(path: str, router: Router) -> tuple[bool, str]:
                 if auditor.replay(l0, l1, fake)[0]:
                     return False, f"layers {l0} to {l1} invent {part.name}, and pass"
                 caught += 1
-        return True, f"cut before {ends[1:-1]}, {len(log)} audits passed, {caught} inventions caught"
+        return True, f"cut before {ends[1:-1]}, {drafts} drafts checked, {len(log)} audits passed, {caught} inventions caught"
     finally:
         [e.close() for e in line]
         auditor.close()
@@ -132,13 +171,20 @@ def main():
     count = [v for v, _ in found].count
     print(f"\n{len(files)} models: {count('same')} answer the same once cut, {count('uncut')} cannot be cut, "
           f"{count('refused')} are not made to write word after word, {count('WRONG')} wrong\n")
-    failed, router = count("WRONG"), Router("qwen3.5-0.8b", slots=2)
-    router.model, router.tok, router.eos, router.max_ctx = "m", Tok(), set(), 128
+    failed, router = count("WRONG"), Router("qwen3.5-0.8b", slots=2, without=["adaptive"])
+    router.min_p = 0.0  # random weights are never sure of what comes next: their drafts are checked all the same
+    router.model, router.tok, router.max_ctx = "m", Tok(), 128
     for f in files:
         if name := GIANTS.get(Path(f).stem):
             ok, why = asyncio.run(serve(f, router))
             failed += not ok
             print(f"{'served' if ok else 'WRONG':8}{name:32}{why}")
+    names = GIANTS | {"gemma4-dense": "Gemma 4", "gpt-oss-moe": "gpt-oss"}  # they look at the last words only, through a window
+    busy = [f for f in files if Path(f).stem in names and "glm-dsa" not in f]
+    with ThreadPoolExecutor(4) as pool:
+        for f, (ok, why) in zip(busy, pool.map(crowd, busy)):
+            failed += not ok
+            print(f"{'busy' if ok else 'WRONG':8}{names[Path(f).stem]:32}{why}")
     sys.exit(failed > 0)
 
 

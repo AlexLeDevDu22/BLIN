@@ -1,12 +1,8 @@
 [
-  {"name": "Qwen3.5-0.8B", "by": "Alibaba", "layers": 24, "billions": 0.87, "status": "running"},
-  {"name": "Qwen3.5-4B", "by": "Alibaba", "layers": 32, "billions": 4.7, "status": "ready"},
-  {"name": "Qwen3.5-27B", "by": "Alibaba", "layers": 64, "billions": 27.8, "status": "ready"},
-  {"name": "Qwen3.5-397B", "by": "Alibaba", "layers": 60, "billions": 403, "status": "ready"},
-  {"name": "gpt-oss-120b", "by": "OpenAI", "layers": 36, "billions": 117, "status": "next"},
-  {"name": "Llama 3.3 70B", "by": "Meta", "layers": 80, "billions": 70.6, "status": "next"},
-  {"name": "Gemma 3 27B", "by": "Google", "layers": 62, "billions": 27.4, "status": "next"},
-  {"name": "Mistral Small 24B", "by": "Mistral AI", "layers": 40, "billions": 24, "status": "next"},
-  {"name": "DeepSeek-V3.2", "by": "DeepSeek", "layers": 61, "billions": 685, "status": "next"},
-  {"name": "Kimi K2.5", "by": "Moonshot AI", "layers": 61, "billions": 1027, "status": "next"}
+  {"name": "Kimi K3.1 Pro", "by": "Moonshot AI", "layers": 93, "gb": 1560, "status": "ready"},
+  {"name": "DeepSeek V4 Pro", "by": "DeepSeek", "layers": 61, "gb": 865, "status": "ready"},
+  {"name": "GLM 5.3", "by": "Z.ai", "layers": 78, "gb": 803, "status": "ready"},
+  {"name": "Qwen3.5-397B", "by": "Alibaba", "layers": 60, "gb": 431, "status": "ready"},
+  {"name": "DeepSeek V4 Flash", "by": "DeepSeek", "layers": 43, "gb": 160, "status": "ready"},
+  {"name": "Qwen3.5-0.8B", "by": "Alibaba", "layers": 24, "gb": 0.93, "status": "running"}
 ]

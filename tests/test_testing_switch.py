@@ -42,7 +42,7 @@ class Engine:
         pass
 
 
-worker.load_shard = lambda *a: (loads.append(a), (Engine(), "fake"))[1]
+worker.load_shard = lambda *a, **how: (loads.append(a), (Engine(), "fake"))[1]
 holder.load("m", "q", 0, 24)
 frame = {"seq": 0, "pos": 0, "n": 1, "out": "k", "dtype": "float16"}, np.zeros(1, np.int32).tobytes()
 holder.forward([frame])

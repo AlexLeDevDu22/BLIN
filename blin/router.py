@@ -31,12 +31,13 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, model_validator
 
-from blin.engines import MAX_DRAFT, MODELS, TOP_K, Spec
+from blin.engines import MAX_DRAFT, TOP_K, Spec
 from blin.links import Remote, digest
 from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
 from blin.worker import forward_frame, rounds
+from blin.words import words
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
 ANSWER, PER_PASS = 256, 2.5  # tokens of an answer, and of a pass, when a line is chosen: none of them is known yet
@@ -537,12 +538,8 @@ def shown(answer: str, stop: list[str]) -> tuple[str, bool]:
 
 
 class Router:
-    def __init__(self, model: str, wire: str = "float16", slots: int = 1, without=()):
-        from transformers import AutoTokenizer
-
-        self.model, self.wire = model, wire
-        self.tok = AutoTokenizer.from_pretrained(MODELS[model]["hf"])
-        self.eos = {self.tok.eos_token_id, self.tok.convert_tokens_to_ids("<|endoftext|>")}
+    def __init__(self, model: str, wire: str = "float16", slots: int = 1, without=(), quant: str = "Q8_0"):
+        self.model, self.wire, self.tok = model, wire, words(model, quant)
         self.workers: list[Worker] = []
         # who waits for a place: users in order, those whose answer has begun first (begun or not, rank, what wakes them,
         # what finds them a place); and the requests for one line or of the validator
@@ -550,7 +547,7 @@ class Router:
         self.others: list[tuple[asyncio.Future, Callable]] = []
         self.slots = slots  # requests a line carries at once, at least (blin/planner.py)
         self.max_ctx = 4096  # tokens per request, prompt and answer
-        self.waiting = 0  # user requests waiting for a chain: with one slot, synthetic traffic yields to them
+        self.waiting = 0  # requests of users that wait for a line
         self.on_failure = None  # callback(worker, error) when a worker fails a request
         self.trusted = lambda w: True  # whether a worker may serve user requests
         self.testing = True  # the validator's own requests, which a demo can switch off
@@ -684,7 +681,7 @@ class Router:
         key, now = tuple((id(w), w.shard["l0"]) for w in chain), time.perf_counter()
         until, times = self.paces.get(key, (-1e9, None))
         if now > until:  # measured times move slowly, and a choice among hundreds of lines asks for all of them
-            line, prof = self.line(chain), {"n_layer": chain[0].shard["n_layer"], "cuts": {w.shard["l1"]: w.gives for w in chain}}
+            line, prof = self.line(chain), {"n_layer": chain[0].shard["n_layer"], "cuts": {w.shard["l1"]: w.gives for w in chain}, "head_ctx_mib": "mtp" in self.on}
             times = stage_ms(line, prof), chain_ms(line, prof), pass_ms(line, prof, np.arange(1, MAX_SLOTS + 1))
             self.paces[key] = now + random.uniform(2, 6), times
         return times
@@ -761,8 +758,8 @@ class Router:
 
     def recall(self, text: str) -> Kept | None:
         """The longest conversation that this text goes on with and that a line still holds."""
-        end = len(text)
-        while (end := text.rfind(self.tok.eos_token, 0, end)) > 0:
+        end = len(text) if self.tok.close else 0
+        while end and (end := text.rfind(self.tok.close, 0, end)) > 0:
             if (c := self.kept.get(text[:end])) and c.alive():
                 return c
         return None
@@ -864,28 +861,28 @@ class Router:
 
     def text(self, req: GenerateRequest) -> str:
         """What the model reads. Each answer of a conversation follows what the model read before it, as when it wrote it
-        (the model's own template would take back its empty thoughts): a line that still holds the text goes on from there."""
+        (the model's own template may take back its empty thoughts): a line that still holds the text goes on from there."""
         if not req.chat:
             return req.prompt
         text, turn = "", []
         for m in req.messages or [Message(role="user", content=req.prompt)]:
             if m.role == "assistant":
-                text += m.content + self.tok.eos_token + "\n"
+                text += m.content
                 continue
             turn.append(m.model_dump())
             if m.role == "user":
-                text += self.tok.apply_chat_template(turn, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+                text += self.tok.chat(turn, more=bool(text))
                 turn = []
         return text
 
     def likely(self, options: list[str], row: np.ndarray) -> list[float]:
         """How likely each option is to be the next word, among the TOP_K words that the last device tells: 0 for one that is not."""
         ids, p = row[:TOP_K].astype(int), np.exp(row[TOP_K:2 * TOP_K] - row[TOP_K])
-        same = lambda o: [t for v in (o, " " + o) if len(t := self.tok(v, add_special_tokens=False)["input_ids"]) == 1]
+        same = lambda o: [t for v in (o, " " + o) if len(t := self.tok.encode(v, start=False)) == 1]
         return [round(float(p[np.isin(ids, same(o))].sum() / p.sum()), 6) for o in options]
 
     def encode(self, req: GenerateRequest) -> list[int]:
-        return self.tok(self.text(req))["input_ids"]
+        return self.tok.encode(self.text(req))
 
     async def generate(self, req: GenerateRequest, emit=None, audit: list | None = None, organic: bool = True,
                        chain: list[Worker] | None = None, want: list[int] | None = None) -> dict:
@@ -897,7 +894,7 @@ class Router:
         if len(text) > CHARS * self.max_ctx:  # before anything reads it
             raise HTTPException(400, f"this text is too long: a request holds {self.max_ctx} tokens")
         kept = self.recall(text) if organic and not chain and "cache" in self.on else None
-        ids = [*kept.ids, *self.tok(text[len(kept.text):])["input_ids"]] if kept else self.tok(text)["input_ids"]
+        ids = [*kept.ids, *self.tok.encode(text[len(kept.text):], start=False)] if kept else self.tok.encode(text)
         if req.max_tokens is None:
             req = req.model_copy(update={"max_tokens": max(self.max_ctx - len(ids), 1)})
         if len(ids) + req.max_tokens > self.max_ctx:  # before any miner sees it: a full context is not their fault
@@ -1139,7 +1136,7 @@ class Router:
             at, made, end = pos + n - len(drafts), [], False
             for i, row in enumerate(spec.topk):
                 tok = choose(row, req.temperature, seed, at + i, req.top_p)
-                end = tok in self.eos
+                end = tok in self.tok.ends
                 if end:
                     break
                 made.append(tok)
@@ -1213,10 +1210,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--model", default="qwen3.5-0.8b", choices=list(MODELS))
+    ap.add_argument("--model", default="qwen3.5-0.8b", help="see blin/weights.py")
+    ap.add_argument("--quant", default="Q4_0", help="as the workers: GGUF quantization, for a model of our list")
     ap.add_argument("--wire", default="float16", choices=["float16", "float32"])
     args = ap.parse_args()
-    uvicorn.run(make_app(Router(args.model, args.wire)), host=args.host, port=args.port, log_level="warning",
+    uvicorn.run(make_app(Router(args.model, args.wire, quant=args.quant)), host=args.host, port=args.port, log_level="warning",
                 ws_max_size=64 * 1024 * 1024, ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S, ws_per_message_deflate=False)
 
 

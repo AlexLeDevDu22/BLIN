@@ -8,12 +8,10 @@ dependencies = [
     "fastapi>=0.168.0",
     "gguf>=0.17",
     "huggingface-hub>=2.7.0",
-    "jinja2>=3.1",
+    "jinja2>=3.1.6",  # the ones before have holes in their sandbox, and the template of a model is code
     "numpy>=2.5.5",
     "pycryptodome>=3.23",
     "rich>=15",
-    "tokenizers>=0.23.3",
-    "transformers>=5.27",
     "uvicorn>=0.56.0",
     "websockets>=16.1",
 ]
@@ -29,12 +27,9 @@ build-backend = "hatchling.build"
 packages = ["blin"]
 
 [project.optional-dependencies]
-# float32 reference for tests/test_reference.py and the stage-1 benchmarks
+# float32 reference for tests/test_reference.py, tests/test_words.py and the stage-1 benchmarks
 reference = [
     "safetensors>=0.8.0",
     "torch>=2.15.0",
-]
-mlx = [
-    "mlx>=0.32.5",
-    "mlx-lm>=0.32.2",
+    "transformers>=5.27",
 ]

@@ -51,8 +51,8 @@ How each works, with its equations: [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 
 ## How it is measured
 
-- **Six devices** (`docker/compose.yml`): a gaming PC, a laptop, a phone, a tablet, a Raspberry Pi 5 and a Pi Zero, each
-  with its memory limit, its network delay (2 to 35 ms) and its upload speed. None can hold the model alone.
+- **Six devices** (`docker/compose.yml`): a workstation, two servers, two PCs and an old server, ten times slower than the
+  first, each with its memory limit, its network delay (2 to 35 ms) and its upload speed. None can hold the model alone.
 - **Real computing, real durations.** Every device runs the real engine, and each pass takes the time that the same pass
   was measured to take on a Raspberry Pi 5 or an M5 GPU ([MEASURES.md](MEASURES.md) §9), times the slowness of the device.
 - **One user**: ten questions (a chat, a story, a reasoning, code, French, a file to edit, an extraction, a translation, a
