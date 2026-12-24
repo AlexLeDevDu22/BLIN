@@ -57,7 +57,9 @@ from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
 PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
 RETRY_S = 60  # a device that failed is measured again after this long
-BACK_S = 20  # a machine whose connection broke may take its place again for so long, or for the time that its layers take to load
+BACK_S = 300  # a machine that vanished may take its place again for so long, or for the time that its layers take to load
+START_S = 30  # and a little longer when it is the validator that starts again
+SEEN = "unit_ms", "base_ms", "floor_ms", "engine_ms", "rtt_ms", "kb_ms", "up_ms", "load_ms", "slow", "at", "high", "addr"  # what we measured of it
 DROPS = 2  # times in an hour a device may let its line down; then it waits RETRY_S, twice as long each time
 MEASURED_S = 3600  # how long the speed a device had in service is remembered after it left
 LOCATED_S = 600  # where a device is on the network is measured again this often
@@ -166,7 +168,8 @@ class Validator:
     scores_file: Path | None = None
     relays = reports = None  # the only one of its network
     leaving = frozenset()
-    away: dict[str, tuple] = {}  # Worker.id -> a machine whose connection broke in service, until when its line waits
+    away: dict[str, tuple] = {}  # Worker.id -> a machine that vanished while it served, until when its line waits
+    saved = None  # what save_lines wrote last
 
     def __init__(self, a):
         self.a = a
@@ -295,6 +298,36 @@ class Validator:
             self.scores = {hk: Score(**s) for hk, s in json.loads(self.scores_file.read_text()).items()}
             for s in self.scores.values():
                 s.measured = s.measured if isinstance(s.measured, dict) else {"": s.measured}  # written before 24 December 2026
+
+    def load_lines(self):
+        """The machines that a validator which starts again expects."""
+        if self.scores_file and self.lines_file.exists():
+            d = json.loads(self.lines_file.read_text())
+            if d["model"] == [self.a.model, self.a.quant]:
+                self.lines = [[tuple(x) for x in line] for line in d["lines"]]
+                for id, (hello, shard, seen) in d["machines"].items():
+                    old = Worker(None, {**hello, "shard": shard})
+                    old.hotkey = id.split("/")[0]
+                    for k, x in seen.items():
+                        setattr(old, k, tuple(x) if isinstance(x, list) else x)
+                    if self.prof["moe"]:
+                        old.timing = Timing("moe")
+                    self.away[id] = old, time.time() + min(BACK_S, START_S + old.load_ms * self.to_load(shard["l0"], shard["l1"]) / 1000)
+
+    @property
+    def lines_file(self) -> Path:
+        return self.scores_file.with_name(self.scores_file.name.replace("scores", "lines"))
+
+    async def save_lines(self):
+        """Who holds what: a validator that starts again leaves everybody in place, or each machine would download other layers."""
+        held = {x for line in self.lines for x in line}
+        there = {w.id: w for w in self.router.workers if w.role == "serve" and (w.id, w.shard["l0"], w.shard["l1"]) in held}
+        if not self.scores_file or not self.router.chains() or self.saved == (now := (self.lines, {*there})):
+            return
+        self.saved, new = now, self.lines_file.with_suffix(".new")
+        d = {"model": [self.a.model, self.a.quant], "lines": self.lines,
+             "machines": {id: (w.hello, w.shard, {k: getattr(w, k) for k in SEEN}) for id, w in there.items()}}
+        await asyncio.to_thread(lambda: (new.write_text(json.dumps(d)), new.replace(self.lines_file)))
 
     def save(self):
         if self.scores_file:
@@ -447,7 +480,7 @@ class Validator:
         back = await self.back(w, hello.get("shard"))
         if not back and self.relays and hello.get("moves") and not s.banned and (url := self.relays.home(w.id, hello.get("mem_mib") or 0)):
             return await self.go(w, url)
-        self.event(f"{w.name} is back (uid {s.uid}), with its layers" if back else f"{w.name} joined (uid {s.uid}): "
+        self.event(f"{w.name} is back (uid {s.uid}) and takes its place again" if back else f"{w.name} joined (uid {s.uid}): "
                    f"{hello.get('device')}, {hello.get('cpus')} CPU, {hello.get('mem_mib')} MiB for BLIN", "join", uid=w.uid)
         self.replan.set()
         try:
@@ -551,28 +584,33 @@ class Validator:
         return next((i for i, line in enumerate(self.lines) if w.shard and (w.id, w.shard["l0"], w.shard["l1"]) in line), None)
 
     def awaited(self) -> set[str]:
-        """The machines whose connection broke a moment ago: their lines wait for them."""
+        """The machines that vanished a moment ago: their lines wait for them."""
         return {id for id, (_, until) in self.away.items() if time.time() < until}
 
     async def back(self, w: Worker, shard: dict | None) -> bool:
-        """A connection that breaks for a moment costs a moment: the machine still holds its part of the model, hundreds of GB for a
-        giant, and takes its place again. The break counts all the same (drop): it has to prove itself again, or whoever is asked
-        for a layer that it skipped would only have to hang up."""
+        """A machine that vanished has a part of the model on its disk, hundreds of GB for a giant, or even in its memory still: it
+        gets the same place, without being measured. The break counts all the same (drop): it has to prove itself again, or whoever
+        is asked for a layer that it skipped would only have to hang up. shard: what it says it holds."""
         old, until = self.away.get(w.id, (None, 0.0))
         self.away = {id: a for id, a in self.away.items() if id != w.id}  # its line waits no more, whatever comes next
-        if not shard or w.role != "new" or time.time() > until or (line := self.place(old)) is None:
+        if w.role != "new" or time.time() > until or (line := self.place(old)) is None:
             return False
+        want = l0, l1, slots = old.shard["l0"], old.shard["l1"], old.shard["n_seq"]
         try:
-            self.check_shard(w, shard, old.shard["l0"], old.shard["l1"], old.shard["n_seq"])
-        except ValueError:  # it holds something else by now
+            self.check_shard(w, shard or {}, *want)
+        except ValueError:  # it starts again, or holds something else by now
+            shard = None
+        if not shard and shard_mib(self.prof, l0, l1, slots) + self.prof["overhead_mib"] > (w.hello.get("mem_mib") or 0):
             return False
-        for k in ("unit_ms", "base_ms", "floor_ms", "engine_ms", "rtt_ms", "kb_ms", "up_ms", "load_ms", "slow", "most", "timing",
-                  "at", "high", "trips", "located"):
-            setattr(w, k, getattr(old, k))
-        w.addr = old.addr and w.addr  # its port did not open
-        for seq in range(shard["n_seq"]):  # the answers it was making went on elsewhere
-            await w.forget(seq)
-        w.set_shard(shard, role="serve")
+        for k in (*SEEN, "most", "timing", "trips", "located"):
+            setattr(w, k, getattr(old, k) if k != "addr" else old.addr and w.addr)  # None: its port did not open
+        if shard:
+            for seq in range(slots):  # the answers it was making went on elsewhere
+                await w.forget(seq)
+            w.set_shard(shard, role="serve")
+        else:
+            w.role = "loading"
+            asyncio.create_task(self.reassign(w, want))
         w.line = line
         return True
 
@@ -791,6 +829,10 @@ class Validator:
             except TimeoutError:
                 pass
             await asyncio.sleep(1.0)  # devices that join together are planned together
+            try:
+                await self.save_lines()
+            except OSError as e:  # a full disk: the network works without this file
+                self.event(f"the lines could not be saved: {e}", "warn")
             if self.paused:
                 await self.empty()
                 continue
@@ -1590,6 +1632,11 @@ class Validator:
         if self.a.public_url and not self.reports:
             ok = await self.chain(lambda c: common.publish_url(c, self.wallet, self.a.public_url))
             self.event(f"public address {self.a.public_url} {'is' if ok else 'could NOT be written'} on chain")
+        try:
+            self.load_lines()  # now that they can come back
+        except Exception as e:  # written by another version: the lines are made again
+            self.lines, self.away = [], {}
+            self.event(f"the last lines could not be read: {type(e).__name__} {e}", "warn")
         for coro in ((self.reports or self.relays).loop(), self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(),
                      *(self.audit_loop() for _ in range(AHEAD))):
             asyncio.create_task(coro)

@@ -3,6 +3,7 @@
 
 import asyncio
 import sys
+import tempfile
 import time
 from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
@@ -71,9 +72,9 @@ async def main():
     v.replay = replay
     loop, tasks, holders = asyncio.get_running_loop(), {}, {"a": worker.Holder(), "b": worker.Holder()}
 
-    async def connect(name, shard=None):
-        w, pool = Worker(Pipe(), {"name": name, "mem_mib": 1300}), ThreadPoolExecutor(1)
-        w.uid = w.hotkey = name
+    async def connect(name, shard=None, mem=1300):
+        w, pool = Worker(Pipe(), {"name": name, "mem_mib": mem, "part": "card1"}), ThreadPoolExecutor(1)
+        w.uid, w.hotkey = name, f"key of {name}"
         known = await v.back(w, unpack(pack({"shard": shard}))[0]["shard"])
         tasks[name] = asyncio.create_task(v.router.pump(w)), asyncio.create_task(worker.session(
             w.ws, holders[name], lambda fn, *args: loop.run_in_executor(pool, fn, *args)))
@@ -121,14 +122,48 @@ async def main():
     assert res["tokens"] == 8 and len(loads) == before and w.unit_ms > 0
     assert v.score(w).streak == 0 and len(v.score(w).drops) == 1, "whoever hangs up has to prove itself again"
 
-    # not with other layers, nor too late: then its line is made again
-    for shard, late in ({**holders[w.name].info, "l1": 3}, 0), (None, 0), (holders[w.name].info, 60):
+    # one that starts again loads the same layers, which are on its disk: nobody measures it, nor gives it others
+    info = holders[w.name].info
+    for shard in (None, {**info, "l1": 3}):
+        v.scores.clear()  # the third break in an hour, it waits: tests/test_attacks.py
+        await hang_up(w)
+        known, w = await connect(w.name, shard)
+        assert known and w.role == "loading", events[-3:]
+        while w.role == "loading":
+            await asyncio.sleep(0.01)
+        assert w.role == "serve" and loads[before:] == [(info["l0"], info["l1"])] and v.lines == lines, events[-3:]
+        assert [x.name for x in v.router.chains()[0]] == [x.name for x in line]
+        w.load_ms, before = 1e3, len(loads)
+
+    # not too late, nor with too little memory left: then its line is made again
+    for late, mem in (600, 1300), (0, 200):
+        v.scores.clear()
         await hang_up(w)
         v.away = {id: (x, until - late) for id, (x, until) in v.away.items()}
-        known, w = await connect(w.name, shard)
-        assert not known and not v.away and w.role == "new", events[-3:]
-        w.set_shard(holders[w.name].info, role="serve")
+        known, w = await connect(w.name, mem=mem)
+        assert not known and not v.away and w.role == "new" and len(loads) == before, events[-3:]
+        w.set_shard(info, role="serve")
         w.line, w.load_ms = 0, 1e3
+
+    # the validator starts again: everybody is where it was
+    with tempfile.TemporaryDirectory() as d:
+        v.scores_file = Path(d) / "scores-733.json"
+        await v.save_lines()
+        v.save()
+        pair, was = v.router.workers[:], [(x.id, x.unit_ms, x.shard["l0"]) for x in v.router.workers]
+        for x in pair:
+            await hang_up(x)
+        v.lines, v.away, v.scores = [], {}, {}
+        v.load()
+        v.load_lines()
+        assert v.lines == lines and v.awaited() == {x.id for x in pair}
+        assert [(await connect(x.name, holders[x.name].info))[0] for x in pair] == [True, True], events[-3:]
+        assert [(x.id, x.unit_ms, x.shard["l0"]) for x in v.router.workers] == was and len(loads) == before
+        assert (await v.router.generate(GenerateRequest(prompt="hi", max_tokens=8)))["tokens"] == 8
+        v.a.quant, v.lines, v.away = "Q4_0", [], {}
+        v.load_lines()
+        assert not v.lines and not v.away, "the lines of another model"
+        v.a.quant, v.lines, v.scores_file = QUANT, lines, None
 
     # all of them within seconds: our own network broke, and nobody has anything to prove again
     v.scores.clear()

@@ -276,7 +276,7 @@ machine whose numbers do not match its digest, or that does not show them, loses
   the hotkey for 10 min × 2^(failures − 1). The validator replans the lines without it, and remembers it after a restart.
 - **A device that lets its line down** (it leaves with work to do, breaks an answer, or cannot load the layers it said it had
   the memory for) starts its probation again. From the third time in an hour it also waits before it gets layers again: 1 min, then
-  2, 4... up to an hour. One that comes back within seconds takes its place in the line again, but not its record: whoever is asked
+  2, 4... up to an hour. One that comes back soon takes its place in the line again, but not its record: whoever is asked
   for a layer that it skipped would only have to hang up. When all the devices vanish within seconds, it is the validator's own
   network that went, and nobody is blamed.
 - **Speed is measured, not believed.** The validator times each device itself before it gives it layers, then in service:
@@ -329,7 +329,7 @@ brackets are its own tests.
 | Look faster than it is: slow down once in place, report small times, come back to be measured again | The validator's own clock; the speed in service counts, and is remembered for an hour | `tests/test_attacks.py` (`look_fast`), `tests/test_assign.py` |
 | Claim more memory than it has | It fails to load, earns nothing, and waits longer each time | `tests/test_attacks.py` (`lie_about_memory`) |
 | Slow down a line of small devices, to harm them | A line below 0.8 × the speed its plan promised, for 10 s, is cut again | `tests/test_attacks.py` (`slow_a_line`) |
-| Churn: join and leave to have the others move their layers | When a device leaves, only its line is made again, unless more is worth a lot; nobody moves for a newcomer that no line wants; leaving counts even while it loads its layers. A line waits 20 s at most for a machine that vanished, and the third time in an hour it does not wait | `tests/test_attacks.py` (`churn`, `abort`), `tests/test_assign.py` |
+| Churn: join and leave to have the others move their layers | When a device leaves, only its line is made again, unless more is worth a lot; nobody moves for a newcomer that no line wants; leaving counts even while it loads its layers. A line waits for a machine that vanished no longer than its layers take to load, and the third time in an hour it does not wait | `tests/test_attacks.py` (`churn`, `abort`), `tests/test_assign.py` |
 | Get an honest device banned, with texts that suit no chip | A small error counts on our own questions only; tokens that look alike are left out of the measure | `tests/test_attacks.py` (`frame`), `tests/test_audit.py` |
 | Serve an impostor validator | Both sides prove their hotkey; a device obeys nobody before that, and serves only a validator with a permit. The phone app checks the https address that its validator wrote on chain | `tests/test_attacks.py` (`impostor`) |
 | Go offline mid-generation | Failover to another line from the tokens already made. A device that goes silent without leaving is left after 5 s without a pong | `tests/test_subnet.py`, `tests/test_silent.py` |
@@ -375,7 +375,7 @@ changed gets around it; the limit on the pay does not care).
 | `SURE` | 2 × `LIGHT_SHARED` | beyond, no doubt is left: a failure at once |
 | `PARTS` | 64 | machines that one key may connect: the graphics cards of a server, or several computers. Each is measured, placed and paid for its own work, and they share the reputation of the key |
 | `DROPS`, `RETRY_S` | 2 in an hour, 60 s | how often a device may let its line down before it waits, and the first wait, which doubles |
-| `BACK_S` | 20 s | how long a line waits for a machine whose connection broke, and never longer than its layers take to load |
+| `BACK_S` | 5 min | how long a line waits for a machine that vanished, and never longer than its layers take to load |
 | `STINT_MS` | 5 s of work | what it takes to measure a device in service: much shorter, and the network's jitter shows |
 | `MEASURED_S` | 1 hour | how long the speed of a device that left is remembered |
 | `SAG`, `SAG_S` | 0.8, 10 s | a line that lost more than a fifth of its speed, for more than a moment, is cut again |
