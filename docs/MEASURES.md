@@ -462,7 +462,7 @@ things a device sends is caught:
 | GLM 5.3 | 1 vector | before layers 1, 2, 6, 10, …: the layers between share the choice of what they attend to |
 | DeepSeek V4 | 4 vectors | before every layer from the fourth on: the first three choose their experts by the word itself |
 | Kimi K3.1 | 1 vector, plus one per finished block of layers | before every layer |
-| DeepSeek V4.1 | 4 vectors, or many small tables | before some layers |
+| DeepSeek V4.1 | 4 vectors, and in its second half one row of the memory that its layers share | between the layers that share a memory, and every four layers in its second half |
 | Mistral Large 4 | 1 vector | before some layers |
 
 **Cost.** Same speed as our previous engine within 3 % on Qwen3.5-0.8B, on the GPU and on the CPU. A machine opens a model with
@@ -483,6 +483,8 @@ A pass takes 1.7 ms more, whatever the number of layers.
 - For one token, a layer takes about what its memory needs to be read (0.23 GB: 1.5 ms).
 - Tokens share little, because each one goes through its own experts: three together cost 2.6 times one. Sharing starts for good
   beyond 64 tokens. So a line of giants gains little from drafts when it is full, and much when it waits for the network.
+- A layer of DeepSeek V4.1 Flash reads twice as much (7.6 GB, 0.46 GB for a word) and takes 2.6 to 3.0 ms for a word, where twice the
+  time above is 2.7. For 24 words of 8 conversations it takes 38 ms, where twice the time of V4 Flash is 50.
 - The output head takes 0.7 of a layer, and the layer that drafts 2.5 more. On Qwen3.5-0.8B both take 16.
 - These are the best times of each shape: with a nearly full memory, a pass now and then waits 50 to 150 ms for the system.
 

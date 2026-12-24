@@ -41,8 +41,8 @@ PIECES = re.compile(r"-00001-of-(\d{5})\.gguf$")
 BLOCK = 8 << 20  # what one request downloads
 SPARE = 2 << 30  # bytes of the disk that stay free
 AT_ONCE = 8  # requests
-# One row per word of the vocabulary: for the two ends of a line. The other weights that belong to no layer are small, and every
-# machine has them (llama_blin_is_table)
+# One row per word of the vocabulary: for the first machine of a line, and for the last one those that may be its output head. The
+# other weights that belong to no layer are small, and every machine has them (llama_blin_is_table)
 TABLES = {"token_embd.weight", "output.weight", "per_layer_token_embd.weight", "value_embd.weight", "position_embd.weight", "token_types.weight"}
 
 
@@ -156,7 +156,7 @@ def needed(tensors: list, n_layer: int, l0: int, l1: int) -> list[tuple[int, int
     def wanted(name: str) -> bool:
         if m := re.match(r"blk\.(\d+)\.", name):
             return l0 <= int(m[1]) and (int(m[1]) < l1 or l1 >= n_layer)
-        return name not in TABLES or l0 < l1 and (l0 == 0 or l1 >= n_layer)
+        return name not in TABLES or l0 < l1 and (l0 == 0 and name != "output.weight" or l1 >= n_layer and name in ("token_embd.weight", "output.weight"))
     return [(a, b) for name, a, b in tensors if wanted(name)]
 
 

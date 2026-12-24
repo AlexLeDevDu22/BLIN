@@ -1,6 +1,6 @@
 """Draws a network of large machines over the Earth that runs a giant, simulated (scripts/scale.py): docs/perf/world.jpg.
 
-    uv run python scripts/scale.py world --model kimi-k3.1-pro glm-5.3 deepseek-v4-pro --devices 100 1000 10000 100000 --out docs/perf/world.json
+    uv run python scripts/scale.py world --model kimi-k3.1-pro glm-5.3 deepseek-v4.1-flash deepseek-v4-pro --devices 100 1000 10000 100000 --out docs/perf/world.json
     uv run python scripts/video/world.py
 """
 import asyncio

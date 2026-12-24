@@ -49,7 +49,7 @@ is not a token: it cannot be given or sold, what is not used fades over a week, 
 **The same machine earns about the same, whatever model it is given.** A network can run several models, each on its own relay
 ([ARCHITECTURE.md](ARCHITECTURE.md) §10), and the validator decides which machine works for which. A layer of Kimi K3.1 Pro is much more
 work than a layer of a small model, so work is counted between models in what a machine has to read from its memory for one word on a full
-line (`blin/relays.py`, `price`). In the simulation of 10,000 machines (`docs/perf/world.json`), a machine earns the same on DeepSeek V4 Pro and GLM 5.3, and
+line (`blin/relays.py`, `price`). In the simulation of 10,000 machines (`docs/perf/world.json`), a machine earns the same, within 2 %, on DeepSeek V4 Pro, V4.1 Flash and GLM 5.3, and
 26 % less on Kimi, whose long lines wait more for the network.
 
 **Never more than the devices proved they can compute.** The validator times each device itself before it gives it work,

@@ -118,6 +118,7 @@ The largest open models are all mixtures of experts: a token reads a few of thei
 | Kimi K3.1 Pro | 1,560 GB | 135 GB | 19 | 4 | 15 to 67 KB |
 | DeepSeek V4 Pro | 865 GB | 38 GB | 11 | 2 | 30 KB |
 | GLM 5.3 | 803 GB | 42 GB | 10 | 2 | 6 KB |
+| DeepSeek V4.1 Flash | 507 GB, 209 of them on a disk | 12 GB | 5 | 1 | 21 to 34 KB |
 | DeepSeek V4 Flash | 160 GB | 10 GB | 2 | 1 | 17 KB |
 
 | ID | Finding / technique | State |
@@ -158,6 +159,7 @@ of an M5 ([MEASURES.md](MEASURES.md) §12).
 | H5 | **The draft layer of the giants**: DeepSeek V4 and GLM 5.3 come with a layer that guesses the next words. The last machine of a line runs it; the others only compute more words per pass | same words with and without it, same guesses whether the model is cut or not. The makers of drafters publish 3.8 to 5.1 words per pass for GLM 5.3; we count 2.1, what we measure on our small model | ✅ on tiny copies of these models; 🔜 real weights |
 | H6 | **Words taken back in models that see through a window** (Gemma, gpt-oss, Ergo): the memory of the window forgot words that a refused guess brings back into sight | was a fault, not a cost: the scores of the next word were off by up to 15 %, now by 0.1 % | ✅ |
 | H7 | **Drafters for the models that have no draft layer** (Kimi K3.1, Ergo): DSpark, published by their makers or others, read the last layers only, so they fit on the last machine | 3.9 words per pass for Kimi (*published*). But a pass of five words computes four times what one word does: for one person, 0.39 → 0.18 s per word on 19 cards, 0.22 → 0.18 on 4 workstations, and nothing on a full line (*modeled*) | 🔜 |
+| H8 | **A memory that twenty layers share** (DeepSeek V4.1 Flash): the second half of the model reads one memory, so one machine had to hold it all, 148 GB. Now each group of four layers may keep its own copy, and the row of each new word travels with its states. Its table of 209 GB is read on the disk of the first machine | cut in 9 places instead of 5, for 0.6 KB more per word: cards of 96 GB are enough, five of them. The same bits | ✅ checked on a tiny copy of its structure |
 
 ## 3. The orchestrator: who does what
 

@@ -2,6 +2,7 @@
 
     uv run python tests/test_site.py      # needs Node
 """
+import itertools
 import json
 import re
 import subprocess
@@ -31,6 +32,7 @@ out.land = LAND; out.hop = HOP; out.fits = Object.fromEntries(Object.keys(MACHIN
 console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
 HOP, FITS, LAND = M.pop("hop"), M.pop("fits"), M.pop("land")
 FILES = {"kimi": "kimi-k3.1-pro", "deepseek": "deepseek-v4-pro", "glm": "glm-5.3"}
+FLASH = "deepseek-v4.1-flash"  # on the documents only: a large workstation holds it alone, with a part on its disk
 
 
 def test_model():
@@ -135,16 +137,30 @@ def test_land():
     assert sum(near) / len(near) > 0.98, f"{len(near) - sum(near)} cities in the sea"
 
 
+def in_line(prof: dict, lends: float) -> int:
+    """How many machines that lend so many GB hold a model that is only cut in some places. 0: a piece is too large for them."""
+    gb, at, many = [0, *itertools.accumulate(x * 1.048576e-3 for x in prof["layer_mib"])], 0, 0
+    while at < prof["n_layer"]:
+        ends = [i for i in range(at + 1, prof["n_layer"] + 1) if (i == prof["n_layer"] or prof["cuts"][i]) and gb[i] - gb[at] <= lends]
+        if not ends:
+            return 0
+        at, many = ends[-1], many + 1
+    return many
+
+
 def test_giants_doc():
+    lends = {"studio": 460, "mini": 115, "gpu": 88, "gaming": 29}  # site/public/giants.js
+    p = giants()[FLASH]
+    assert f"The other {sum(p['layer_mib'], p['embed_mib'] + p['head_mib']) * 1.048576e-3:.0f} GB go in the memory" in GIANTS and f"507 GB | {sum(p['reads_mib']) * 1.048576e-3:.0f} GB | {p['n_layer']} |" in GIANTS
     for k, m in M.items():
         assert f"[{m['name']}](" in GIANTS and re.search(rf"\| {m['size']:,} GB \| {m['read']:.0f} GB \| {m['layers']} \|", GIANTS), k
     for i, kind in enumerate(("studio", "mini", "gpu", "gaming")):
         row = [r for r in GIANTS.splitlines() if r.startswith("| ") and "GB/s |" in r][i]
-        assert row.endswith("| " + " | ".join(str(m["need"][kind]) for m in M.values()) + " |"), row
+        assert row.endswith("| " + " | ".join(str(m["need"][kind]) for m in M.values()) + f" | {in_line(giants()[FLASH], lends[kind]) or 'too small'} |"), row
     rows = re.findall(r"^\| ([\d,]+) \| (.+?) \| ([\d,]+) \| ([\d,]+) \| ([\d.]+) (million|billion) \| ([\d.]+) \| ([\d.]+) \|$", GIANTS, re.M)
-    assert len(rows) == 9
+    assert len(rows) == 12
     for n, name, lines, people, tokens, unit, full, alone in rows:
-        r = next(r for r in WORLD if r["model"] == FILES[next(k for k, m in M.items() if m["name"] == name)] and f"{r['devices']:,}" == n)
+        r = next(r for r in WORLD if r["model"] == ({m["name"]: FILES[k] for k, m in M.items()} | {"DeepSeek V4.1 Flash": FLASH})[name] and f"{r['devices']:,}" == n)
         assert (lines, people) == (f"{r['lines']:,}", rounded(r["users at once"])), (n, name, r)
         assert abs(r["tok_s"] * 86400 / {"million": 1e6, "billion": 1e9}[unit] / float(tokens) - 1) < 0.02, (n, name, r)
         assert (float(full), float(alone)) == (r["tok_s per user, all places taken"], r["tok_s of a user alone"]), (n, name, r)

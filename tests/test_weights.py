@@ -126,6 +126,11 @@ try:
     assert W.layers(facts) == 24 and len(facts[W.WORDS]) > 200_000
     assert on_disk() < .05 * size, f"{on_disk() / 1e6:.0f} MB to read a table"
 
+    # ---- the tables: the one of 209 GB of DeepSeek V4.1 Flash is for the first machine only ----
+    names = ["token_embd.weight", "per_layer_token_embd.weight", "blk.0.x", "blk.1.x", "output_norm.weight", "output.weight"]
+    gets = lambda l0, l1: [names[a] for a, _ in W.needed([(n, i, i + 1) for i, n in enumerate(names)], 2, l0, l1)]
+    assert gets(0, 1) == names[:3] + names[4:5] and gets(1, 2) == [names[0], *names[3:]] and gets(0, 2) == names and gets(0, 0) == names[4:5]
+
     # ---- some layers: nothing else comes, and they compute as the whole model does ----
     said = []
     path = W.gguf_path(model, span=(8, 12), told=lambda *v: said.append(v))

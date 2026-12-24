@@ -571,10 +571,10 @@ index ce37687..e3f5f31 100644
      std::vector<llm_graph_fused_node> fused_nodes;
  
 diff --git a/src/llama-hparams.h b/src/llama-hparams.h
-index bc93fe5..d329ebb 100644
+index bc93fe5..20650db 100644
 --- a/src/llama-hparams.h
 +++ b/src/llama-hparams.h
-@@ -74,6 +74,20 @@ struct llama_hparams {
+@@ -74,6 +74,21 @@ struct llama_hparams {
      uint32_t n_layer_nextn = 0;
      uint32_t n_layer_decision = 0; // trailing blocks that form the decision head
  
@@ -584,6 +584,7 @@ index bc93fe5..d329ebb 100644
 +    int32_t blin_draft_vocab = 0;
 +    int32_t blin_n_vocab = 0;
 +    bool    blin_cpu = false;
++    bool    blin_on_disk = false;  // the largest table of the input is read there, row by row
 +    bool blin_first() const { return blin_l0 <= 0; }
 +    bool blin_last()  const { return blin_l1 < 0 || blin_l1 >= (int32_t) n_layer(); }
 +    bool blin_whole() const { return blin_first() && blin_last(); }
@@ -596,7 +597,7 @@ index bc93fe5..d329ebb 100644
      // per-token adapter selection. -1 when the model has no such layer.
      int32_t  router_layer = -1;
 diff --git a/src/llama-kv-cache-dsv4.cpp b/src/llama-kv-cache-dsv4.cpp
-index 93ff4cf..024d0d0 100644
+index 93ff4cf..60f313f 100644
 --- a/src/llama-kv-cache-dsv4.cpp
 +++ b/src/llama-kv-cache-dsv4.cpp
 @@ -1,6 +1,7 @@
@@ -627,6 +628,15 @@ index 93ff4cf..024d0d0 100644
          sinfos.push_back(std::move(sinfo));
      }
  
+@@ -882,7 +879,7 @@ static llama_kv_cache_dsv4_context::comp_plan dsv4_build_reserve_comp_plan(
+     // worst case over every seq split: sum of per-seq ceil(tokens/ratio) is at
+     // most floor(n_tokens/ratio) + n_seqs
+     const uint32_t n_seqs = std::max<uint32_t>(1, ubatch.n_seqs);
+-    const size_t n_blocks = (size_t) ubatch.n_tokens/ratio + n_seqs;
++    const size_t n_blocks = ratio == 1 ? ubatch.n_tokens : (size_t) ubatch.n_tokens/ratio + n_seqs;
+ 
+     const uint64_t state_rows = (uint64_t) state_size*n_stream;
+     const size_t n_persist = (size_t) std::min<uint64_t>(ubatch.n_tokens, state_rows);
 @@ -923,10 +920,12 @@ llama_dsv4_comp_state::llama_dsv4_comp_state(
                   uint32_t   state_size,
                   uint32_t   n_embd_state,
@@ -756,7 +766,36 @@ index 93ff4cf..024d0d0 100644
  ggml_tensor * llama_dsv4_comp_state::cpy_kv(ggml_context * ctx, ggml_tensor * cur, ggml_tensor * idxs, int32_t il) const {
      return ggml_set_rows(ctx, get_kv_all(ctx, il), cur, idxs);
  }
-@@ -1402,19 +1417,19 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
+@@ -1309,6 +1324,12 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
+     const uint32_t n_layer = model.hparams.n_layer();
+     comp_read.assign(n_layer, -1);
+     comp_il_src.resize(n_layer);
++    // BLIN: where a machine may start, at a top-k source, a mirror as well: the row of each word comes with its states. Two words
++    // to a row (ratio 2) do not cross
++    const auto near = [&](int32_t a, int32_t b) {
++        return (!offload || model.dev_layer(a) == model.dev_layer(b)) &&
++               (model.hparams.dsv4_compress_ratios[b] != 1 || model.hparams.dsv41_topk_src[a] == model.hparams.dsv41_topk_src[b]);
++    };
+     for (uint32_t il = 0; il < n_layer; ++il) {
+         const int32_t src = is_v41 ? model.hparams.dsv41_kv_src[il] : (int32_t) il;
+         comp_il_src[il] = src >= 0 ? src : (int32_t) il;
+@@ -1316,13 +1337,13 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
+             continue;
+         }
+         comp_read[il] = src;
+-        if (src == (int32_t) il || !offload || model.dev_layer(src) == model.dev_layer(il)) {
++        if (src == (int32_t) il || near(src, il)) {
+             continue;
+         }
+         // the first layer of this source on this device holds the mirror
+         comp_read[il] = il;
+         for (int32_t j = src + 1; j < (int32_t) il; ++j) {
+-            if (comp_read[j] == j && comp_il_src[j] == src && model.dev_layer(j) == model.dev_layer(il)) {
++            if (comp_read[j] == j && comp_il_src[j] == src && near(j, il)) {
+                 comp_read[il] = j;
+                 break;
+             }
+@@ -1402,19 +1423,19 @@ llama_kv_cache_dsv4::llama_kv_cache_dsv4(
  
      csa_state = std::make_unique<llama_dsv4_comp_state>(
              model, no_alloc, offload, unified_compressed, n_seq_max, ratio_csa, csa_state_size,
@@ -779,7 +818,7 @@ index 93ff4cf..024d0d0 100644
  
      // DSV4 attention reads compressed-K / compressor-state rows that the current
      // graph does not necessarily overwrite; uninitialized buffer contents would
-@@ -2228,13 +2243,13 @@ llama_kv_cache_dsv4_context::llama_kv_cache_dsv4_context(
+@@ -2228,13 +2249,13 @@ llama_kv_cache_dsv4_context::llama_kv_cache_dsv4_context(
      ubatches(std::move(ubatches)),
      plans_csa(dsv4_build_comp_plans(this->ubatches, kv->get_csa_state()->get_ratio(), kv->get_csa_state()->is_overlap(), true,
                  kv->get_csa_state()->get_state_size(), kv->get_csa()->get_size(), kv->get_csa_state()->get_n_stream(),
@@ -796,7 +835,7 @@ index 93ff4cf..024d0d0 100644
      ctx_raw(std::make_unique<llama_kv_cache_dsv4_raw_context>(
                  kv->get_raw(),
                  std::move(sinfos_raw_base_write),
-@@ -2427,7 +2442,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
+@@ -2427,7 +2448,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
  
      reserve_plan_csa = dsv4_build_reserve_comp_plan(
              ubatch, csa_state->get_ratio(), csa_state->is_overlap(),
@@ -805,7 +844,7 @@ index 93ff4cf..024d0d0 100644
  
      return reserve_plan_csa;
  }
-@@ -2441,7 +2456,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
+@@ -2441,7 +2462,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
  
      reserve_plan_hca = dsv4_build_reserve_comp_plan(
              ubatch, hca_state->get_ratio(), hca_state->is_overlap(),
@@ -814,7 +853,7 @@ index 93ff4cf..024d0d0 100644
  
      return reserve_plan_hca;
  }
-@@ -2455,7 +2470,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
+@@ -2455,7 +2476,7 @@ const llama_kv_cache_dsv4_context::comp_plan & llama_kv_cache_dsv4_context::get_
  
      reserve_plan_lid = dsv4_build_reserve_comp_plan(
              ubatch, lid_state->get_ratio(), lid_state->is_overlap(),
@@ -1066,7 +1105,7 @@ index d076412..841987d 100644
          const bool is_matmul_weight = is_matmul && tn.suffix != nullptr && strcmp(tn.suffix, "weight") == 0 && !(flags & TENSOR_NO_SCALE);
          const bool is_matmul_scale  = is_matmul && tn.suffix != nullptr &&
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index f2a21cd..5dce7ae 100644
+index f2a21cd..76262df 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -1,6 +1,7 @@
@@ -1111,7 +1150,22 @@ index f2a21cd..5dce7ae 100644
          auto * dev = devices.at(layer_gpu).dev;
          LLAMA_LOG_DEBUG("load_tensors: layer %3d assigned to device %s, is_swa = %d\n", il, ggml_backend_dev_name(dev), is_swa);
          return {dev, &pimpl->gpu_buft_list.at(dev)};
-@@ -2029,7 +2038,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2015,9 +2024,12 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+     ml.done_getting_tensors();
+ 
+     if (per_layer_tok_embd && ml.lazy.has(per_layer_tok_embd)) {
+-        LLAMA_LOG_INFO("%s: enabling prefetch for '%s'\n", __func__, per_layer_tok_embd->name);
++        hparams.blin_on_disk = true;
++        if (!llama_blin_is_ghost(per_layer_tok_embd)) {
++            LLAMA_LOG_INFO("%s: enabling prefetch for '%s'\n", __func__, per_layer_tok_embd->name);
+ 
+-        can_prefetch.insert(per_layer_tok_embd);
++            can_prefetch.insert(per_layer_tok_embd);
++        }
+     }
+ 
+     // populate tensors_by_name
+@@ -2029,7 +2041,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
  
      load_prec_policy(ml);
  
@@ -1120,7 +1174,7 @@ index f2a21cd..5dce7ae 100644
      pimpl->mappings.reserve(ml.mappings.size());
  
      // create the backend buffers
-@@ -2175,6 +2184,12 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2175,6 +2187,12 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
  
      // load tensor data
      for (auto & [ctx, bufs] : ctx_bufs) {
@@ -1133,7 +1187,7 @@ index f2a21cd..5dce7ae 100644
          if (!ml.load_all_data(ctx, bufs, use_mlock ? &pimpl->mlock_mmaps : NULL, params.progress_callback, params.progress_callback_user_data)) {
              return false;
          }
-@@ -2193,6 +2208,13 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2193,6 +2211,13 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
  
      load_tensors_hadamard();
  
@@ -1147,7 +1201,7 @@ index f2a21cd..5dce7ae 100644
      return true;
  }
  
-@@ -3699,8 +3721,25 @@ ggml_cgraph * llama_model::build_graph(const llm_graph_params & params) const {
+@@ -3699,8 +3724,25 @@ ggml_cgraph * llama_model::build_graph(const llm_graph_params & params) const {
  
      llm->build_h_nextn_dev();
  
@@ -1173,7 +1227,7 @@ index f2a21cd..5dce7ae 100644
      return llm->res->get_gf();
  }
  
-@@ -3728,6 +3767,10 @@ llama_model_params llama_model_default_params() {
+@@ -3728,6 +3770,10 @@ llama_model_params llama_model_default_params() {
          /*.no_host                     =*/ false,
          /*.no_alloc                    =*/ false,
          /*.load_mtp                    =*/ false,
@@ -1242,7 +1296,7 @@ index 00cb596..a12d939 100644
  
          ggml_tensor * hca_snapshot_source_kv = ggml_concat(ctx0,
 diff --git a/src/models/deepseek41.cpp b/src/models/deepseek41.cpp
-index 8011859..8b733a4 100644
+index 8011859..4ccb146 100644
 --- a/src/models/deepseek41.cpp
 +++ b/src/models/deepseek41.cpp
 @@ -643,11 +643,10 @@ ggml_tensor * llama_model_deepseek41::graph::build_attention41(
@@ -1259,6 +1313,28 @@ index 8011859..8b733a4 100644
  
                  ggml_tensor * v = ggml_get_rows(ctx0, src_kv,    ci.state_read_idxs);
                  ggml_tensor * s = ggml_get_rows(ctx0, src_score, ci.state_read_idxs);
+@@ -973,7 +972,9 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+         }
+     }
+ 
+-    bool prune_enabled = !cparams.embeddings
++    // BLIN: of a prompt, the layers after the last memory only need the last words. A cut passes one row for each word: they compute all
++    // shortcut: twice the work on prompts for the second half of the model, until a cut can pass fewer rows than words
++    bool prune_enabled = !cparams.blin_io && !cparams.embeddings
+             && (hparams.dsv41_cand_src <= prune_layer_id)
+             && (prune_layer_id >= 0 && prune_layer_id + 1 < n_layer);
+ 
+@@ -1022,7 +1023,9 @@ llama_model_deepseek41::graph::graph(const llm_graph_params & params) :
+         inp41->engram_keep = engram_keep;
+     }
+     ggml_tensor * cand_pin = nullptr;
+-    if (hparams.dsv41_cand_src >= 0) {
++    // BLIN: with room for fewer blocks than it picks, it picks them all, and the layers after it need nothing of its choice
++    const uint32_t cand_ratio = hparams.dsv41_cand_src >= 0 ? hparams.dsv4_compress_ratios[hparams.dsv41_cand_src] : 1;
++    if (hparams.dsv41_cand_src >= 0 && GGML_PAD((cparams.n_ctx_seq + cand_ratio - 1)/cand_ratio, 256u) > hparams.dsv41_cand_topk_blocks*hparams.dsv41_cand_block_size) {
+         inp41->cand_csa = hparams.dsv4_compress_ratios[hparams.dsv41_cand_src] == 2;
+         const auto & ci = inp41->cand_csa ? inp_dsv4->get_csa() : inp_dsv4->get_hca();
+         if (ci.kq_mask) {
 diff --git a/src/models/delta-net-base.cpp b/src/models/delta-net-base.cpp
 index 4ea6fb7..ec36372 100644
 --- a/src/models/delta-net-base.cpp

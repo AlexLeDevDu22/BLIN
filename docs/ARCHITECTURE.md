@@ -310,6 +310,10 @@ The whole Earth, planned region by region (48 regions drawn at random stand for 
 | 1,000 | GLM 5.3 | 8 | 42 ms | 32 ms | 213 | 5,698 | 8,353 | 12.4 |
 | 10,000 | GLM 5.3 | 51 | 19 ms | 16 ms | 2,118 | 40,787 | 82,139 | 15.0 |
 | 100,000 | GLM 5.3 | 281 | 7 ms | 11 ms | 21,184 | 320,323 | 804,035 | 16.6 |
+| 100 | DeepSeek V4.1 Flash | 1 | 95 ms | 90 ms | 48 | 1,708 | 3,241 | 12.3 |
+| 1,000 | DeepSeek V4.1 Flash | 8 | 42 ms | 41 ms | 473 | 10,382 | 30,499 | 21.0 |
+| 10,000 | DeepSeek V4.1 Flash | 51 | 19 ms | 21 ms | 4,679 | 69,746 | 297,577 | 36.3 |
+| 100,000 | DeepSeek V4.1 Flash | 281 | 7 ms | 12 ms | 46,175 | 525,870 | 2,931,213 | 38.4 |
 
 **A larger network is faster**: neighbours are closer, so a line waits less. Earlier, the same code ran a region of 488 small machines
 with the small model: 2,946 users at once, 23,957 answers and none lost, even with a machine that left every 5 seconds.

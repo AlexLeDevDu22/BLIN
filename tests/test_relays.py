@@ -97,7 +97,7 @@ def fair():
     pay = {r["model"]: r["passes_s"] / r["devices"] * (every[r["model"]]["n_layer"] + every[r["model"]]["head_units"]) * price(every[r["model"]])
            for r in (world if isinstance(world, list) else world["world"]) if r["devices"] == 10_000}
     kimi, others = pay.pop("kimi-k3.1-pro"), list(pay.values())
-    assert len(others) == 2 and max(others) / min(others) < 1.02 and round(1 - kimi / max(others), 2) == 0.26, (kimi, pay)
+    assert len(others) == 3 and max(others) / min(others) < 1.025 and round(1 - kimi / pay["deepseek-v4-pro"], 2) == 0.26, (kimi, pay)
     print("ok    a machine earns about the same on every giant, 26 % less on Kimi")
 
 

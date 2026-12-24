@@ -241,7 +241,9 @@ for name, prof in giants().items():
     drafts = prof["head_ctx_mib"] > 0  # it has a layer that proposes the next words
     _, *moe = Timing("moe").typical(3, 3 * drafts, 3)
     assert prof["moe"] and prof["head_units"] == (3 if drafts else 1), "the end of a giant costs about one of its layers, and its drafts two"
-    if "deepseek" in name:  # its first three layers read the words themselves: only the first machine knows them
+    if name == "deepseek-v4.1-flash":  # between the layers that share a memory, and every four of them in the one of its second half
+        assert [i for i, c in enumerate(prof["cuts"]) if c] == [1, 2, 8, 14, 20, 24, 28, 32, 36] and prof["embed_mib"] < 1000, "its table of 200 GB is not in memory"
+    elif "deepseek" in name:  # its first three layers read the words themselves: only the first machine knows them
         assert not prof["cuts"][1] and not prof["cuts"][2] and prof["cuts"][3]
     rng, reads = random.Random(1), sum(prof["reads_mib"]) / prof["n_layer"] / 1024
     # a request among three takes a layer of DeepSeek V4 Flash 2.5 times what reading its weights for one token takes (calibration/moe.json)

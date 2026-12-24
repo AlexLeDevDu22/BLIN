@@ -32,11 +32,11 @@ tokens a day. This is a simulation, with its assumptions and its limits: [docs/G
 - several answers cross a line at once, and an answer goes on when a machine disappears;
 - the machines of a line hand their work straight to each other, encrypted, and a line is made of neighbours;
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
-- each of the 34 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
+- each of the 41 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
 - programs use it through an API compatible with OpenAI's.
 
 **The engine is ready for the giants.** It cuts 149 of the 156 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
-GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
+V4.1, and GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
 random weights, and its speed on layers of DeepSeek V4 Flash at their true size ([MEASURES.md](docs/MEASURES.md) §12). A model is
 served by its name on Hugging Face, and each machine downloads the layers it holds, nothing else. The next step is
 to run one with its real weights, on graphics cards far from one another.
