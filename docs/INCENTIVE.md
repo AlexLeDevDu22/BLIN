@@ -60,7 +60,7 @@ leaves and another joins every 5 seconds, each device was paid for all of its pa
 of what its limit allows (`scripts/scale.py region`).
 
 Every epoch (30 s, or longer when the chain's weight rate limit requires it), scores become weights
-on chain through `bt.SetWeights`, which handles commit-reveal. They carry
+on chain through `bt.SetWeights`, which handles commit-reveal (on on the testnet, off on the local chain of the demo). They carry
 `version_key = SPEC_VERSION`, so the subnet can reject validators that run outdated scoring. When nobody has earned
 anything, the whole weight goes to the owner of the subnet, whose share the chain burns: without this, the last weights
 written would go on paying devices that left.

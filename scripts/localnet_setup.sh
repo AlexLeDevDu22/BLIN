@@ -67,6 +67,9 @@ root AdminUtils.sudo_set_difficulty "{\"netuid\": $NETUID, \"difficulty\": 10000
 # A phone pays its registration. On a new chain the price falls by half every 10 blocks here, so that it soon is one
 # that the validator accepts (MAX_BURN, blin/devices.py): at the default pace a phone was refused for 10 minutes.
 root AdminUtils.sudo_set_burn_half_life "{\"netuid\": $NETUID, \"burn_half_life\": 10}"
+# Hidden weights are opened with public random draws (drand) that the chain reads on the internet, and gives up on a slow
+# connection: they then never show. Nobody copies weights here, so they are written in clear. The testnet hides them.
+root AdminUtils.sudo_set_commit_reveal_weights_enabled "{\"netuid\": $NETUID, \"enabled\": false}"
 
 hotkey() { python3 -c "import json;print(json.load(open('$BT_WALLET_PATH/$1/hotkeys/$2'))['ss58Address'])"; }
 registered() { btcli query metagraph --netuid "$NETUID" --json | grep -q "$(hotkey "$1" "$2")"; }
