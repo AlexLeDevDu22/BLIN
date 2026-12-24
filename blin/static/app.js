@@ -261,7 +261,7 @@ function renderLoad() {
     : !c.done ? "measuring" : S.validator.operator ? `<button type="button" id="measure">Measure again</button>` : "measured on this network");
   if (!W) return;
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  if (P.length < 2) return html(svg, `<text x="0" y="${H / 2}">${c ? "Asking one question, then several at once" : "Ask one question, then several at once, and compare"}</text>`);
+  if (P.length < 2) return html(svg, `<text x="0" y="${H / 2}">${c ? "Asking one question, then several at once" : "Ask one question, then several at once"}</text>`);
   const one = P[0].s, last = P.at(-1), L = 30, R = W - 8, B = H - 34, T = 20, x = (n) => L + (n - 1) / (last.n - 1) * (R - L), y = (s) => B - s / (last.n * one) * (B - T);
   const line = P.map((p) => `${x(p.n)} ${y(p.s)}`).join("L"), best = P.filter((p) => p.s < one * 1.25).at(-1);
   if (P.length > 4 && best.n > 1) document.querySelector("#load h3").textContent = `${word(best.n)[0].toUpperCase()}${word(best.n).slice(1)} questions in the time of one`;
@@ -307,7 +307,7 @@ function renderPay() {
   $("flows").setAttribute("viewBox", `0 0 ${W} ${H}`);
   if (!give) return html($("flows"), "");
   const bar = clamp(H * 0.2, 26, 36), y0 = 22, y1 = H - 22 - bar, gap = 3, room = W - gap * (list.length - 1);
-  let a = 0, b = 0, out = `<text x="0" y="14">Computing power each device has</text><text x="0" y="${H - 4}">${get ? "Rewards each device gets, for the layers it computed" : "Rewards start once a device has passed three checks"}</text>`;
+  let a = 0, b = 0, out = `<text x="0" y="14">Computing power each device has</text><text x="0" y="${H - 4}">${get ? "Rewards each device gets for its layers" : "Rewards start after three passed checks"}</text>`;
   for (const d of list) {
     const w0 = d.compute_share / give * room, w1 = get ? d.pay_share / get * room : 0, c = color(d.uid), m = (y0 + bar + y1) / 2;
     const label = (x, w, y, v) => { const full = `${d.name} ${pct(v)}`, t = w > full.length * 8.2 + 14 ? full : w > 44 ? pct(v) : ""; return t ? `<text class="name" x="${x + w / 2}" y="${y + bar / 2 + 5}" text-anchor="middle">${esc(t)}</text>` : ""; };
