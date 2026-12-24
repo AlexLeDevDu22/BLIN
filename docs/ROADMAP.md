@@ -340,7 +340,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 ### Étape 5 — Les supports de présentation (8–9 janv.) — niveau par défaut : **Extra**
 - [x] Tableau de bord de démo — *Extra* → `blin/static/index.html`, servi par le validateur. *Avancé pour le Checkpoint #2.*
 - [x] Site de présentation avec simulateur — *Extra* → **https://blin.garinio.com** *(22 déc. : refait de zéro selon la nouvelle directive : un monde en 3D à parcourir et à toucher, les géants, presque pas de texte ; chiffres vérifiés par `tests/test_site.py`, mise à jour par `site/deploy.sh`. Le film y reviendra quand il sera refait)*
-- [ ] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra*
+- [x] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra* → *(24 déc. : le mécanisme en cinq étapes et une image de la ligne, dont les couches sont celles que le planificateur donne vraiment (`tests/test_planner.py`) ; vu en ligne sur GitHub. À relire quand le géant aura tourné)*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max*
 - [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
 

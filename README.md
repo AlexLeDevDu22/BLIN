@@ -30,7 +30,7 @@ workstations of 512 GB and a graphics card of 96 GB:
 
 ![A question crosses layers 1 to 29 on a workstation, 30 to 58 on another and 59 to 61 on a graphics card, with 30 KB per word between them. The validator computes one layer again, drawn after the work, and writes the weights to Bittensor](docs/perf/line.svg)
 
-1. **Measured.** The validator times each new machine on real layers. What a machine says of its own speed counts for nothing.
+1. **Measured.** The validator times each new machine on real layers. What a machine says of its own speed can only make it look slower.
 2. **Placed.** The planner gives it as many layers as it can hold and compute in the time that its neighbours take.
 3. **At work.** Each word crosses the line, and helps to compute the next one. While one machine works on your word, the others work on the words of other people.
 4. **Checked.** After an answer, the validator draws one of the machine's layers and computes it again. The machine cannot know which one. If the
