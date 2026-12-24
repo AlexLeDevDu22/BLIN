@@ -31,7 +31,7 @@ try "the Python packages" uv sync -q
 
 keep=9 try "the graphics cards that the engine sees" uv run -q python -c "from blin.engines import cards; print(*cards() or ['none: the processor is tested'], sep='\n')"
 cards=$(uv run -q python -c "from blin.engines import cards; print(len(cards()))")
-keep=0 try "the small model is there" uv run -q python -c "from blin.engines import gguf_path; gguf_path('qwen3.5-0.8b', 'Q8_0')"
+keep=0 try "the small model is there" uv run -q python -c "from blin.engines import gguf_path; [gguf_path('qwen3.5-0.8b', q) for q in ('Q8_0', 'Q4_0')]"
 keep=8 try "honest work on the card passes the checks made on the processor, and cheats are caught" py tests/test_audit.py
 keep=4 try "drafts change no answer" py tests/test_speculation.py
 keep=16 try "how far honest work is from the limits" py scripts/calibrate_audit.py --only honest --questions "${QUESTIONS:-100}"

@@ -32,7 +32,7 @@ from blin.links import Remote, digest
 from blin.miner import handshake
 from blin.planner import CTX_PER_SEQ, SLOTS, capacity, depth, plan
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker
-from blin.validator import JOIN_GAIN, PROBATION, RETRY_S, Score, Validator
+from blin.validator import DROPS, JOIN_GAIN, PROBATION, RETRY_S, Score, Validator
 from blin.wire import Packed, pack, vector
 from test_speculation import Pipe
 
@@ -275,6 +275,18 @@ async def churn():
     assert not await replan(JOIN_GAIN), moved
     v.router.workers.remove(slow)
     assert not await replan(0.0), moved
+
+    # a line waits a moment for a machine that takes minutes to load its part of a giant: twice in an hour, no more
+    v, waited = network(*(Device(n, 0, 1, None, mem_mib=1100) for n in "ab")), []
+    v.reassign = reassign
+    await replan(0.0)
+    w = v.router.workers.pop()
+    w.load_ms = 1e6
+    for _ in range(DROPS + 2):
+        v.away = {}
+        v.left(w)
+        waited.append(len(v.awaited()))
+    assert waited == [1] * DROPS + [0, 0], waited
 
 
 async def steer():

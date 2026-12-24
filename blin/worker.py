@@ -583,10 +583,10 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
                 moved(url)
         except (OSError, TimeoutError, websockets.WebSocketException) as e:
             failures += 1
-            print(f"connection to {url} lost ({type(e).__name__}: {e}), retrying in 5 s", flush=True)
+            print(f"connection to {url} lost ({type(e).__name__}: {e}), retrying in {min(failures, 5)} s", flush=True)
             if stop_after_errors and failures >= stop_after_errors:
                 raise
-            await asyncio.sleep(5)
+            await asyncio.sleep(min(failures, 5))  # its line waits for it, for a moment (blin/validator.py, back)
 
 
 def main():

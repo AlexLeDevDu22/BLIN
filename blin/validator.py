@@ -57,6 +57,7 @@ from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
 PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
 RETRY_S = 60  # a device that failed is measured again after this long
+BACK_S = 20  # a machine whose connection broke may take its place again for so long, or for the time that its layers take to load
 DROPS = 2  # times in an hour a device may let its line down; then it waits RETRY_S, twice as long each time
 MEASURED_S = 3600  # how long the speed a device had in service is remembered after it left
 LOCATED_S = 600  # where a device is on the network is measured again this often
@@ -116,6 +117,7 @@ class Score:
     banned_until: float = 0.0
     drops: list[float] = field(default_factory=list)  # when it let its line down, in the last hour
     down: tuple[float, set] = (0.0, frozenset())  # the last time, and which of its machines left then
+    had: int = 0  # its streak before that
     wait_until: float = 0.0  # it does it too often
     measured: dict[str, tuple[float, float]] = field(default_factory=dict)  # for each of its machines (Worker.part): time of a layer when it was last in service, and when that was
     doubt: bool = False  # its last audit found what lighter weights look like
@@ -164,6 +166,7 @@ class Validator:
     scores_file: Path | None = None
     relays = reports = None  # the only one of its network
     leaving = frozenset()
+    away: dict[str, tuple] = {}  # Worker.id -> a machine whose connection broke in service, until when its line waits
 
     def __init__(self, a):
         self.a = a
@@ -441,10 +444,11 @@ class Validator:
         auth = bt.http_auth.sign(self.wallet, method="WELCOME", path="/ws", body=nonce.encode(), receiver_ss58=hk)
         await ws.send_bytes(pack({"op": "welcome", "uid": s.uid, "netuid": self.netuid, "model": self.a.model,
                                   "quant": self.a.quant, "auth": auth}))
-        if self.relays and hello.get("moves") and not s.banned and (url := self.relays.home(w.id, hello.get("mem_mib") or 0)):
+        back = await self.back(w, hello.get("shard"))
+        if not back and self.relays and hello.get("moves") and not s.banned and (url := self.relays.home(w.id, hello.get("mem_mib") or 0)):
             return await self.go(w, url)
-        self.event(f"{w.name} joined (uid {s.uid}): {hello.get('device')}, {hello.get('cpus')} CPU, "
-                   f"{hello.get('mem_mib')} MiB for BLIN", "join", uid=w.uid)
+        self.event(f"{w.name} is back (uid {s.uid}), with its layers" if back else f"{w.name} joined (uid {s.uid}): "
+                   f"{hello.get('device')}, {hello.get('cpus')} CPU, {hello.get('mem_mib')} MiB for BLIN", "join", uid=w.uid)
         self.replan.set()
         try:
             await self.router.pump(w)
@@ -527,11 +531,14 @@ class Validator:
         s, now = self.score(w), time.time()
         if w.line is not None and not self.paused and now - w.failed_at > RETRY_S:  # its line stops, and it had not failed before
             self.drop(w)
+            if self.place(w) is not None and now > s.wait_until:
+                load_s = w.load_ms * self.to_load(w.shard["l0"], w.shard["l1"]) / 1000
+                self.away = {id: self.away[id] for id in self.awaited()} | {w.id: (w, now + min(BACK_S, load_s))}
         lost = [o for o in self.scores.values() if o.drops and now - o.drops[-1] < 10]
         if len(lost) > 1 and not self.router.workers:  # all of them within seconds: it is our own network that went
             for o in lost:
                 o.drops.pop()
-                o.wait_until = 0.0
+                o.wait_until, o.streak = 0.0, o.had
         self.remember(w)
         if s.pending <= 0:  # nothing to pay: nobody will look at its work
             s.sample = None
@@ -539,16 +546,46 @@ class Validator:
         self.broken = True
         self.replan.set()
 
+    def place(self, w: Worker) -> int | None:
+        """The line that counts on the layers it holds."""
+        return next((i for i, line in enumerate(self.lines) if w.shard and (w.id, w.shard["l0"], w.shard["l1"]) in line), None)
+
+    def awaited(self) -> set[str]:
+        """The machines whose connection broke a moment ago: their lines wait for them."""
+        return {id for id, (_, until) in self.away.items() if time.time() < until}
+
+    async def back(self, w: Worker, shard: dict | None) -> bool:
+        """A connection that breaks for a moment costs a moment: the machine still holds its part of the model, hundreds of GB for a
+        giant, and takes its place again. The break counts all the same (drop): it has to prove itself again, or whoever is asked
+        for a layer that it skipped would only have to hang up."""
+        old, until = self.away.get(w.id, (None, 0.0))
+        self.away = {id: a for id, a in self.away.items() if id != w.id}  # its line waits no more, whatever comes next
+        if not shard or w.role != "new" or time.time() > until or (line := self.place(old)) is None:
+            return False
+        try:
+            self.check_shard(w, shard, old.shard["l0"], old.shard["l1"], old.shard["n_seq"])
+        except ValueError:  # it holds something else by now
+            return False
+        for k in ("unit_ms", "base_ms", "floor_ms", "engine_ms", "rtt_ms", "kb_ms", "up_ms", "load_ms", "slow", "most", "timing",
+                  "at", "high", "trips", "located"):
+            setattr(w, k, getattr(old, k))
+        w.addr = old.addr and w.addr  # its port did not open
+        for seq in range(shard["n_seq"]):  # the answers it was making went on elsewhere
+            await w.forget(seq)
+        w.set_shard(shard, role="serve")
+        w.line = line
+        return True
+
     def drop(self, w: Worker):
         """It let its line down, which has to be made again: it has to prove itself again, before it is paid and serves users.
         The third time in an hour, it waits before that, and longer each time."""
         s, now = self.score(w), time.time()
-        s.streak, s.drops = 0, [t for t in s.drops if now - t < 3600]
+        streak, s.streak, s.drops = s.streak, 0, [t for t in s.drops if now - t < 3600]
         since, who = s.down
         if now - since < 10 and w.id not in who:  # the cards of a server leave together: that is once
             who.add(w.id)
         else:
-            s.down = now, {w.id}
+            s.down, s.had = (now, {w.id}), streak
             s.drops.append(now)
         if len(s.drops) > DROPS and not self.a.demo:  # a demo unplugs devices to show what happens
             s.wait_until = now + min(RETRY_S * 2 ** (len(s.drops) - DROPS - 1), 3600)
@@ -765,7 +802,7 @@ class Validator:
                 if w.role == "new":
                     w.role = "probing"
                     asyncio.create_task(self.probe(w))
-            if not large and any(w.role in ("probing", "loading") for w in self.router.workers):
+            if not large and (self.awaited() or any(w.role in ("probing", "loading") for w in self.router.workers)):
                 continue  # plan with every device measured and loaded; the request to replan stays set
             # broken lines are replanned at once; a device that joined (or came back) is placed if that pays, and a line
             # that lost its speed is cut again
@@ -797,7 +834,7 @@ class Validator:
 
     async def apply_plan(self, gain: float):
         # in a large network some line is always loading its layers: the others are planned without it
-        loading = {w.id for w in self.router.workers if w.role == "loading"}
+        loading = {w.id for w in self.router.workers if w.role == "loading"} | self.awaited()
         busy = [line for line in self.lines if any(hk in loading for hk, _, _ in line)]
         apart = {hk for line in busy for hk, _, _ in line}
         devs = [w for w in self.router.workers if w.unit_ms is not None and w.role in ("serve", "standby")

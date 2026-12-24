@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1010 420" width="1010" height="420" font-family="'Avenir Next', 'Segoe UI', system-ui, sans-serif" font-size="18" fill="#E8EEF5">
+  <title>How DeepSeek V4 Pro crosses three machines, and how one of its 61 layers is checked</title>
+  <!-- a bar for each layer. The shares are those of blin/planner.py: tests/test_planner.py compares -->
+  <defs>
+    <pattern id="a" width="10" height="150" patternUnits="userSpaceOnUse" x="125"><rect width="7" height="150" rx="2" fill="#4F86C6"/></pattern>
+    <pattern id="b" width="10" height="150" patternUnits="userSpaceOnUse" x="485"><rect width="7" height="150" rx="2" fill="#8B78D0"/></pattern>
+    <pattern id="c" width="10" height="150" patternUnits="userSpaceOnUse" x="845"><rect width="7" height="150" rx="2" fill="#D9805F"/></pattern>
+    <marker id="to" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#F4EBDA"/></marker>
+    <marker id="check" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#EDBE4F"/></marker>
+  </defs>
+  <rect width="1010" height="420" rx="14" fill="#0B1524"/>
+
+  <text x="125" y="42" font-weight="700">workstation, 512 GB</text><text x="125" y="68" fill="#A9B9CE">layers 1 to 29</text>
+  <text x="485" y="42" font-weight="700">workstation, 512 GB</text><text x="485" y="68" fill="#A9B9CE">layers 30 to 58</text>
+  <text x="986" y="42" font-weight="700" text-anchor="end">graphics card, 96 GB</text><text x="986" y="68" fill="#A9B9CE" text-anchor="end">layers 59 to 61</text>
+  <g transform="translate(0 88)">
+    <rect x="125" width="287" height="150" fill="url(#a)"/><rect x="485" width="287" height="150" fill="url(#b)"/><rect x="845" width="27" height="150" fill="url(#c)"/>
+    <rect x="615" width="7" height="150" rx="2" fill="#EDBE4F"/>
+  </g>
+
+  <g stroke="#F4EBDA" stroke-width="3" fill="none" marker-end="url(#to)">
+    <path d="M22 163H119"/><path d="M125 163H415" stroke-opacity=".55" marker-end="none"/><path d="M415 163H479"/>
+    <path d="M485 163H775" stroke-opacity=".55" marker-end="none"/><path d="M775 163H839"/><path d="M845 163H875" stroke-opacity=".55" marker-end="none"/><path d="M875 163H986"/>
+  </g>
+  <text x="22" y="149">a question</text><text x="986" y="149" text-anchor="end">next word</text>
+  <text x="450" y="266" text-anchor="middle" fill="#A9B9CE">30 KB per word</text><text x="810" y="266" text-anchor="middle" fill="#A9B9CE">30 KB per word</text>
+
+  <g stroke="#EDBE4F" stroke-width="2.5" fill="none" marker-end="url(#check)"><path d="M618.5 340V246"/><path d="M700 367H826"/></g>
+  <text x="600" y="300" text-anchor="end">computes one layer again,</text><text x="600" y="324" text-anchor="end">drawn after the work</text>
+  <g fill="none" stroke="#EDBE4F" stroke-width="2"><rect x="537" y="341" width="163" height="52" rx="8"/><rect x="833" y="341" width="153" height="52" rx="8"/></g>
+  <text x="618" y="373" text-anchor="middle" font-weight="700">validator</text><text x="909" y="373" text-anchor="middle" font-weight="700">Bittensor</text>
+  <text x="763" y="355" text-anchor="middle">weights</text>
+</svg>

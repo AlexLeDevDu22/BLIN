@@ -201,6 +201,11 @@ machines in different cities yet.
   speed, and one group of lines, each in its turn, is drawn again if that brings 10 %. A change takes 1 s at most to plan for a
   hundred large machines that share Kimi K3.1 Pro; when 30 devices of 100 leave and 30 others join, 5 of those that stay load other
   layers, and after four such storms the plan is still worth 95 % of a new one (`tests/test_planner.py`).
+- **A connection that breaks for a moment costs a moment.** A machine that holds 400 GB of a giant needs minutes to load them, and
+  home connections drop for seconds. So the line of a machine that vanishes waits for it, for 20 s at most and never longer than
+  its layers take to load. If it comes back in time and still holds them, it takes its place again: nothing is loaded, nobody
+  moves (on the demo, a machine frozen for 8 s was back in its line 1.6 s after it woke up). It counts as a break all the same
+  (INCENTIVE.md, section 4). With the small model, whose layers load in a second, the line is made again at once.
 - **Answers move, they are not lost.** When the lines change or a device disappears, the requests in
   progress stop at the next token and go on, from the words already made, on another line. Each line is
   credited for the tokens it made, and each part is audited on its own. An answer can lose any number of devices as

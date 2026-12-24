@@ -17,7 +17,7 @@ from blin.links import Remote
 from blin.planner import CTX_PER_SEQ, SLOTS
 from blin.router import GenerateRequest, Router, Worker
 from blin.validator import Validator
-from blin.wire import vector
+from blin.wire import pack, unpack, vector
 from test_speculation import Pipe
 
 MODEL, QUANT = "qwen3.5-0.8b", "Q8_0"
@@ -45,7 +45,15 @@ class Engine:
         pass
 
 
-worker.load_shard = lambda model, quant, l0, l1, *rest, **how: (Engine(l0, l1), "fake")
+loads = []
+
+
+def load_shard(model, quant, l0, l1, *rest, **how):
+    loads.append((l0, l1))
+    return Engine(l0, l1), "fake"
+
+
+worker.load_shard = load_shard
 
 
 async def main():
@@ -61,13 +69,25 @@ async def main():
     async def replay(*_):  # no engine to compare with
         return True, "", {}
     v.replay = replay
-    loop, tasks = asyncio.get_running_loop(), []
-    for name in ("a", "b"):
+    loop, tasks, holders = asyncio.get_running_loop(), {}, {"a": worker.Holder(), "b": worker.Holder()}
+
+    async def connect(name, shard=None):
         w, pool = Worker(Pipe(), {"name": name, "mem_mib": 1300}), ThreadPoolExecutor(1)
         w.uid = w.hotkey = name
-        tasks += [asyncio.create_task(v.router.pump(w)), asyncio.create_task(worker.session(
-            w.ws, worker.Holder(), lambda fn, *args, pool=pool: loop.run_in_executor(pool, fn, *args)))]
-    await asyncio.sleep(0)
+        known = await v.back(w, unpack(pack({"shard": shard}))[0]["shard"])
+        tasks[name] = asyncio.create_task(v.router.pump(w)), asyncio.create_task(worker.session(
+            w.ws, holders[name], lambda fn, *args: loop.run_in_executor(pool, fn, *args)))
+        await asyncio.sleep(0)
+        return known, w
+
+    async def hang_up(w):
+        for t in tasks[w.name]:
+            t.cancel()
+        await asyncio.gather(*tasks[w.name], return_exceptions=True)
+        v.left(w)
+
+    for name in holders:
+        assert not (await connect(name))[0]
     for w in v.router.workers:
         w.role = "probing"
         await v.probe(w)
@@ -87,7 +107,40 @@ async def main():
     v.score(w).sample = before, 0, 5, [(0, None, "h", Remote(1, "y", "", 1, "int8", (), ()), 0, None)], {}
     await v.reassign(w, (w.shard["l0"], w.shard["l1"], SLOTS))
     assert w.role == "serve", events[-2:]
-    for t in tasks:
+
+    # a connection that breaks for a moment: the line waits, and the machine takes its place again without loading anything
+    for x in line:
+        x.load_ms, v.score(x).streak = 1e3, 3  # as slow to load as a part of a giant
+    before, lines = len(loads), v.lines
+    await hang_up(w)
+    await v.apply_plan(0.0)
+    assert v.lines == lines and not v.router.chains() and len(loads) == before, events[-3:]
+    known, w = await connect(w.name, holders[w.name].info)
+    assert known and [x.name for x in v.router.chains()[0]] == [x.name for x in line], events[-3:]
+    res = await v.router.generate(GenerateRequest(prompt="hi", max_tokens=8))
+    assert res["tokens"] == 8 and len(loads) == before and w.unit_ms > 0
+    assert v.score(w).streak == 0 and len(v.score(w).drops) == 1, "whoever hangs up has to prove itself again"
+
+    # not with other layers, nor too late: then its line is made again
+    for shard, late in ({**holders[w.name].info, "l1": 3}, 0), (None, 0), (holders[w.name].info, 60):
+        await hang_up(w)
+        v.away = {id: (x, until - late) for id, (x, until) in v.away.items()}
+        known, w = await connect(w.name, shard)
+        assert not known and not v.away and w.role == "new", events[-3:]
+        w.set_shard(holders[w.name].info, role="serve")
+        w.line, w.load_ms = 0, 1e3
+
+    # all of them within seconds: our own network broke, and nobody has anything to prove again
+    v.scores.clear()
+    pair = v.router.workers[:]
+    for x in pair:
+        x.load_ms, v.score(x).streak = 1e3, 3
+    for x in pair:
+        await hang_up(x)
+    assert all([(await connect(x.name, holders[x.name].info))[0] for x in pair]), events[-3:]
+    assert all(v.score(x).streak == 3 and not v.score(x).drops for x in pair) and len(loads) == before
+    assert (await v.router.generate(GenerateRequest(prompt="hi", max_tokens=8)))["tokens"] == 8
+    for t in [t for some in tasks.values() for t in some]:
         t.cancel()
     print("ok:", events[-1])
 

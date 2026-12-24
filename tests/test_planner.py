@@ -25,7 +25,7 @@ from blin.router import Router, Worker
 from blin.timing import Timing
 from scripts.giants import giants
 
-README = (Path(__file__).resolve().parent.parent / "README.md").read_text()
+PICTURE = (Path(__file__).resolve().parent.parent / "docs/perf/line.svg").read_text()
 
 PROF = model_profile("qwen3.5-0.8b", "Q8_0", n_ctx=CTX_PER_SEQ * SLOTS, n_seq=SLOTS)
 N = PROF["n_layer"]
@@ -259,12 +259,12 @@ for name, prof in giants().items():
           f"machines, {line_slots(best, prof)} requests, {capacity(best, prof):.0f} passes/s, {1000 / chain_ms(best, prof):.1f} for a user alone")
     assert len(chains) >= room / 2 and t < 30
 
-# the example of the README
+# the picture of the README
 prof = giants()["deepseek-v4-pro"]
 (line,), _ = plan([Device(n, gb * 953.7, 1000 * sum(prof["reads_mib"]) / 61 / 1024 / (bw * .7), 12, *Timing("moe").typical(3, 3, 3)[1:], .05)
                    for n, gb, bw in (("1", 460, 1200), ("2", 460, 1200), ("card", 88, 1792))], prof)
 assert [(a + 1, b) for _, a, b in line] == [(1, 29), (30, 58), (59, 61)] and line[-1][0].id == "card", line
-assert all(f"layers {a + 1} to {b}<" in README or f"layers {a + 1} to {b}\"" in README for _, a, b in line)
+assert all(f">layers {a + 1} to {b}<" in PICTURE for _, a, b in line)
 
 # the first machine of DeepSeek V4.1 Flash keeps a table of 209 GB on its disk, next to its layers: one with a small disk is never the first
 prof, few = giants()["deepseek-v4.1-flash"], [replace(d, disk_mib=d.mem_mib + (300_000 if i % 4 == 0 else 50_000)) for i, d in enumerate(fleet[:24])]
