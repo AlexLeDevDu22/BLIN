@@ -23,6 +23,32 @@ or small: it earns for the layers it computes, once the work has been checked. B
 With 10,000 machines, the network would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
 tokens a day. This is a simulation, with its assumptions and its limits: [docs/GIANTS.md](docs/GIANTS.md).
 
+## How it works
+
+DeepSeek V4 Pro has 61 layers and weighs 865 GB. This is how BLIN's planner shares it between two
+workstations of 512 GB and a graphics card of 96 GB:
+
+```mermaid
+flowchart LR
+    Q(["a question"]) --> A["workstation<br/>layers 1 to 29"]
+    A -- "30 KB per word" --> B["workstation<br/>layers 30 to 58"]
+    B -- "30 KB per word" --> C["graphics card<br/>layers 59 to 61"]
+    C --> W(["the next word"])
+    W -. "and again" .-> A
+    V{{"validator"}} -. "computes one layer again,<br/>drawn after the work" .-> B
+    V -- "weights" --> T[("Bittensor")]
+```
+
+1. **Measured.** The validator times each new machine on real layers. What a machine says of its own speed counts for nothing.
+2. **Placed.** The planner gives it as many layers as it can hold and compute in the time that its neighbours take.
+3. **At work.** Each word crosses the line. While one machine works on your word, the others work on the words of other people.
+4. **Checked.** After an answer, the validator draws one of the machine's layers and computes it again. The machine cannot know which one. If the
+   numbers differ, it is banned and loses what it had not been paid yet.
+5. **Paid.** `layers held × words written`, once a check has passed. The machine that ends the model also gets the price of that end.
+   Every 30 seconds or more, the validator turns this work into weights on chain, and Bittensor pays by them.
+
+The details, and each attack that we know with its defence: [docs/INCENTIVE.md](docs/INCENTIVE.md).
+
 ## Where it stands
 
 **The method runs; the giants come next.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
