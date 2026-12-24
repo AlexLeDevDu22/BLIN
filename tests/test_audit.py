@@ -15,12 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from transformers import AutoTokenizer
 
 from blin.audit import Auditor, shared
-from blin.engines import MODELS, TOP_K, LlamaCppShard, gguf_path
+from blin.engines import MODELS, TOP_K, LlamaCppShard, cards, gguf_path
 from blin.wire import from_bytes, to_bytes
 from blin.worker import Cheat
 
 MODEL = "qwen3.5-0.8b"
-GPU = 99 if sys.platform == "darwin" else 0  # honest miners on Metal, audited on the CPU
+GPU = 99 if cards() else 0  # honest miners on the graphics card, audited on the CPU
 PROMPT = "Write a Python function that checks whether a number is prime."
 
 

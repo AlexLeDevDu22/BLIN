@@ -1,10 +1,11 @@
 """A server with two graphics cards and one key: each card is a machine of its own in the lines, they share the pay, the reputation and
-the bans of the key, and stop together. With the real validator, miner and engine, on two cards simulated by a Mac (GGML_METAL_DEVICES);
-only the chain is fake. Needs the model on disk: uv run python tests/test_cards.py"""
+the bans of the key, and stop together. With the real validator, miner and engine, on the cards of the computer, or on some that a Mac
+simulates; only the chain is fake. Needs the model on disk: uv run python tests/test_cards.py"""
 
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -14,8 +15,17 @@ import numpy as np
 from test_relays import BIG, SAID, port, post, stage, until
 
 from blin import miner, validator
-from blin.engines import LlamaCppShard, gguf_path
+from blin.engines import LlamaCppShard, cards, gguf_path
 from blin.validator import NTH
+
+
+MAC = sys.platform == "darwin"  # it makes as many cards as we want out of its own
+MOST = 8 if MAC else min(8, len(cards()))
+
+
+def some(n: int) -> dict[str, str]:
+    """The environment of a computer with n cards."""
+    return {"GGML_METAL_DEVICES": str(n)} if MAC else {k: ",".join(map(str, range(n))) for k in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")}
 
 
 def shared_out():
@@ -23,18 +33,19 @@ def shared_out():
     gguf, x = gguf_path(BIG, "Q8_0"), np.random.default_rng(0)
     x = x.normal(size=(9, 1024)).astype(np.float32)
     said = {}
-    for n in (1, 8):
-        os.environ["GGML_METAL_DEVICES"] = str(n)
+    for n in (1, MOST):
+        os.environ |= some(n)
         with open(f"{os.environ.get('TMPDIR', '/tmp')}/blin-cards.log", "w+") as log:
             e = LlamaCppShard(gguf, 8, 16, n_ctx=512, log=log)
             y = e.forward(0, 0, x, "h")
             e.close()
             log.seek(0)
-            said[n] = y, [line.split()[1] for line in log if "model buffer size" in line and " MTL" in line]
-    del os.environ["GGML_METAL_DEVICES"]
-    assert [*map(len, (said[1][1], {*said[8][1]}))] == [1, 8], (said[1][1], said[8][1])
-    assert np.array_equal(said[1][0], said[8][0])
-    print("ok    8 layers on 8 cards: one on each, and the same bits as on one card")
+            said[n] = y, [line.split()[1] for line in log if re.search(r" (MTL|CUDA|ROCm)\d+\S* +model buffer size", line)]
+    for name in some(1):
+        del os.environ[name]
+    assert [*map(len, (said[1][1], {*said[MOST][1]}))] == [1, MOST], (said[1][1], said[MOST][1])
+    assert np.array_equal(said[1][0], said[MOST][0])
+    print(f"ok    8 layers on {MOST} cards: some on each, and the same bits as on one card")
 
 
 async def server():
@@ -48,7 +59,7 @@ async def server():
 
     def start(host: str) -> subprocess.Popen:
         return subprocess.Popen([sys.executable, __file__, "miner", base, host, "--hotkey", "a", "--mem-mib", "1300", "--threads", "2"],
-                                env=os.environ | {"GGML_METAL_DEVICES": "2"}, stdout=subprocess.DEVNULL)
+                                env=os.environ | some(2), stdout=subprocess.DEVNULL)
     first = start("rack-1")
     try:
         await until("both cards have a line", lambda: v.router.chains() and all(map(v.router.trusted, v.router.chains()[0])), 120)

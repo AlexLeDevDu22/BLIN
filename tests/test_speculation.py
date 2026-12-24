@@ -19,7 +19,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.audit import Auditor  # noqa: E402
-from blin.engines import DRAFT_VOCAB, TOP_K, LlamaCppShard, Spec, gguf_path  # noqa: E402
+from blin.engines import DRAFT_VOCAB, TOP_K, LlamaCppShard, Spec, cards, gguf_path  # noqa: E402
 from blin.planner import CTX_PER_SEQ, SLOTS  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker, scores  # noqa: E402
 from blin.worker import Batcher, Cheat, Holder, Timing, session, shard_info  # noqa: E402
@@ -80,7 +80,7 @@ def compare(r, log, plain, plain_log, temperature) -> str | None:
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--gpu-layers", type=int, default=99 if sys.platform == "darwin" else 0)
+    ap.add_argument("--gpu-layers", type=int, default=99 if cards() else 0)
     ap.add_argument("--prompts", type=int, default=4)
     a = ap.parse_args()
     gguf, router = gguf_path(MODEL, "Q8_0"), Router(MODEL, slots=SLOTS)
