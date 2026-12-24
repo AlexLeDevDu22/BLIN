@@ -64,11 +64,12 @@ struct Timing: Sendable {
         (self.layer, base, head, draft) = (layer, points(file.base_ms), points(file.head_ms), points(file.draft_ms))
     }
 
-    /// Straight lines between the measured sizes, and beyond them.
+    /// Straight lines between the measured sizes. Beyond them, the slope from the first to the last.
     private static func grid(_ points: [Int: Double], _ v: Int) -> Double {
-        let sizes = points.keys.sorted()
-        guard v > sizes[0] else { return points[sizes[0]]! }
-        let i = min(sizes.firstIndex { $0 >= v } ?? sizes.count, sizes.count - 1), a = sizes[i - 1], b = sizes[i]
+        let sizes = points.keys.sorted(), first = sizes[0], last = sizes[sizes.count - 1]
+        if v <= first { return points[first]! }
+        if v > last { return points[last]! + (points[last]! - points[first]!) / Double(max(last - first, 1)) * Double(v - last) }
+        let i = sizes.firstIndex { $0 >= v }!, a = sizes[i - 1], b = sizes[i]
         return points[a]! + (points[b]! - points[a]!) * Double(v - a) / Double(b - a)
     }
 

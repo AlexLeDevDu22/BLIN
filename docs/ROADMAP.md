@@ -99,7 +99,7 @@ BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation 
 1. **La dernière machine propose, la ligne vérifie** (décodage spéculatif) : fait. DeepSeek V4 et GLM 5.3 ont une couche faite pour ça ; Kimi K3.1 demande un petit modèle à part, déjà publié : à faire.
 2. **Des lignes de voisines** : fait. Chaque machine est placée sur la carte du réseau par quelques allers-retours, et les états vont droit de l'une à l'autre.
 3. **À chacune selon ce qu'elle peut** : fait. Le validateur mesure lui-même chaque machine, et lui donne les couches qu'elle peut tenir et calculer à temps.
-4. **Contrôler une machine sans refaire le modèle** : fait. On rejoue ses quelques couches, pas les autres.
+4. **Contrôler une machine sans refaire le modèle** : fait. Une fois le travail rendu, on tire une de ses couches au sort et on ne rejoue que celle-là.
 5. **Payer le travail contrôlé, jamais la taille ni la promesse** : fait ([INCENTIVE.md](INCENTIVE.md)).
 
 ---
@@ -113,7 +113,7 @@ BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation 
 | Q3. Quel moteur ? | llama.cpp avec notre patch : toutes les puces, tous les modèles ouverts qui écrivent mot après mot. | `ARCHITECTURE.md` §2 |
 | Q4. Quels modèles ? | **Les plus grands modèles ouverts** : Kimi K3.1 Pro, DeepSeek V4, GLM 5.3. Le petit Qwen3.5-0.8B sert à mesurer pour de vrai sur le matériel qu'on a. | `GIANTS.md` |
 | Q5. Comment payer ? | Couches tenues × mots gardés, une fois le contrôle passé, jamais plus que ce que la machine a prouvé savoir faire. Ni prime aux petites machines (une grosse se déguiserait en cinquante), ni prime à la taille. | `INCENTIVE.md` §1 |
-| Q6. Comment vérifier ? | En rejouant les couches d'**une** machine sur des entrées qu'elle a vraiment reçues, avec des seuils mesurés entre puces. Elle ne sait pas quand. | `INCENTIVE.md` §4 |
+| Q6. Comment vérifier ? | En rejouant **une** couche d'une machine, tirée au sort une fois le travail rendu, sur des entrées qu'elle a vraiment reçues, avec des seuils mesurés entre puces. Elle ne sait pas quand. | `INCENTIVE.md` §4 |
 | Q7. Et si une machine tombe ? | La réponse reprend sur une autre ligne à partir des mots déjà écrits. | `ARCHITECTURE.md` §6 |
 | Q8. Qui paie ? | D'abord ceux qui ont des lots de texte à traiter et à qui un prix bas importe plus que la vitesse ; l'API parle le langage d'OpenAI. Côté offre : les stations de travail et les cartes de 96 Go qui dorment. « Ta machine ne peut pas porter la plus grande IA du monde. À quelques-unes, si. » | `PROPOSAL.md` |
 
@@ -316,7 +316,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] A7 — Liens directs entre machines (les états ne passent plus par le validateur) — *Max* → `blin/links.py` : chiffrés, contrôlés quand même par rejeu, et le validateur reprend la main si un lien casse *(23 déc. : `tests/test_links.py` et la simulation ; **pas encore essayé entre deux villes**, voir la preuve ci-dessous)*
 - [x] H1 à H6 — Le moteur pour les géants — *Max* → des dizaines de conversations par ligne sans ralentir (8 conversations dispersées : 230 → 20 ms), la mémoire de DeepSeek V4 en anneau, la couche qui propose les mots suivants de DeepSeek V4 et GLM 5.3 *(23 déc. : mesuré sur des couches de DeepSeek V4 Flash à leur vraie taille, `docs/MEASURES.md` §12)*
 - [x] G2 — Contrôler une seule couche d'une machine, tirée après coup — *Max* → une machine qui porte 30 couches de DeepSeek V4 Pro en a pour 425 Go : tout recalculer à chaque contrôle était impossible. Elle déclare maintenant, à chaque mot, l'empreinte de ce qu'elle avait entre ses couches ; le validateur tire une couche ensuite, et n'en relit que 14 Go *(24 déc. : `tests/test_one_layer.py`, `scripts/calibrate_audit.py` ; aucun appareil honnête mis en doute, et ceux qui gardent les bons poids seulement pour montrer leur travail sont attrapés ; `docs/MEASURES.md` §6)*
-- [x] Des lignes mieux réglées pour les géants — *Max* → une ligne pleine d'un modèle à experts ne parie plus sur les mots suivants (trois mots calculés ensemble en coûtent 2,4 et en rapportent 2,1), et une ligne courte de grosses machines prend moins de monde à la fois *(24 déc., simulé : 40 machines autour de Paris et DeepSeek V4 Pro passent de 265 à 337 mots par seconde, et un utilisateur seul de 11,3 à 14,4 ; `docs/MEASURES.md` §14)*
+- [x] Des lignes mieux réglées pour les géants — *Max* → une ligne pleine d'un modèle à experts ne parie plus sur les mots suivants (trois mots calculés ensemble en coûtent 2,4 et en rapportent 2,1), et une ligne courte de grosses machines prend moins de monde à la fois *(24 déc., simulé : 40 machines autour de Paris et DeepSeek V4 Pro passent de 265 à 337 mots par seconde, et un utilisateur seul de 11 à 14 ; `docs/MEASURES.md` §14)*
 - [x] Les cinq idées notées par Alex, étudiées une par une — *Max* → `docs/IDEAS.md` : la classification en un passage et le droit des mineurs à utiliser le modèle sont dans le code ; l'entraînement par blocs, le chiffrement matériel et Android sont écartés pour l'instant, avec les raisons *(23 déc.)*
 - [ ] B1 — Brouillon par un petit modèle entraîné pour le géant — *Max* → pour Kimi K3.1 seulement : il n'a pas de couche faite pour ça, et des petits modèles sont publiés (DSpark)
 - [ ] F4 — Menu de modèles par région — *Max*

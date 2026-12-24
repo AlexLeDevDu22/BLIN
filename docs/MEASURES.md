@@ -568,7 +568,7 @@ the model reads and by 70 % of the memory speed that the maker gives. The answer
   per second instead of 82 within 2,000 km of Paris, 284 instead of 165 with machines anywhere on the Earth).
 - **Drafts are for lines with time to spare.** On a full line of DeepSeek V4 Pro they cost more than they bring, because three words wake three times
   the experts. Since the line stops them by itself, the same region writes 337 tokens per second instead of 265 (330 when they are
-  switched off for good), and a user alone keeps them: 14.4 tokens per second instead of 11.3.
+  switched off for good), and a user alone keeps them: 14 tokens per second instead of 11. From one run to another these figures move by about 4 %.
 - **The first word is slow.** Every word of a question wakes its own experts here, the worst case: we drew them at random. Words of a real text probably share some.
 - What a region makes is 0.56 to 0.82 times what the planner promises, 0.7 on average: `scripts/scale.py world` counts that.
 
