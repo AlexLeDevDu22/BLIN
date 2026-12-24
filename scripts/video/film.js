@@ -259,9 +259,10 @@ scene("live", 18, "wipe", (el, cue) => {
   const shot = new Shot(el, "flow", [[0, "stage", 0], [18, "stage", 9]], {cam: [[0, [960, 540, 1]], [6, [960, 520, 1.04]], [8.5, [960, 494, 1.24]], [18, [1010, 494, 1.3]]], tilt: [[0, [10, -14, 0.72]], [2, [5, -7, 0.8]], [7, [0, 0, 0.92]], [8.5, [0, 0, 1]]]}), scrim = add(el, "div", "scrim"), top = add(el, "div", "layer", "", {background: "linear-gradient(#060C16, #060C16 21%, #060C1600 31%)"});
   const say = [title(el, "It already runs.", 0.2, 7.6), sub(el, "A scale model, filmed live: six simulated machines share a small AI, as large ones share a giant.", 0.6, 7.6),
     title(el, "On the Bittensor testnet, subnet 733.", 8, 17.8), sub(el, "Machines on different networks, one model. The giants come next.", 8.4, 17.8)];
+  const model = box(el, "Pictures: the scale model", 0.8, 17.8, {right: 90, top: 60, padding: "10px 24px", border: `2px solid ${MUTED}`, borderRadius: "99px", color: MUTED, font: "700 28px/1.2 var(--sign)"}, [0, 0]);
   const nums = [["9,001", "checks of the work passed"], ["25 s", "to catch a cheater"], ["12 s", "to replace a lost machine"], ["42", "attacks listed, 41 with a defence tested"]].map(([a, b], i) => { const e = box(el, `<b>${a}</b><span>${b}</span>`, 9.5 + i * 0.5, 17.8, {left: 113 + i * 440, top: 880, width: 420}); e.el.className = "big"; return e; });
   cue(0.2, "hit", 0.5); cue(7.6, "whoosh"); cue(8, "drop"); [9.5, 10, 10.5, 11].forEach((t) => cue(t, "hit", 0.35));
-  return (t) => { shot.draw(t); all(say, t); all(nums, t); top.style.opacity = 1; scrim.style.opacity = seg(t, 8, 0.8); };
+  return (t) => { shot.draw(t); all(say, t); all(nums, t); model.draw(t); top.style.opacity = 1; scrim.style.opacity = seg(t, 8, 0.8); };
 });
 
 // ---------------------------------------------------------------- 10. the same question, before and after
