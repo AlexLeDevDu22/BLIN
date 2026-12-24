@@ -11,7 +11,7 @@
 #   scripts/testnet.sh down       stop everything, and the Pi's client if PI is set
 # Once before: brew install cloudflared && uv run python -m blin.devices
 # Settings: PI_MIB: memory the Pi lends (small on purpose, so that the devices need each other). HOUR: seconds in an hour of `day`.
-#   PYTHON: the Python to use where uv is not installed.
+#   PYTHON: the Python to use where uv is not installed. MODEL: another model than the small one, owner/repository/file.gguf.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 me=$PWD/scripts/testnet.sh
@@ -34,7 +34,7 @@ stop() {
   done
 }
 validator() {
-  start validator "${python[@]}" -m blin.validator --wallet blin-owner --port "$port" --sponsor blin-devices --public-url "$(url)"
+  start validator "${python[@]}" -m blin.validator --wallet blin-owner --port "$port" --sponsor blin-devices --public-url "$(url)" ${MODEL:+--model "$MODEL"}
   until curl -sf "http://localhost:$port/api/identity" >/dev/null; do kill -0 "$(cat "$run/validator.pid")" || { tail "$run/validator.log"; exit 1; }; sleep 1; done
 }
 tunnel() {  # no account needed; the address is new each time, the miners and the app read it on chain
