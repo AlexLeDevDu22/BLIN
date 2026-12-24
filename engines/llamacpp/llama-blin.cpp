@@ -348,7 +348,8 @@ std::vector<llama_blin_costs> llama_blin_weigh(ggml_cgraph * gf, const llama_mod
     bool drafts = false;
     for (const auto & [name, t] : model.tensors_by_name) {
         if (t == model.per_layer_tok_embd && model.hparams.blin_on_disk) {
-            continue;  // 200 GB for DeepSeek V4.1 Flash, of which a word reads 48 rows: it stays on the disk of the first machine
+            res[-1].cost.reads = ggml_nbytes(t);  // 209 GB for DeepSeek V4.1 Flash, of which a word reads 48 rows: it stays on the disk of the first machine
+            continue;
         }
         res[at(t)].cost.weights += ggml_nbytes(t);
         drafts = drafts || layer_of(t->name) >= n_layer;

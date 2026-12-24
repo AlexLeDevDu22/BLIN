@@ -318,6 +318,14 @@ def in_use():
     return f
 
 
+def room() -> int:
+    """Bytes of models that this computer can keep: what is free on its disk, and what they take already."""
+    from huggingface_hub.constants import HF_HUB_CACHE
+    HOME.mkdir(parents=True, exist_ok=True)
+    here = {f.resolve() for f in (*HOME.rglob("*.gguf"), *Path(HF_HUB_CACHE).glob("models--*/snapshots/**/*.gguf")) if f.exists()}
+    return max(shutil.disk_usage(HOME).free - SPARE, 0) + sum(f.stat().st_blocks * 512 for f in here)
+
+
 def make_room(some: list[File], keep: list[set[int]]):
     try:
         fcntl.flock(in_use(), fcntl.LOCK_EX | fcntl.LOCK_NB)

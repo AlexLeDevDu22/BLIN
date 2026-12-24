@@ -83,6 +83,7 @@ class Device:
     at: tuple[float, ...] = ()  # where it is on the network, the validator at the centre: a ms between two devices is one of round trip
     mib_ms: float = 0.0  # time to load one more MiB of layers
     port: bool = False  # whether the device before it can hand it its states directly (blin/links.py)
+    disk_mib: float = math.inf  # room for models on its disk
 
     def ms(self, l0: int, l1: int, n_layer: int) -> float:
         """Its work for a pass of a request through layers [l0, l1)."""
@@ -104,7 +105,7 @@ class Shape:
         told = [len(sampled(0, CTX_PER_SEQ)) * row_bytes("float16", cut or ()) / 2**20 for cut in prof["cuts"]]
         self.mem = [0.0, *accumulate(w + c * each + t * slots for w, c, t in zip(prof["layer_mib"], prof["ctx_mib"], told))]
         self.embed, self.head = prof["embed_mib"], prof["head_mib"] + prof["head_ctx_mib"] * each
-        self.whole = self.mem[-1] + self.embed + self.head
+        self.whole, self.table = self.mem[-1] + self.embed + self.head, prof.get("table_mib", 0)
         self.ends = [l for l in range(1, n) if prof["cuts"][l] is not None] + [n]  # where a shard may end
         self.down = [0] * (n + 1)  # the last of them up to each layer
         for a, b in zip(self.ends, [*self.ends[1:], n + 1]):
@@ -177,6 +178,11 @@ def pass_ms(chain, prof: dict, requests):
 def capacity(chain, prof: dict, requests: int = SLOTS) -> float:
     """Passes per second of a line that carries so many requests."""
     return float(1000 * requests / pass_ms(chain, prof, requests))
+
+
+def begins(d: Device, table: float) -> bool:
+    """Whether a device can hold the first layers of a model, whose machine reads a table of so many MiB on its disk, next to them."""
+    return not table or d.disk_mib - d.mem_mib >= table
 
 
 def shard_mib(prof: dict, l0: int, l1: int, slots: int) -> float:
@@ -252,7 +258,7 @@ def fill(order: list[Device], m: Shape, under: float = math.inf) -> tuple[float,
     """Where to cut the model for these machines, in this order, so that the longest stage is as short as possible: (that
     stage, the cuts). None if the model does not fit, or if no stage is shorter than `under`."""
     n, g, mem, down = m.n, len(order), m.mem, m.down
-    if g > len(m.ends):
+    if g > len(m.ends) or not begins(order[0], m.table):
         return None
     room = [d.mem_mib - m.overhead for d in order]
     room[0] -= m.embed
@@ -305,7 +311,7 @@ def ends(group: list[Device], m: Shape, tries: int = 4) -> tuple[float, list] | 
     sand = (m.n + min(d.head for d in group)) / sum(1 / unit(d) for d in group)  # the stage if layers were as fine as sand
     spare = lambda d: d.mem_mib - min(sand / unit(d), m.n) * each  # memory left once it holds the layers of its speed
     for last in sorted(group, key=lambda d: d.head * d.unit_ms)[:tries]:
-        for first in sorted((d for d in group if d is not last), key=spare, reverse=True)[:tries]:
+        for first in sorted((d for d in group if d is not last and begins(d, m.table)), key=spare, reverse=True)[:tries]:
             order = [first, *(d for d in group if d is not first and d is not last), last]
             if found := fill(order, m, c):
                 (c, at), best = found, order
@@ -478,7 +484,7 @@ def keep(devices: list[Device], prof: dict, slots: int, now):
             if d:
                 whole.append((d, a, b))
                 continue
-            fits = [x for x in idle.values() if shard_mib(prof, a, b, s) + prof["overhead_mib"] <= x.mem_mib]
+            fits = [x for x in idle.values() if shard_mib(prof, a, b, s) + prof["overhead_mib"] <= x.mem_mib and (a or begins(x, prof.get("table_mib", 0)))]
             if not fits:
                 break
             d = min(fits, key=lambda x: x.ms(a, b, prof["n_layer"]) * (1 + x.read) + x.rtt_ms / 8)

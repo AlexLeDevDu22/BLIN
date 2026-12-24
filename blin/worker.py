@@ -27,6 +27,7 @@ from blin.audit import held
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, cards, gguf_path, sampled
 from blin.links import SUMS, BadStates, Peers, Told, summed
 from blin.timing import Timing
+from blin.weights import room
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
 
@@ -68,10 +69,14 @@ def capabilities(label: str | None, mem_mib: float | None, card: int | None = No
     if mem_mib is None:
         # a container is a whole simulated device; a real machine keeps half its memory for its owner. A graphics card has its own
         mem_mib = on.mib * 0.95 if on and not on.shared else mem * 0.95 if limited else mem * 0.5
+    disk = room() / 2**20 / (len(cards()) if on else 1)  # each card keeps its own layers there
+    if mem_mib > disk:  # it could not keep the layers that this memory holds
+        print(f"the disk has room for {disk / 1024:.1f} GB of layers: BLIN uses no more memory than that, of {mem_mib / 1024:.1f} GB", flush=True)
+        mem_mib = disk
     # one key may hold several machines, or several cards of one: this is how the validator tells them apart
     part = hashlib.sha256(f"{platform.node()} {card or 0}".encode()).hexdigest()[:12]
     return {"name": label or platform.node(), "device": on.name if on else device_name(), "os": platform.system(),
-            "arch": platform.machine(), "cpus": round(cpus, 2), "ram_mib": round(mem), "mem_mib": round(mem_mib),
+            "arch": platform.machine(), "cpus": round(cpus, 2), "ram_mib": round(mem), "mem_mib": round(mem_mib), "disk_mib": round(disk),
             "gpu": on and on.kind, "part": part, "partial": True}  # it downloads its layers only, ahead of time if asked to
 
 

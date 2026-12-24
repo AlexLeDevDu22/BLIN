@@ -32,7 +32,8 @@ typedef struct {
 typedef struct {
     int64_t weights;  // bytes
     int64_t memory;   // bytes of its caches, for the n_seq conversations sharing n_ctx tokens
-    int64_t reads;    // bytes of the weights that one token goes through: of the experts, only the ones it uses
+    int64_t reads;    // bytes of the weights that one token goes through: of the experts, only the ones it uses. For the tables of the
+                      // words: what stays on the disk of the first machine
 } blin_cost;
 
 // The work of one sequence in one pass: n tokens from position pos. A position below the end of what the sequence

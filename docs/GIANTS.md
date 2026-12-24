@@ -89,7 +89,7 @@ gains from them: the guesses travel together. A full line does not: in a mixture
 - **The speed of large cards is an assumption**, as is the share of each kind of machine.
 - **How often the guesses are right** is measured on our small model, not on these.
 - **Direct links** have run between computers of one network, not yet between cities.
-- **The table of DeepSeek V4.1 Flash** is counted as if its disk took no time, and a first machine needs 209 GB free on it. A whole
+- **The table of DeepSeek V4.1 Flash** is counted as if its disk took no time, and only machines with 209 GB free on it are given the beginning of the model. A whole
   model computes only the last words of a question in its second half; ours computes them all once it is cut.
 - **Everyone does not ask at the same time.** "People answered at once" is a full network.
 

@@ -257,6 +257,17 @@ for name, prof in giants().items():
           f"machines, {line_slots(best, prof)} requests, {capacity(best, prof):.0f} passes/s, {1000 / chain_ms(best, prof):.1f} for a user alone")
     assert len(chains) >= room / 2 and t < 30
 
+# the first machine of DeepSeek V4.1 Flash keeps a table of 209 GB on its disk, next to its layers: one with a small disk is never the first
+prof, few = giants()["deepseek-v4.1-flash"], [replace(d, disk_mib=d.mem_mib + (300_000 if i % 4 == 0 else 50_000)) for i, d in enumerate(fleet[:24])]
+chains, _ = check(few, prof)
+assert 199_000 < prof["table_mib"] < 200_000 and chains and all(d.disk_mib > d.mem_mib + prof["table_mib"] for (d, _, _), *_ in chains)
+assert not plan([replace(d, disk_mib=d.mem_mib) for d in few], prof)[0], "nobody can read the table"
+(_, a, b), *rest = line = max(chains, key=len)
+small, large = (replace(fleet[0], id=name, mem_mib=480 * 953.7, disk_mib=480 * 953.7 + more) for name, more in (("small", 0), ("large", 300_000)))
+for spares, found in ([small], 0), ([small, large], 1):  # the first of a line leaves
+    lines, _ = keep([d for d, _, _ in rest] + spares, prof, SLOTS, [[(None, a, b), *rest]])
+    assert rest and len(lines) == found and all(c[0][0].id == "large" for c in lines), lines
+
 # 13. machines all over the world that hand their states to each other: round trips tell where they are, whatever one of them
 # says, and lines of neighbours in a short order are worth more
 rng, np_rng = random.Random(3), np.random.default_rng(3)

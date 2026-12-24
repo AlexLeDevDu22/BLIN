@@ -47,7 +47,9 @@ runs the engine with the kernels of its own chip:
   is all anyone has to say. The layers, their sizes, the words, the format of a conversation and the token that ends an answer are
   read in the file itself (`blin/weights.py`, `blin/words.py`). The validator fixes its revision, so everyone has the same.
 - **A machine downloads the layers it holds, and nothing else.** The rest of the file is a hole on its disk. When the lines change,
-  it fetches its new layers while the old ones go on working, and gives back the old ones only if the disk is too small for both.
+  it fetches its new layers while the old ones go on working, and gives back the old ones only if the disk is too small for both. It lends no
+  more memory than its disk has room for, and says so. DeepSeek V4.1 Flash has a table of 209 GB that is read on the disk, not in memory: the
+  planner gives the beginning of this model only to machines with room for it.
   A lost connection costs the block of 8 MB that was coming, and the blocks come from the place where the file really is: the site
   itself answers 3,000 requests in five minutes, less than a fast machine needs for its part of a giant.
   A lost connection costs at most 8 MB. `tests/test_weights.py`: 4 layers of 24 take 108 MB of 834, and compute the same bits.

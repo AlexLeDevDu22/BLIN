@@ -580,7 +580,11 @@ class Validator:
 
     def patience(self, l0: int, l1: int) -> float:
         """How long a device may take to load these layers, in s: half an hour, or what 100 Mbit/s take to download them."""
-        return max(1800.0, sum(self.prof["layer_mib"][l0:l1]) / 12)
+        return max(1800.0, self.to_load(l0, l1) / 12)
+
+    def to_load(self, l0: int, l1: int) -> float:
+        """MiB that a device downloads to hold these layers."""
+        return sum(self.prof["layer_mib"][l0:l1]) + (l0 == 0) * self.prof.get("table_mib", 0)
 
     def check_shard(self, w: Worker, shard: dict, l0: int, l1: int, slots: int):
         """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
@@ -643,7 +647,7 @@ class Validator:
             for l0, l1 in (few, many):
                 t0 = time.perf_counter()
                 h, _ = await w.call(self.assign(w, l0, l1, self.a.slots), timeout=self.patience(l0, l1))
-                w.load_ms = (time.perf_counter() - t0) * 1000 / sum(self.prof["layer_mib"][l0:l1])
+                w.load_ms = (time.perf_counter() - t0) * 1000 / self.to_load(l0, l1)
                 self.check_shard(w, h["shard"], l0, l1, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probes:
@@ -935,7 +939,7 @@ class Validator:
             t0 = time.perf_counter()
             h, _ = await w.call(self.assign(w, *(want or (None, None, self.a.slots))), timeout=self.patience(*want[:2]) if want else 60)
             if h["shard"]:
-                w.load_ms = (time.perf_counter() - t0) * 1000 / sum(self.prof["layer_mib"][want[0]:want[1]])
+                w.load_ms = (time.perf_counter() - t0) * 1000 / self.to_load(*want[:2])
                 self.check_shard(w, h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
                 self.event(f"{w.name} serves layers [{want[0]},{want[1]})"

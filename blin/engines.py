@@ -77,7 +77,7 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
 
     ctx_mib is the memory of a layer for n_seq sequences sharing n_ctx tokens: attention caches, recurrent states...
     head_ctx_mib is the same for the draft head, a layer like the last one. cuts[l]: what crosses the cut before layer l, None
-    where the model cannot be cut."""
+    where the model cannot be cut. table_mib: what the first machine reads on its disk, not in its memory."""
     e = LlamaCppShard(gguf_path(model, quant, (0, 0)), 0, 0, n_ctx=n_ctx, gpu_layers=0, n_seq=n_seq, draft_vocab=0)
     try:
         costs, n, mib = e.costs(), e.n_layer, 1 / 2**20
@@ -94,7 +94,7 @@ def model_profile(model: str, quant: str, n_ctx: int = 4096, n_seq: int = 1) -> 
                 "layer_mib": [c[0] * mib for c in layers], "ctx_mib": memory, "reads_mib": [c[2] * mib for c in layers],
                 "moe": experts(layers), "head_units": head_units(layers, table, drafts), "overhead_mib": work,
                 # the drafts of a giant take as much to compute with as its layers do
-                "embed_mib": costs[0][0] * mib, "head_mib": head[0] * mib + e.n_vocab * HEAD_OUTPUTS * 4 * mib + max(work - 200, 0) * drafts,
+                "embed_mib": costs[0][0] * mib, "table_mib": costs[0][2] * mib, "head_mib": head[0] * mib + e.n_vocab * HEAD_OUTPUTS * 4 * mib + max(work - 200, 0) * drafts,
                 "head_ctx_mib": head[1] * mib}
     finally:
         e.close()
@@ -226,7 +226,8 @@ class LlamaCppShard:
 
     def costs(self) -> list:
         """What the whole model costs, whatever the layers it computes: the token table, each layer, then the output head with
-        the draft head. Bytes of weights, bytes of caches, bytes of weights read for a token, what crosses the cut before."""
+        the draft head. Bytes of weights, bytes of caches, bytes of weights read for a token (of the tables: that stay on the disk),
+        what crosses the cut before."""
         return self._text("C\n")
 
     def run(self, jobs: list[dict]) -> list:

@@ -688,7 +688,8 @@ class Router:
         layer, *rest = w.timing.usual("mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1)
         return Device(w.id, w.hello.get("mem_mib") or 0,
                       (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms,
-                      at=w.at, mib_ms=w.load_ms, port="direct" in self.on and w.addr is not None)
+                      at=w.at, mib_ms=w.load_ms, port="direct" in self.on and w.addr is not None,
+                      disk_mib=w.hello.get("disk_mib") or math.inf)
 
     def line_slots(self, chain: list[Worker]) -> int:
         """Requests this line carries at once: the sequence slots of its shards."""
