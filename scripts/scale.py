@@ -4,6 +4,7 @@
     uv run python scripts/scale.py region --devices 100 --city Paris --km 1500   # the same, all within 1,500 km of Paris
     uv run python scripts/scale.py region --without direct                       # what an optimization brings (blin/router.py)
     uv run python scripts/scale.py region --devices 100 --churn 60               # a machine leaves and another joins every minute
+    uv run python scripts/scale.py region --churn 60 --back 10                   # a machine starts again every minute, for 10 s
     uv run python scripts/scale.py region --demo --users 1                       # the devices of the Docker simulation, one user
     uv run python scripts/scale.py world --devices 1000 10000                    # the whole Earth: regions, each planned by the real planner
 
@@ -55,6 +56,7 @@ KM_MS, FAR_KM, FAR_MS = 0.032, 1000, 0.014
 M5_GBS, FLASH_MIB = 166, 216.5  # blin/calibration/moe.json: what it reads for one word in a layer of DeepSeek V4 Flash, and how fast
 USED = 0.7  # of the memory speed that makers give: engines on large graphics cards reach 60 to 75 % of it. An assumption
 DISK_MIB_S = 3000  # a machine reads its new layers from its disk
+DOWN_MIB_S = 119  # and downloads first those that it never held, at 1 Gbit/s. An assumption
 MOE = Timing("moe")
 AUDIT_MS = 0.1, 1.2  # two cores of a MacBook Air redo one layer of the small model for one token, score one word (tests/test_audit.py)
 EARTH_KM = 6371
@@ -124,7 +126,7 @@ class Region:
         v.credit, v.paid_draw, v.paid_turn, v.auditing, v.unseen = 0.0, 0.0, False, False, asyncio.Event()
         v.ids, v.requests, v.tok_times, v.subs, v.last_audit = itertools.count(1), deque(maxlen=30), deque(maxlen=1), [], None
         v.totals = {"requests": 0, "tokens": 0, "audits": 0, "caught": 0}
-        self.log, self.sessions = [], {}
+        self.log, self.sessions, self.disk, self.fetched = [], {}, {}, 0.0  # the layers on the disk of each machine, MiB downloaded
         v.event = lambda text, kind="info", **data: self.log.append((asyncio.get_running_loop().time(), kind, text))
         for d in devices:
             self.join(d)
@@ -148,7 +150,8 @@ class Region:
 
     def join(self, d: dict):
         timing, holder = Timing(d["like"], d["slow"]), worker.Holder()
-        w = Worker(Cable(d["rtt_ms"], d["up_mbit"]), {"name": d["name"], "gpu": d["like"] != "cpu", "mem_mib": d["mem_mib"], "direct": True, "port": 1})
+        w = Worker(Cable(d["rtt_ms"], d["up_mbit"]), {"name": d["name"], "gpu": d["like"] != "cpu", "mem_mib": d["mem_mib"], "direct": True, "port": 1,
+                                                          "partial": True})
         w.uid, w.hotkey, w.ws.shrink, w.ws.holder = d["name"], d["name"], self.shrink, holder
         if self.prof["moe"]:
             w.timing = MOE
@@ -157,8 +160,18 @@ class Region:
         peers = Direct(d["name"], w.ws, self.known, lambda a, b: trip(self.where[a], self.where[b]))
         self.v.score(w).streak = PROBATION * self.proven
         holder._open = lambda: (Engine(self.trace, *holder.args[2:4], self.prof, timing), "cpu" if d["like"] == "cpu" else "metal")
+        disk = self.disk.setdefault(d["name"], set())
+
+        async def fetch(_, __, l0, l1):
+            new = {*range(l0, l1)} - disk
+            self.fetched += (mib := sum(self.prof["layer_mib"][i] for i in new))
+            await asyncio.sleep(mib / DOWN_MIB_S)
+            disk.update(new)
+        holder.fetch = fetch
 
         async def compute(fn, *args):
+            if fn == holder.load and args[2] is not None:
+                await fetch(*args[:4])
             y, e = fn(*args), holder.engine
             ms = sum(self.prof["layer_mib"][e.l0:e.l1]) / DISK_MIB_S * 1000 if fn == holder.load and e else 0.0
             if e:
@@ -168,6 +181,7 @@ class Region:
 
         async def connected():  # what miner_socket does once a device has proved who it is
             session = asyncio.create_task(worker.session(w.ws, holder, compute, None, peers))
+            await self.v.back(w, None)  # it started again: nothing in its memory
             self.v.replan.set()
             await self.v.router.pump(w)
             session.cancel()
@@ -176,6 +190,11 @@ class Region:
 
     def leave(self, name: str):
         self.sessions.pop(name)[0].ws.outbox.put_nowait(None)
+
+    async def restart(self, name: str, seconds: float):
+        self.leave(name)
+        await asyncio.sleep(seconds)
+        self.join(self.where[name])
 
     def at_work(self) -> int:
         return sum(len(c) for c in self.v.router.chains())
@@ -190,8 +209,8 @@ class Region:
 
 
 async def region(devices: list[dict], model: str, churn: float, load: float, seconds: float, many: int | None = None, without=(), more=(),
-                 shrink=True) -> dict:
-    """more: the machines that join when others leave."""
+                 shrink=True, back: float | None = None) -> dict:
+    """more: the machines that join when others leave. back: the one that leaves comes back instead, after so many seconds."""
     loop, rng, n = asyncio.get_running_loop(), random.Random(1), len(devices)
     net, more = Region(devices, model, without=without, shrink=shrink), iter(more)
     t0 = loop.time()
@@ -243,12 +262,15 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
     paid.clear()
     passes.clear()
     credited.clear()
-    made[:], start, work, moves, audits = [0, 0], loop.time(), [], len(net.log), v.totals["audits"]
+    made[:], start, work, moves, audits, fetched = [0, 0], loop.time(), [], len(net.log), v.totals["audits"], net.fetched
+    again = []
     while loop.time() < start + seconds:
         await asyncio.sleep(churn or 5)
         work.append(net.at_work() / len(v.router.workers))
         waits += [loop.time() - max(s.drawn_at, t0 + formed) for s in v.scores.values() if s.sample and s.pending]
-        if churn:
+        if churn and back is not None:
+            again.append(asyncio.create_task(net.restart(rng.choice(list(net.sessions)), back)))
+        elif churn:
             net.leave(rng.choice(list(net.sessions)))
             net.join(next(more))
     took, firsts = loop.time() - start, [s for asked, s in firsts if asked >= start]
@@ -265,6 +287,7 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
             "first word ms": round(statistics.median(firsts) * 1000) if firsts else None,
             "devices at work": round(statistics.mean(work), 3), "answers": len(done), "failed": failed,
             "answers that changed line": sum(r["failovers"] > 0 for r in done), "reloads": kinds.count("assign"),
+            "GB of layers downloaded": round((net.fetched - fetched) / 1024),
             "audits per s": round((v.totals["audits"] - audits) / took, 1),
             "last audit of a device, s ago": [round(statistics.median(waits)), round(max(waits))] if waits else None}
 
@@ -400,7 +423,8 @@ def world(n: int, model: str, sample: int, pool, one_relay: bool = False, direct
 
 
 async def inline(f, *args):
-    return f(*args)
+    done = f(*args)
+    return await done if asyncio.iscoroutine(done) else done
 
 
 def virtual(coro) -> dict:
@@ -425,6 +449,7 @@ def main():
     ap.add_argument("--city", default="Paris", help="region: where the validator is")
     ap.add_argument("--km", type=float, default=0.0, help="region: how far from it the machines are, at most (0: anywhere)")
     ap.add_argument("--churn", type=float, default=0.0, help="seconds between two changes: one machine leaves, another joins")
+    ap.add_argument("--back", type=float, help="with --churn: nobody joins, the machine that leaves comes back after so many seconds")
     ap.add_argument("--load", type=float, default=1.0, help="share of the places taken")
     ap.add_argument("--users", type=int, help="users at once, instead of --load")
     ap.add_argument("--demo", action="store_true", help="region: the six devices of docker/compose.yml and the small model")
@@ -452,7 +477,7 @@ def main():
         there = np.flatnonzero(km(at, relay) < (a.km or math.inf))
         devices = members(at, random.Random(0).sample(list(there), many), relay, profile(model))
         devices, more = devices[:n], devices[n:]
-    print(json.dumps(virtual(region(devices, model, a.churn, a.load, a.seconds, a.users, without, more, not a.whole))
+    print(json.dumps(virtual(region(devices, model, a.churn, a.load, a.seconds, a.users, without, more, not a.whole, a.back))
                      | {"took s": round(time.perf_counter() - t)}, indent=1))
 
 

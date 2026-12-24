@@ -609,7 +609,7 @@ class Validator:
                 await w.forget(seq)
             w.set_shard(shard, role="serve")
         else:
-            w.role = "loading"
+            w.shard, w.role = old.shard, "loading"  # on its disk
             asyncio.create_task(self.reassign(w, want))
         w.line = line
         return True
@@ -657,9 +657,10 @@ class Validator:
         """How long a device may take to load these layers, in s: half an hour, or what 100 Mbit/s take to download them."""
         return max(1800.0, self.to_load(l0, l1) / 12)
 
-    def to_load(self, l0: int, l1: int) -> float:
-        """MiB that a device downloads to hold these layers."""
-        return sum(self.prof["layer_mib"][l0:l1]) + (l0 == 0) * self.prof.get("table_mib", 0)
+    def to_load(self, l0: int, l1: int, shard: dict | None = None) -> float:
+        """MiB that a device downloads to hold these layers, when it holds this shard."""
+        had = range(shard["l0"], shard["l1"]) if shard else ()
+        return sum(self.prof["layer_mib"][i] for i in range(l0, l1) if i not in had) + (l0 == 0 and 0 not in had) * self.prof.get("table_mib", 0)
 
     def check_shard(self, w: Worker, shard: dict, l0: int, l1: int, slots: int):
         """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
@@ -881,8 +882,8 @@ class Validator:
         apart = {hk for line in busy for hk, _, _ in line}
         devs = [w for w in self.router.workers if w.unit_ms is not None and w.role in ("serve", "standby")
                 and w.id not in apart and w.id not in self.leaving and not self.score(w).banned]
-        if busy:
-            self.replan.set()  # once they are ready
+        if busy and len(self.router.workers) <= SEARCH_MAX:
+            self.replan.set()  # once they are ready. A large network is planned every 15 s anyway, and a giant takes an hour to load
         if not devs:
             self.lines = busy
             return
@@ -934,13 +935,15 @@ class Validator:
             if value((chains, standby), self.prof, self.a.slots, has) < gain * value(now, self.prof, self.a.slots, has):
                 return
         by = {w.id: w for w in devs}
-        # a machine downloads only the layers it will hold: before anything moves, while the lines go on working. Those of a line where
-        # nobody works yet have nothing to wait for
-        moving = {d.id for c in chains if any(d.id in current for d, _, _ in c) for d, _, _ in c}
-        fetch = [by[hk].call({**self.assign(by[hk], *want), "op": "fetch"}, timeout=self.patience(*want[:2])) for hk, want in target.items()
+        # a machine downloads only the layers it will hold: before anything moves, while the lines go on working. A line made of machines that
+        # work nowhere, or on a line that is broken, has nothing to wait for: the next plans are made without it
+        working = {w.id for c in self.router.chains() for w in c}
+        moving = {d.id for c in chains if any(d.id in working for d, _, _ in c) for d, _, _ in c}
+        fetch = [self.fetch(by[hk], want) for hk, want in target.items()
                  if hk in moving and by[hk].hello.get("partial") and current.get(hk, ())[:2] != want[:2]]
         if fetch:
             fetching = asyncio.gather(*fetch, return_exceptions=True)
+            fetching.add_done_callback(lambda f: f.cancelled() or f.exception())  # given up: nobody else asks what became of it
             while not fetching.done() and not self.broken:
                 await asyncio.sleep(0.2)
             fetching.cancel()
@@ -1005,6 +1008,11 @@ class Validator:
         self.broken = True
         self.replan.set()
 
+    async def fetch(self, w: Worker, want: tuple[int, int, int]):
+        w.fetch_ms, t0 = 0.0, time.perf_counter()
+        await w.call({**self.assign(w, *want), "op": "fetch"}, timeout=self.patience(*want[:2]))
+        w.fetch_ms = (time.perf_counter() - t0) * 1000
+
     async def reassign(self, w: Worker, want: tuple[int, int, int] | None):
         w.role = "loading"  # leaves the lines now
         if not self.paused:  # users' answers go on on another line; network stopped: none left, they finish here
@@ -1018,7 +1026,10 @@ class Validator:
             t0 = time.perf_counter()
             h, _ = await w.call(self.assign(w, *(want or (None, None, self.a.slots))), timeout=self.patience(*want[:2]) if want else 60)
             if h["shard"]:
-                w.load_ms = (time.perf_counter() - t0) * 1000 / self.to_load(*want[:2])
+                if new := self.to_load(*want[:2], w.shard):  # those that it had say nothing of its download
+                    # shortcut: layers of long ago, still on its disk, make it look faster than its connection; the client would have to tell
+                    w.load_ms = (w.fetch_ms + (time.perf_counter() - t0) * 1000) / new
+                w.fetch_ms = 0.0
                 self.check_shard(w, h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
                 self.event(f"{w.name} serves layers [{want[0]},{want[1]})"

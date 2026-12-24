@@ -135,12 +135,19 @@ class RemoteEngine:
     def __init__(self, address: str, args: list[str]):
         host, port = address.rsplit(":", 1)
         self.sock = socket.create_connection((host, int(port)), timeout=60)
+        self.sock.settimeout(None)  # for the connection only: Python never reads again from a file that was late once
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.stdin, self.stdout = self.sock.makefile("wb"), self.sock.makefile("rb")
         self.stdin.write(json.dumps(args).encode() + b"\n")
 
     def poll(self):
-        return None
+        """None as long as the connection lasts."""
+        try:
+            return None if self.sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT) else 0
+        except BlockingIOError:  # it is there, and has nothing to say
+            return None
+        except OSError:
+            return 0
 
     def wait(self, timeout=None):
         self.sock.close()  # really closed with the last of the two files

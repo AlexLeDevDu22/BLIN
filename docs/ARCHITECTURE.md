@@ -46,13 +46,15 @@ runs the engine with the kernels of its own chip:
 - **Any open model, by its name.** `--model owner/repository/file.gguf` names a file of Hugging Face, in one or in many pieces: that
   is all anyone has to say. The layers, their sizes, the words, the format of a conversation and the token that ends an answer are
   read in the file itself (`blin/weights.py`, `blin/words.py`). The validator fixes its revision, so everyone has the same.
-- **A machine downloads the layers it holds, and nothing else.** The rest of the file is a hole on its disk. When the lines change,
-  it fetches its new layers while the old ones go on working, and gives back the old ones only if the disk is too small for both. It lends no
-  more memory than its disk has room for, and says so. DeepSeek V4.1 Flash has a table of 209 GB that is read on the disk, not in memory: the
-  planner gives the beginning of this model only to machines with room for it.
-  A lost connection costs the block of 8 MB that was coming, and the blocks come from the place where the file really is: the site
-  itself answers 3,000 requests in five minutes, less than a fast machine needs for its part of a giant.
-  `tests/test_weights.py`: 4 layers of 24 take 108 MB of 834, and compute the same bits.
+- **A machine downloads the layers it holds, and nothing else.** The rest of the file is a hole on its disk. When the lines
+  change, it fetches its new layers while the old ones go on working, and gives back the old ones only if the disk is too small
+  for both. A line that is broken has nothing to wait for: its machines load at once, and the rest of the network is planned
+  without them, or one repair would stop every other one for the hour that a giant takes. The time of a download is measured, and
+  weighs on each plan. It lends no more memory than its disk has room for, and says so. DeepSeek V4.1 Flash has a table of 209 GB
+  that is read on the disk, not in memory: the planner gives the beginning of this model only to machines with room for it. A lost
+  connection costs the block of 8 MB that was coming, and the blocks come from the place where the file really is: the site itself
+  answers 3,000 requests in five minutes, less than a fast machine needs for its part of a giant. `tests/test_weights.py`: 4
+  layers of 24 take 108 MB of 834, and compute the same bits.
 - **1 KB per token per hop.** Hidden states travel as 8-bit integers with one scale for every 32 values
   (1,088 bytes for this model): the same next token as float32 99.3 % of the time (KL 5.8e-4; float16, twice
   as big: 99.0 %, 5.1e-4). Below 8 bits the answers drift, so we stop there.

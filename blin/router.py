@@ -144,7 +144,8 @@ class Worker:
         self.timing = Timing("gpu" if hello.get("gpu") else "cpu")  # how the time of a pass grows with its tokens
         self.at, self.high = (), 0.0  # where it is on the network, once measured, and what it takes to reach it (blin/links.py, locate)
         self.trips, self.located = {None: 0.0}, 0.0  # round trips to other devices, None being the validator, and when they were measured
-        self.load_ms = 0.0  # per MiB of the layers it loaded last, its download included if it did not have them
+        self.load_ms = 0.0  # per MiB of the last layers that it did not have, their download included
+        self.fetch_ms = 0.0  # what it took to download the next ones, while it went on working
         self.addr = None  # (host, port) where the device before it may call it, if it opened a port
         self.showing = asyncio.Lock()  # held while it shows its work for an audit: its layers must stay until then
         self.way: Way | None = None  # its link to the device after it
@@ -230,6 +231,8 @@ class Worker:
             pass
 
     async def call(self, header: dict, payload: bytes = b"", timeout: float | None = None) -> tuple[dict, bytes]:
+        if self.role == "gone":  # nobody would ever answer
+            raise ConnectionError(f"{self.name} disconnected")
         rid = next(_ids)
         fut = asyncio.get_running_loop().create_future()
         self.pending[rid] = fut

@@ -4,8 +4,10 @@
 """
 
 import shutil
+import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from transformers import AutoTokenizer
 
 from blin.audit import Auditor, shared
-from blin.engines import MODELS, TOP_K, LlamaCppShard, cards, gguf_path
+from blin.engines import MODELS, TOP_K, LlamaCppShard, RemoteEngine, cards, gguf_path
 from blin.wire import from_bytes, to_bytes
 from blin.worker import Cheat
 
@@ -75,7 +77,23 @@ def record(chain, ids, steps=48):
     return log
 
 
+def distant():
+    """The engine of the simulation, over a connection: late is not gone, and the auditor opens another one when it is gone."""
+    with socket.create_server(("127.0.0.1", 0)) as host:
+        engine = RemoteEngine(f"127.0.0.1:{host.getsockname()[1]}", [])
+        there, _ = host.accept()
+        assert engine.sock.gettimeout() is None and engine.poll() is None
+        there.close()
+        for _ in range(100):
+            if engine.poll() is not None:
+                break
+            time.sleep(0.01)
+        assert engine.poll() is not None
+        engine.kill()
+
+
 def main():
+    distant()
     tok = AutoTokenizer.from_pretrained(MODELS[MODEL]["hf"])
     ids = np.array(tok(tok.apply_chat_template([{"role": "user", "content": PROMPT}], tokenize=False,
                                                add_generation_prompt=True, enable_thinking=False))["input_ids"], np.int32)

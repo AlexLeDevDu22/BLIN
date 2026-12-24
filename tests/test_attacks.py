@@ -250,15 +250,21 @@ async def lie_about_memory():
 async def churn():
     """Join and leave to have the others move their layers all the time: only its own line does, and it soon has to wait."""
     v = network(*(Device(n, 0, 1, None, mem_mib=1100) for n in "abcde"))
-    moved = set()
+    moved, ahead = set(), []
 
     async def reassign(w, want):
         moved.add(w.name)
         w.shard, w.role = want and Device("", *want[:2]).shard | {"n_seq": want[2]}, "serve" if want else "standby"
-    v.reassign = reassign
+
+    async def fetch(w, want):
+        ahead.append(w.name)
+    v.reassign, v.fetch = reassign, fetch
+    for w in v.router.workers:
+        w.hello["partial"] = True
 
     async def replan(gain):
         moved.clear()
+        v.broken = False
         await v.apply_plan(gain)
         await asyncio.sleep(0)
         return moved
@@ -270,11 +276,17 @@ async def churn():
     v.left(griefer)
     assert v.score(griefer).streak == 0 and len(v.score(griefer).drops) == 1
     assert await replan(0.0) == set(mates), (moved, mates)
+    assert not ahead, "a line that is broken does not wait: the network is planned meanwhile"
     v.router.workers.append(slow := Device("so slow that no line wants it", 0, 1, None, unit_ms=200.0, mem_mib=300))
     slow.role = "standby"
     assert not await replan(JOIN_GAIN), moved
     v.router.workers.remove(slow)
     assert not await replan(0.0), moved
+    v.lines, v.anew = [[(w.id, a, b) for w, (a, b) in zip(c, ((0, 2), (2, 24)))] for c in v.router.chains()], True
+    for c in v.router.chains():  # lines that work, and are badly cut: everybody has its new layers before anybody stops
+        for w, (a, b) in zip(c, ((0, 2), (2, 24))):
+            w.set_shard(Device("", a, b).shard, role="serve")
+    assert await replan(0.0) and moved == set(ahead), (moved, ahead)
 
     # a line waits a moment for a machine that takes minutes to load its part of a giant: twice in an hour, no more
     v, waited = network(*(Device(n, 0, 1, None, mem_mib=1100) for n in "ab")), []

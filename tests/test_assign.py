@@ -86,6 +86,11 @@ async def main():
             t.cancel()
         await asyncio.gather(*tasks[w.name], return_exceptions=True)
         v.left(w)
+        try:
+            await w.call({"op": "show"}, timeout=1)
+        except ConnectionError:  # at once: the auditor would wait two minutes, and the machine come back meanwhile
+            return
+        raise AssertionError("a machine that is gone was asked for something")
 
     for name in holders:
         assert not (await connect(name))[0]

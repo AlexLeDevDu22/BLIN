@@ -578,6 +578,35 @@ the model reads and by 70 % of the memory speed that the maker gives. The answer
 - **The first word is slow.** Every word of a question wakes its own experts here, the worst case: we drew them at random. Words of a real text probably share some.
 - What a region makes is 0.56 to 0.82 times what the planner promises, 0.7 on average: `scripts/scale.py world` counts that.
 
+## 15. Machines that come and go (24 December)
+
+Simulated as in §14, with DeepSeek V4 Pro (865 GB). Here a machine downloads at 1 Gbit/s the layers that it never held: 400 GB take an hour.
+
+**One starts again every two minutes**, and is back 10 s later. 20 machines, every place taken, for 20 minutes. Without: its line is made again
+with whoever is there (`BACK_S = 0`). With: the line waits for it, and it takes its place again.
+
+| | Paris, without | Paris, with | Chicago, without | Chicago, with |
+|---|---:|---:|---:|---:|
+| Machines at work | 23 % | **99 %** | 34 % | **91 %** |
+| Tokens per second, for users | 40 | **73** | 41 | **93** |
+| Downloaded again | 3.5 TB | **0** | 1.6 TB | **0** |
+
+A machine that comes back proves itself again in 50 to 70 s, and its line serves no user meanwhile if another one can. So the tokens
+grow less than the machines at work, and users still wait for a place: this is far more restarts than a real network should see.
+
+**One leaves for good every 15 minutes**, and a stranger joins: the machines stay 5 hours with 20 of them, 10 hours with 40. For 4 hours, with one user.
+Before, the whole network waited for the downloads of a line under repair, and began again when anybody else left.
+
+| Machines at work | Paris, 20 | Paris, 40 | Chicago, 20 | Chicago, 40 |
+|---|---:|---:|---:|---:|
+| Before | 34 % | 63 % | 32 % | 39 % |
+| A broken line is repaired apart | **41 %** | **72 %** | **43 %** | **70 %** |
+
+- **A giant wants machines that stay.** Each departure costs its line up to an hour of download, and no plan can change that.
+- The planner also makes ten times fewer plans while a line loads: 397 instead of 4,048 in the first two hours of 24 machines around Chicago.
+- One run of each: from one run to another such figures move by several points. The second table comes from a look every minute, without
+  the validator's own questions; the command below looks just before each departure, with them.
+
 ## Reproduce
 
 ```bash
@@ -594,4 +623,6 @@ uv run python scripts/pipeline_bench.py "llama:0:24" "llama:0:12 llama:12:24"   
 uv run python scripts/bench_engines.py mlx     # section 1 (with mlx-lm installed; llama.cpp: llama-bench)
 HOUR=60 scripts/testnet.sh day                 # section 11, after `up` and `local`
 ./scripts/tiny_models.sh && uv run python tests/test_architectures.py   # section 12
+uv run python scripts/scale.py region --devices 20 --km 1500 --churn 120 --back 10 --seconds 1200               # section 15
+uv run python scripts/scale.py region --devices 20 --km 1500 --churn 900 --seconds 14400 --users 1              # section 15
 ```
