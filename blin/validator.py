@@ -67,6 +67,8 @@ JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving la
 WORK_GAIN = 1.02  # the same, when it gives work to a device that had none
 SAG, SAG_S = 0.8, 10  # a line that makes less than this share of what its plan promised, for this long, is cut again
 PROBES = 32  # new devices measured at once
+PARTS = 64  # machines of one key: the graphics cards of a server, or several computers. They share its reputation, its pay and its bans
+NTH = 10_001  # the second machine of the key with uid 7 is number 10008 on the map and in the API, the third one 20009: not the same colour
 VALIDATION_TOKENS = 64  # per validation request: long enough to fill a line, short enough to vary prompts
 RIGHT, WEEK_S = 0.5, 7 * 86400  # a miner may ask for this share of the tokens it computed; what it does not use fades over a week
 PROBATION_TOKENS = 16  # on a line with a device on probation: its 3 audits come 4 times sooner (it is unpaid)
@@ -113,8 +115,9 @@ class Score:
     looked: list | None = None  # while its audit is going on: the passes that the device may still have to show
     banned_until: float = 0.0
     drops: list[float] = field(default_factory=list)  # when it let its line down, in the last hour
+    down: tuple[float, set] = (0.0, frozenset())  # the last time, and which of its machines left then
     wait_until: float = 0.0  # it does it too often
-    measured: tuple[float, float] = (0.0, 0.0)  # time of a layer when it was last in service, and when that was
+    measured: dict[str, tuple[float, float]] = field(default_factory=dict)  # for each of its machines (Worker.part): time of a layer when it was last in service, and when that was
     doubt: bool = False  # its last audit found what lighter weights look like
     right: float = 0.0  # tokens that it may ask the network for, at that time: they fade (left)
     right_at: float = 0.0
@@ -180,6 +183,7 @@ class Validator:
         self.ref_lock = asyncio.Lock()  # audits and whole-model comparisons share the reference shards
         self.scores: dict[str, Score] = {}
         self.seen, self.seen_at = {}, 0.0  # the state last given to devices
+        self.nth: dict[str, int] = {}  # Worker.id -> which machine of its key it is, from 0
         self.uids: dict[str, int] = {}
         self.incentive: dict[int, float] = {}
         self.onchain: dict[int, float] = {}
@@ -193,8 +197,8 @@ class Validator:
         self.subs: set[asyncio.Queue] = set()
         self.replan = asyncio.Event()
         self.broken = False  # a device left, failed or was banned: replan whatever the gain
-        self.lines: list[list[tuple[str, int, int]]] = []  # the plan in force: (hotkey, l0, l1) of each device
-        self.manual: list[list[str]] | None = None  # demo: lines composed by hand, as miner hotkeys
+        self.lines: list[list[tuple[str, int, int]]] = []  # the plan in force: (Worker.id, l0, l1) of each device
+        self.manual: list[list[str]] | None = None  # demo: lines composed by hand, as Worker.id
         self.paused = False  # demo: no device holds any layer, until the network is started again
         self.probes = asyncio.Semaphore(1 if a.demo else PROBES)  # simulated devices share a computer: one at a time
         self.planner, self.turn = None, 0  # the process that plans a large network; plans made, in all
@@ -257,7 +261,7 @@ class Validator:
         for hk, s in self.scores.items():
             s.uid = self.uids.get(hk)
         for w in self.router.workers:
-            w.uid = self.uids.get(w.hotkey)
+            w.uid = self.number(w.id)
 
     async def serve_endpoint(self):
         ip = self.a.external_ip or common.local_ip()
@@ -286,6 +290,8 @@ class Validator:
     def load(self):
         if self.scores_file and self.scores_file.exists():
             self.scores = {hk: Score(**s) for hk, s in json.loads(self.scores_file.read_text()).items()}
+            for s in self.scores.values():
+                s.measured = s.measured if isinstance(s.measured, dict) else {"": s.measured}  # written before 24 December 2026
 
     def save(self):
         if self.scores_file:
@@ -344,14 +350,34 @@ class Validator:
             await self.refresh()  # it may have registered a moment ago
         if hk not in self.uids:
             return None, "this hotkey is not registered on the subnet"
-        for w in self.router.workers:
-            if w.hotkey == hk:  # it came back before we noticed it had left: the newest connection wins
-                await w.ws.close(code=4001, reason="replaced by a newer connection")
+        return hk, ""
+
+    async def seat(self, w: Worker) -> str:
+        """Its number among the machines of its key, or why it cannot come in."""
+        for o in self.router.workers:
+            if o.id == w.id:  # it came back before we noticed it had left: the newest connection wins
+                await o.ws.close(code=4001, reason="replaced by a newer connection")
         for _ in range(50):
-            if not any(w.hotkey == hk for w in self.router.workers):
-                return hk, ""
+            if not any(o.id == w.id for o in self.router.workers):
+                break
             await asyncio.sleep(0.1)
-        return None, "this hotkey is already connected"
+        else:
+            return "this machine is already connected"
+        mine = [i for i in self.nth if i.split("/")[0] == w.hotkey]
+        if w.id not in self.nth:
+            if len(mine) < PARTS:
+                n = min({*range(PARTS)} - {self.nth[i] for i in mine})
+            elif gone := {*mine} - {o.id for o in self.router.workers}:
+                n = self.nth.pop(gone.pop())
+            else:
+                return f"{PARTS} machines of this hotkey are already connected"
+            self.nth[w.id] = n
+        w.uid = self.number(w.id)
+        return ""
+
+    def number(self, id: str) -> int | None:
+        uid = self.uids.get(id.split("/")[0])
+        return uid if uid is None else uid + NTH * self.nth.get(id, 0)
 
     async def join(self, headers, body: bytes) -> dict:
         """A phone asks for a place on the subnet. It proves its key; the sponsor wallet pays the registration."""
@@ -400,9 +426,12 @@ class Validator:
         if self.prof["moe"]:
             w.timing = Timing("moe")
         w.opened(api.address(ws))
-        w.hotkey, w.uid = hk, self.uids[hk]
+        w.hotkey = hk
+        if why := await self.seat(w):
+            await ws.close(code=4003, reason=why)
+            return
         s = self.score(w)
-        s.uid, s.name, s.device = w.uid, w.name, hello.get("device", "")
+        s.uid, s.name, s.device = self.uids[hk], w.name, hello.get("device", "")
         if s.banned:
             w.role = "banned"
         elif time.time() < s.wait_until:
@@ -410,11 +439,11 @@ class Validator:
         # prove our identity: sign the nonce of the miner's own signed request
         nonce = ws.headers.get(bt.http_auth.HEADER_NONCE, "")
         auth = bt.http_auth.sign(self.wallet, method="WELCOME", path="/ws", body=nonce.encode(), receiver_ss58=hk)
-        await ws.send_bytes(pack({"op": "welcome", "uid": w.uid, "netuid": self.netuid, "model": self.a.model,
+        await ws.send_bytes(pack({"op": "welcome", "uid": s.uid, "netuid": self.netuid, "model": self.a.model,
                                   "quant": self.a.quant, "auth": auth}))
-        if self.relays and hello.get("moves") and not s.banned and (url := self.relays.home(hk, hello.get("mem_mib") or 0)):
+        if self.relays and hello.get("moves") and not s.banned and (url := self.relays.home(w.id, hello.get("mem_mib") or 0)):
             return await self.go(w, url)
-        self.event(f"{w.name} joined (uid {w.uid}): {hello.get('device')}, {hello.get('cpus')} CPU, "
+        self.event(f"{w.name} joined (uid {s.uid}): {hello.get('device')}, {hello.get('cpus')} CPU, "
                    f"{hello.get('mem_mib')} MiB for BLIN", "join", uid=w.uid)
         self.replan.set()
         try:
@@ -432,7 +461,7 @@ class Validator:
         """Every few seconds: how many users ask at once, on average, and since when each machine on standby has had no work."""
         now = time.time()
         self.askers += CALM * (self.router.waiting + sum(self.router.used(c, users=True) for c in self.router.chains()) - self.askers)
-        self.resting = {w.hotkey: self.resting.get(w.hotkey, now) for w in self.router.workers if w.role == "standby" and w.unit_ms is not None}
+        self.resting = {w.id: self.resting.get(w.id, now) for w in self.router.workers if w.role == "standby" and w.unit_ms is not None}
 
     def crowd(self, lines: list[list[Worker]]) -> float:
         """The share of the places of these lines that its users take."""
@@ -448,18 +477,18 @@ class Validator:
 
     def spare(self) -> dict[str, tuple[float, bool]]:
         """The machines that this model can do without: those that have been waiting for work, and the slowest line if the others can take its
-        users twice. Never the last one: a model that is offered stays awake. {hotkey: its memory, whether it serves}"""
+        users twice. Never the last one: a model that is offered stays awake. {Worker.id: its memory, whether it serves}"""
         calm = time.time() - 60
-        out = [w for w in self.router.workers if self.resting.get(w.hotkey, calm) < calm]
+        out = [w for w in self.router.workers if self.resting.get(w.id, calm) < calm]
         if len(lines := self.router.chains()) > 1:
             last = min(lines, key=lambda c: capacity(self.router.line(c), self.prof, self.router.line_slots(c)))
             out += last if self.crowd([c for c in lines if c is not last]) < 0.5 else []
-        return {w.hotkey: (w.hello.get("mem_mib") or 0, w.role == "serve") for w in out if w.hello.get("moves")}
+        return {w.id: (w.hello.get("mem_mib") or 0, w.role == "serve") for w in out if w.hello.get("moves")}
 
     def send_away(self, go: dict[str, str]):
         for w in self.router.workers:
-            if (url := go.get(w.hotkey)) and w.role in ("serve", "standby") and w.hotkey not in self.leaving:
-                self.leaving.add(w.hotkey)
+            if (url := go.get(w.id)) and w.role in ("serve", "standby") and w.id not in self.leaving:
+                self.leaving.add(w.id)
                 asyncio.create_task(self.part(w, url))
 
     async def part(self, w: Worker, url: str):
@@ -469,7 +498,7 @@ class Validator:
             w.line = None  # it lets nobody down
             await self.go(w, url)
         finally:
-            self.leaving.discard(w.hotkey)
+            self.leaving.discard(w.id)
 
     async def go(self, w: Worker, url: str):
         self.event(f"{w.name} goes to the relay {url}", "leave", uid=w.uid)
@@ -506,7 +535,7 @@ class Validator:
         self.remember(w)
         if s.pending <= 0:  # nothing to pay: nobody will look at its work
             s.sample = None
-        self.event(f"{w.name} left (uid {w.uid})", "leave", uid=w.uid)
+        self.event(f"{w.name} left (uid {s.uid})", "leave", uid=w.uid)
         self.broken = True
         self.replan.set()
 
@@ -514,7 +543,13 @@ class Validator:
         """It let its line down, which has to be made again: it has to prove itself again, before it is paid and serves users.
         The third time in an hour, it waits before that, and longer each time."""
         s, now = self.score(w), time.time()
-        s.streak, s.drops = 0, [t for t in s.drops if now - t < 3600] + [now]
+        s.streak, s.drops = 0, [t for t in s.drops if now - t < 3600]
+        since, who = s.down
+        if now - since < 10 and w.id not in who:  # the cards of a server leave together: that is once
+            who.add(w.id)
+        else:
+            s.down = now, {w.id}
+            s.drops.append(now)
         if len(s.drops) > DROPS and not self.a.demo:  # a demo unplugs devices to show what happens
             s.wait_until = now + min(RETRY_S * 2 ** (len(s.drops) - DROPS - 1), 3600)
             self.event(f"{w.name} let its line down {len(s.drops)} times in an hour: it waits {(s.wait_until - now) / 60:.0f} min", "warn", uid=w.uid)
@@ -522,7 +557,8 @@ class Validator:
     def remember(self, w: Worker):
         """Its speed in service: to come back does not make a slow device look faster."""
         if w.work:
-            self.score(w).measured = w.unit_ms * w.slow, time.time()
+            seen = {part: m for part, m in self.score(w).measured.items() if time.time() - m[1] < MEASURED_S}
+            self.score(w).measured = seen | {w.part: (w.unit_ms * w.slow, time.time())}
 
     @staticmethod
     def fail(w: Worker):
@@ -628,8 +664,9 @@ class Validator:
             # only make it look slower), and at least half of what it computes on k layers is the layers.
             more = [(hk - h1) / (k - j), (ck - c1) / (k - j), ck / k / 2] if k > j else [ck / k]
             w.unit_ms = w.floor_ms = max(*more, 0.01)
-            if time.time() - self.score(w).measured[1] < MEASURED_S:
-                w.unit_ms = max(w.unit_ms, self.score(w).measured[0])
+            ms, when = self.score(w).measured.get(w.part, (0.0, 0.0))
+            if time.time() - when < MEASURED_S:
+                w.unit_ms = max(w.unit_ms, ms)
             w.base_ms = max(h1 - j * w.unit_ms, 0.0)
             w.engine_ms = max(min(c1 - j * w.unit_ms, ck - k * w.unit_ms), 0.0)  # its fixed compute cost, as it reports it
             w.rtt_ms = max(w.base_ms - w.engine_ms, 0.0)
@@ -745,7 +782,7 @@ class Validator:
         was, now, found = self.promised, time.time(), False
         self.promised = {}
         for c in self.router.chains():
-            key = tuple((w.hotkey, w.shard["l0"], w.shard["l1"]) for w in c)
+            key = tuple((w.id, w.shard["l0"], w.shard["l1"]) for w in c)
             speed = capacity(self.router.line(c), self.prof, self.router.line_slots(c))
             promised, since = was.get(key, (speed, None))
             since = (since or now) if speed < SAG * promised else None
@@ -756,20 +793,20 @@ class Validator:
 
     async def apply_plan(self, gain: float):
         # in a large network some line is always loading its layers: the others are planned without it
-        loading = {w.hotkey for w in self.router.workers if w.role == "loading"}
+        loading = {w.id for w in self.router.workers if w.role == "loading"}
         busy = [line for line in self.lines if any(hk in loading for hk, _, _ in line)]
         apart = {hk for line in busy for hk, _, _ in line}
         devs = [w for w in self.router.workers if w.unit_ms is not None and w.role in ("serve", "standby")
-                and w.hotkey not in apart and w.hotkey not in self.leaving and not self.score(w).banned]
+                and w.id not in apart and w.id not in self.leaving and not self.score(w).banned]
         if busy:
             self.replan.set()  # once they are ready
         if not devs:
             self.lines = busy
             return
         dev, large = self.router.device, len(devs) > SEARCH_MAX
-        serving = lambda: {w.hotkey: (w.shard["l0"], w.shard["l1"], w.shard["n_seq"]) for w in devs if w.role == "serve"}
+        serving = lambda: {w.id: (w.shard["l0"], w.shard["l1"], w.shard["n_seq"]) for w in devs if w.role == "serve"}
         if self.manual is None:
-            planned, current = {w.hotkey: dev(w) for w in devs}, serving()
+            planned, current = {w.id: dev(w) for w in devs}, serving()
             now = [[(planned[hk] if current.get(hk, ())[:2] == (a, b) else None, a, b) for hk, a, b in line]
                    for line in self.lines if line not in busy]
             now = [line for line in now if any(d for d, _, _ in line)]
@@ -783,17 +820,17 @@ class Validator:
                 if value((chains, standby), self.prof, self.a.slots, has) < REOPTIMIZE_GAIN * value((same + more, rest), self.prof, self.a.slots, has):
                     chains, standby = same + more, rest
         else:  # a line that lost a device goes on without it if the others can hold the model
-            lines = [balance([dev(w) for w in devs if w.hotkey in line], self.prof, self.a.slots) for line in self.manual]
+            lines = [balance([dev(w) for w in devs if w.id in line], self.prof, self.a.slots) for line in self.manual]
             chains = [c for c in lines if c]
             used = {d.id for c in chains for d, _, _ in c}
-            standby = [dev(w) for w in devs if w.hotkey not in used]
-        if gone := {w.hotkey for w in devs if w.role not in ("serve", "standby")}:  # one left while we planned: plan again
+            standby = [dev(w) for w in devs if w.id not in used]
+        if gone := {w.id for w in devs if w.role not in ("serve", "standby")}:  # one left while we planned: plan again
             self.broken = True
             self.replan.set()
             if not large:
                 return
             lost = {d.id for c in chains if any(d.id in gone for d, _, _ in c) for d, _, _ in c} | gone
-            devs = [w for w in devs if w.hotkey not in lost]  # in a large network somebody always leaves: the others go on
+            devs = [w for w in devs if w.id not in lost]  # in a large network somebody always leaves: the others go on
             chains, standby = [c for c in chains if c[0][0].id not in lost], [d for d in standby if d.id not in lost]
             placed = {d.id for c in chains for d, _, _ in c}  # the next plan repairs the lines they were on
             busy += [line for line in self.lines if line not in busy and any(hk in lost for hk, _, _ in line)
@@ -813,7 +850,7 @@ class Validator:
             has = held(now[0])
             if value((chains, standby), self.prof, self.a.slots, has) < gain * value(now, self.prof, self.a.slots, has):
                 return
-        by = {w.hotkey: w for w in devs}
+        by = {w.id: w for w in devs}
         # a machine downloads only the layers it will hold: before anything moves, while the lines go on working. Those of a line where
         # nobody works yet have nothing to wait for
         moving = {d.id for c in chains if any(d.id in current for d, _, _ in c) for d, _, _ in c}
@@ -831,7 +868,7 @@ class Validator:
         self.lines = busy + [[(d.id, a, b) for d, a, b in c] for c in chains]
         line_of = {hk: i for i, line in enumerate(self.lines) for hk, _, _ in line}
         for w in self.router.workers:
-            w.line = line_of.get(w.hotkey)
+            w.line = line_of.get(w.id)
         for c in chains:  # the passes that these devices proved they can compute in a second
             most = capacity([(dev(by[d.id], proved=True), a, b) for d, a, b in c], self.prof, min(target[d.id][2] for d, _, _ in c))
             for d, _, _ in c:
@@ -881,7 +918,7 @@ class Validator:
                 if not devs or not balance(devs, self.prof, self.a.slots):
                     raise HTTPException(409, f"line {i + 1} cannot hold the model: add a device, or one with more "
                                              "memory (both ends of a line need some extra)")
-            self.manual = [[by[u].hotkey for u in line] for line in lines]
+            self.manual = [[by[u].id for u in line] for line in lines]
         self.broken = True
         self.replan.set()
 
@@ -1148,8 +1185,9 @@ class Validator:
         ban = self.a.ban * 2 ** (s.audits_failed - 1)
         s.banned_until = time.time() + ban
         s.released, s.score, s.work, s.sample, s.doubt, s.right = s.earned, 0.0, 0.0, None, False, 0.0
-        if w.role != "gone":
-            w.role = "banned"
+        for o in {w, *(o for o in self.router.workers if o.hotkey == w.hotkey)}:  # all the machines of its key
+            if o.role != "gone":
+                o.role = "banned"
         self.save()  # to restart the validator does not forgive it
         self.event(f"AUDIT FAILED: {w.name} {why}. Score and unpaid work wiped, banned for {ban / 60:.0f} min", "cheat", uid=w.uid)
         self.broken = True
@@ -1237,8 +1275,12 @@ class Validator:
         speed = {w: 1000 / w.unit_ms for w in self.router.workers
                  if w.unit_ms and w.role in ("serve", "standby", "loading") and not self.score(w).banned}
         total_score = sum(s.score for s in self.scores.values()) or 1.0
+        power = {}  # of all the machines of a key
+        for w, v in speed.items():
+            power[w.hotkey] = power.get(w.hotkey, 0.0) + v
         for w in self.router.workers:
             s = self.score(w)
+            share = speed.get(w, 0.0) / power[w.hotkey] if w.hotkey in power else 1.0  # its part of what its key earns, as the map shows it
             listed.append({**w.describe(), "chain": where.get(w), "score": round(s.score, 2),
                             "audits_ok": s.audits_ok, "audits_failed": s.audits_failed, "banned": s.banned,
                             "wait_s": max(round(s.wait_until - now), 0),  # it left too often: until it gets a place again
@@ -1246,9 +1288,9 @@ class Validator:
                             "pending": round(s.pending), "earned": round(s.earned), "right": round(s.left()),
                             "phone": w.hotkey in self.phones,
                             "busy_share": self.busy(w, now),
-                            "pay_share": round(s.score / total_score, 4),
+                            "pay_share": round(s.score / total_score * share, 4),
                             "compute_share": round(speed[w] / sum(speed.values()), 4) if w in speed else None,
-                            "weight": self.onchain.get(w.uid), "incentive": self.incentive.get(w.uid)})
+                            "weight": self.onchain.get(s.uid), "incentive": self.incentive.get(s.uid)})
         relays = self.relays.live() if self.relays else []
         online = {w.hotkey for w in self.router.workers}.union(*(d["who"] for d in relays))
         for hk, s in self.scores.items():  # miners that left keep their score until it decays
@@ -1258,11 +1300,11 @@ class Validator:
                                 "audits_failed": s.audits_failed, "banned": s.banned,
                                 "weight": self.onchain.get(s.uid), "incentive": self.incentive.get(s.uid)})
         recent = [t for t in self.tok_times if now - t < 5]
-        by = {w.hotkey: w for w in self.router.workers}
+        by = {w.id: w for w in self.router.workers}
         # the plan, with the devices still loading their layers: how the lines form
-        lines = [[{"uid": self.uids.get(hk), "l0": a, "l1": b,
-                   "ready": (w := by.get(hk)) is not None and w.role == "serve" and (w.shard["l0"], w.shard["l1"]) == (a, b)}
-                  for hk, a, b in line] for line in self.lines]
+        lines = [[{"uid": self.number(i), "l0": a, "l1": b,
+                   "ready": (w := by.get(i)) is not None and w.role == "serve" and (w.shard["l0"], w.shard["l1"]) == (a, b)}
+                  for i, a, b in line] for line in self.lines]
         return {
             "network": common.NETWORK, "netuid": self.netuid, "testnet_netuid": common.TESTNET_NETUID,
             "ui": max(int(p.stat().st_mtime) for p in STATIC.iterdir()),  # a page older than this reloads itself

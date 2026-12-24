@@ -70,11 +70,11 @@ class Relays:
         # shortcut: two relays of one model share its machines, not its users; send users to the nearest one with several regions
         return {d["model"]: d["url"] for d in self.live() if d["model"] != self.v.a.model}
 
-    def home(self, hotkey: str, mem_mib: float) -> str | None:
+    def home(self, id: str, mem_mib: float) -> str | None:
         """Where a machine that arrives goes: the address of a relay, None to stay here."""
         networks = self.networks()
         i = place(mem_mib, networks)
-        self.sent[hotkey] = time.time()
+        self.sent[id] = time.time()
         if not i:
             return None
         networks[i]["mib"] += mem_mib  # the next ones to arrive must know, before the relay says it
@@ -85,13 +85,13 @@ class Relays:
         serve. here: its address."""
         networks, out = self.networks(), {}
         now = next((i for i, n in enumerate(networks) if n["url"] == here), None)
-        for hk, (mib, serves) in spare.items():
-            if now is None or serves and time.time() - self.sent.get(hk, 0.0) < SETTLED_S * (not self.v.a.demo):
+        for id, (mib, serves) in spare.items():
+            if now is None or serves and time.time() - self.sent.get(id, 0.0) < SETTLED_S * (not self.v.a.demo):
                 continue
             if (i := place(mib, networks, now)) not in (None, now):
                 networks[i]["mib"] += mib
                 networks[now]["mib"] -= mib
-                self.sent[hk], out[hk] = time.time(), networks[i]["url"]
+                self.sent[id], out[id] = time.time(), networks[i]["url"]
         return out
 
     def report(self, d: dict) -> dict:

@@ -163,6 +163,29 @@ int blin_marks(blin_engine * e, const int * layers, int n, int sums) {
     return 1;
 }
 
+// The cards that llama.cpp would compute on: the ones with their own memory, or else the one that shares the machine's
+static std::vector<ggml_backend_dev_t> cards() {
+    std::vector<ggml_backend_dev_t> own, shared;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU) own.push_back(dev);
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_IGPU && shared.empty()) shared.push_back(dev);
+    }
+    return own.empty() ? shared : own;
+}
+
+int blin_cards(blin_card * out, int max) {
+    const auto devs = cards();
+    for (int i = 0; i < std::min((int) devs.size(), max); ++i) {
+        size_t free = 0, total = 0;
+        ggml_backend_dev_memory(devs[i], &free, &total);
+        const char * kind = ggml_backend_reg_name(ggml_backend_dev_backend_reg(devs[i]));
+        out[i] = {ggml_backend_dev_description(devs[i]), kind, (int64_t) free,
+                  ggml_backend_dev_type(devs[i]) == GGML_BACKEND_DEVICE_TYPE_IGPU || !strcmp(kind, "MTL")};
+    }
+    return (int) devs.size();
+}
+
 blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_layers, int threads, int n_seq, int use_mmap,
                         int draft_vocab) {
     if (threads <= 0) {
@@ -179,6 +202,17 @@ blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_
     mp.blin_cpu         = n_gpu_layers == 0;
     if (!use_mmap && n_gpu_layers != 0) {  // on the CPU the draft head reads words in the mapped file: not in the packed head
         mp.load_mode = LLAMA_LOAD_MODE_NONE;
+    }
+    ggml_backend_dev_t only[2] = {};
+    if (const char * card = getenv("BLIN_CARD"); card && n_gpu_layers != 0) {
+        const auto devs = cards();
+        const int i = atoi(card);
+        if (i < 0 || i >= (int) devs.size()) {
+            fprintf(stderr, "blin-engine: no graphics card %s, this machine has %d\n", card, (int) devs.size());
+            return nullptr;
+        }
+        only[0] = devs[i];
+        mp.devices = only;
     }
     llama_model * model = llama_model_load_from_file(gguf, mp);
     if (!model) {

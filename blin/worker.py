@@ -9,10 +9,13 @@ connection or a phone network, with no port to open. It either loads fixed layer
 
 import argparse
 import asyncio
+import hashlib
 import os
 import platform
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,7 +24,7 @@ import numpy as np
 import websockets
 
 from blin.audit import held
-from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, gguf_path, sampled
+from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, cards, gguf_path, sampled
 from blin.links import SUMS, BadStates, Peers, Told, summed
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
@@ -58,16 +61,36 @@ def device_resources() -> tuple[float, float, bool]:
     return cpus, int(Path("/proc/meminfo").read_text().split()[1]) / 1024, False
 
 
-def capabilities(label: str | None, mem_mib: float | None) -> dict:
-    """What the device announces to the validator."""
+def capabilities(label: str | None, mem_mib: float | None, card: int | None = None) -> dict:
+    """What the device announces to the validator. card: the graphics card it computes on, None: the processor."""
     cpus, mem, limited = device_resources()
+    on = cards()[card] if card is not None and card < len(cards()) else None
     if mem_mib is None:
-        # a container is a whole simulated device; a real machine keeps half its memory for its owner
-        mem_mib = mem * 0.95 if limited else mem * 0.5
-    apple = platform.system() == "Darwin" and platform.machine() == "arm64"
-    return {"name": label or platform.node(), "device": device_name(), "os": platform.system(),
+        # a container is a whole simulated device; a real machine keeps half its memory for its owner. A graphics card has its own
+        mem_mib = on.mib * 0.95 if on and not on.shared else mem * 0.95 if limited else mem * 0.5
+    # one key may hold several machines, or several cards of one: this is how the validator tells them apart
+    part = hashlib.sha256(f"{platform.node()} {card or 0}".encode()).hexdigest()[:12]
+    return {"name": label or platform.node(), "device": on.name if on else device_name(), "os": platform.system(),
             "arch": platform.machine(), "cpus": round(cpus, 2), "ram_mib": round(mem), "mem_mib": round(mem_mib),
-            "gpu": "metal" if apple else None, "partial": True}  # it downloads its layers only, ahead of time if asked to
+            "gpu": on and on.kind, "part": part, "partial": True}  # it downloads its layers only, ahead of time if asked to
+
+
+def other_cards(out=None) -> list[subprocess.Popen]:
+    """On a machine with several graphics cards, each is a machine of its own in the lines, so that they all compute at once: this
+    process works for the first one, and starts one like it for each of the others. out: the file where the i-th one writes."""
+    argv, env = [sys.executable, *sys.orig_argv[1:]], os.environ | {"BLIN_PARENT": str(os.getpid())}
+    return [subprocess.Popen([*argv, "--card", str(i)], env=env, stdin=subprocess.DEVNULL, stdout=out and open(out(i), "w"), stderr=subprocess.STDOUT if out else None)
+            for i in range(1, len(cards()))]
+
+
+def with_parent():
+    """The process of another card stops with the first one, however that one stops."""
+    def watch():
+        while os.getppid() == int(os.environ["BLIN_PARENT"]):
+            time.sleep(1)
+        os._exit(0)
+    if "BLIN_PARENT" in os.environ:
+        threading.Thread(target=watch, daemon=True).start()
 
 
 def load_shard(model: str, quant: str, l0: int, l1: int, threads: int, gpu_layers: int, n_ctx: int = 4096, n_seq: int = 1, told=None):
@@ -75,8 +98,8 @@ def load_shard(model: str, quant: str, l0: int, l1: int, threads: int, gpu_layer
     log = open(Path(tempfile.gettempdir()) / f"blin-shard-{os.getpid()}.log", "w")
     shard = LlamaCppShard(gguf_path(model, quant, (l0, l1), told=told), l0, l1, n_ctx=n_ctx, gpu_layers=gpu_layers, threads=threads,
                           log=log, n_seq=n_seq, draft_vocab=DRAFT_VOCAB)
-    gpu = gpu_layers > 0 and platform.system() == "Darwin"
-    return shard, f"llama.cpp {quant} " + ("metal" if gpu else f"cpu ×{threads or os.cpu_count()}")
+    kind = cards()[0].kind if gpu_layers and cards() else "metal" if gpu_layers and os.environ.get("BLIN_ENGINE") else None
+    return shard, f"llama.cpp {quant} " + (kind or f"cpu ×{threads or os.cpu_count()}")
 
 
 def self_benchmark(engine, n_tokens=16) -> float:
@@ -313,7 +336,7 @@ class Holder:
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
         self.info = shard_info(engine, backend, model, quant, ms, n_seq)
-        self.batcher = Batcher(self.timing or Timing("moe" if getattr(engine, "moe", False) else "gpu" if "metal" in backend else "cpu"), engine, n_seq)
+        self.batcher = Batcher(self.timing or Timing("moe" if getattr(engine, "moe", False) else "cpu" if " cpu" in backend else "gpu"), engine, n_seq)
         self.used = time.monotonic()
         return self.info
 
@@ -577,7 +600,7 @@ def main():
     holder = Holder(args.threads, args.gpu_layers)
     info = holder.load(args.model, args.quant, a, b)
     print(f"shard ready: {info}", flush=True)
-    asyncio.run(serve(args.router, capabilities(args.name, None), holder, port=args.port))
+    asyncio.run(serve(args.router, capabilities(args.name, None, 0 if args.gpu_layers else None), holder, port=args.port))
 
 
 if __name__ == "__main__":

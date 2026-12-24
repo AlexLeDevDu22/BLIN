@@ -120,7 +120,8 @@ class Worker:
         self.ws, self.hello, self.name = ws, hello, str(hello.get("name") or "device")[:40]  # chosen by the miner
         self.pending: dict[int, asyncio.Future] = {}
         self.heard = 0.0  # when it last answered
-        self.uid = self.hotkey = None
+        self.uid = self.hotkey = None  # uid: the number of its key on the subnet, then blin/validator.py, NTH
+        self.part = str(hello.get("part") or "")[:16]  # which of the machines of its key, if there are several
         self.seqs: set[int] = set()  # sequence slots taken by requests in flight
         self.runs: dict[int, asyncio.Task] = {}  # what writes the answer of each of them
         self.holds: dict[int, Kept] = {}  # free slots that still hold a conversation
@@ -384,6 +385,10 @@ class Worker:
     def net_ms(self) -> float:
         """What the network takes of a hop to it, on its present line."""
         return self.base_ms - self.engine_ms if self.way_ms is None else self.way_ms
+
+    @property
+    def id(self) -> str:
+        return f"{self.hotkey or self.name}/{self.part}" if self.part else self.hotkey or self.name
 
     def describe(self) -> dict:
         s = self.shard
@@ -681,7 +686,7 @@ class Router:
     def device(self, w: Worker, proved: bool = False) -> Device:
         """A device as the planner sees it: what the passes of this network cost it, now or in its speed test."""
         layer, *rest = w.timing.usual("mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1)
-        return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0,
+        return Device(w.id, w.hello.get("mem_mib") or 0,
                       (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms,
                       at=w.at, mib_ms=w.load_ms, port="direct" in self.on and w.addr is not None)
 

@@ -334,7 +334,7 @@ brackets are its own tests.
 | Hide what went straight from one device to the next, or show something else when an audit asks | Both ends of a direct link tell the digest of the states for each pass. States that are not shown, or that do not match, are never paid, nor anything unchecked before them, and the device goes back on probation | `tests/test_attacks.py` (`hide_the_states`), `tests/test_links.py` |
 | Harm a neighbour over a direct link: say that it sent something else, or something that cannot be read | When two neighbours disagree, nobody is blamed and their states go through the validator again, which sees for itself. It looks at states said to be unreadable before it blames anyone | `tests/test_links.py` |
 | Listen to a direct link, or speak in the place of a neighbour | Encrypted and authenticated with a secret that the validator gives to both ends; a device only calls the address the validator sees | `tests/test_links.py` |
-| Be caught on one model, then work for another | The relays share their bans within 10 seconds: a machine banned by one is out everywhere, and the pay it had not received is lost | `tests/test_relays.py` |
+| Be caught on one model, or with one machine, then go on with another | The relays share their bans within 10 seconds: a key banned by one is out everywhere, with all its machines and graphics cards, and the pay it had not received is lost. To cheat on one card out of 8 is to risk the pay of the 8 | `tests/test_relays.py`, `tests/test_cards.py` |
 | Pretend to be a relay to write oneself work, or send an old report again | A report is signed by the validator's own key; each one has a number, and counts once | `tests/test_relays.py` |
 | Stay on the model that pays best | Work is counted in what a machine reads for it (§1), and the validator chooses. To claim less memory in order to be sent elsewhere means fewer layers, so less pay | `tests/test_relays.py` |
 | Earn a lot, then stop, and live on the last weights | Scores fade; when nobody earns, the weight goes to the owner of the subnet, which burns it | `tests/test_attacks.py` (`old_weights`) |
@@ -371,6 +371,7 @@ changed gets around it; the limit on the pay does not care).
 | `KEPT_S` | 10 s | how long a machine keeps what it had after the end of a request that was not drawn |
 | `AHEAD` | 3 | audits prepared at once: one is computed while machines show their work for the next ones |
 | `SURE` | 2 × `LIGHT_SHARED` | beyond, no doubt is left: a failure at once |
+| `PARTS` | 64 | machines that one key may connect: the graphics cards of a server, or several computers. Each is measured, placed and paid for its own work, and they share the reputation of the key |
 | `DROPS`, `RETRY_S` | 2 in an hour, 60 s | how often a device may let its line down before it waits, and the first wait, which doubles |
 | `STINT_MS` | 5 s of work | what it takes to measure a device in service: much shorter, and the network's jitter shows |
 | `MEASURED_S` | 1 hour | how long the speed of a device that left is remembered |
@@ -405,8 +406,9 @@ changed gets around it; the limit on the pay does not care).
    11 KB of traffic at the relay: nothing on a server with a flat rate, a lot at the price of cloud egress.
 5. **Big operators earn their verified compute share** (39 % on the demo). This is deliberate: any
    rule that gives them less is beaten by splitting.
-6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
-   pruning removes the lowest-earning, so the smallest, devices first.
+6. **256 UIDs per subnet.** One hotkey holds up to 64 machines (`PARTS`), so the subnet has room for 16,000 on each relay, and the
+   validator's API shows what each of them made. But the chain pays the key: sharing its income between several owners is up to
+   whoever holds it. Pruning removes the lowest-earning keys first, so the smallest.
 7. **A user alone lowers the pay of a line by up to 17 %** (§3): the devices wait for the passes of the user, and
    validation cannot fill every gap. Letting validation make users wait longer would give it back, at their expense.
 8. **Two sets of weights.** A machine that holds the right weights and lighter ones could use the first only for the tokens whose

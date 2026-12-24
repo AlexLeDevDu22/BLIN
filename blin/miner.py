@@ -20,8 +20,9 @@ import bittensor as bt
 from bittensor.sp_core import Keypair
 
 from blin import common
+from blin.engines import cards
 from blin.timing import Timing
-from blin.worker import Holder, capabilities, device_resources, serve
+from blin.worker import Holder, capabilities, device_resources, other_cards, serve, with_parent
 
 
 async def find_validator(netuid: int, url: str | None) -> tuple[str, str]:
@@ -87,14 +88,13 @@ async def run(a):
         url, validator = await find_validator(netuid, a.validator)
         return print(ask_key(url, wallet.hotkey, validator))
     cpus = device_resources()[0]
-    gpu = platform.system() == "Darwin" and platform.machine() == "arm64" or bool(os.environ.get("BLIN_ENGINE"))
+    card = None if a.cpu or not cards() else a.card or 0
+    os.environ["BLIN_CARD"] = str(card or 0)
     # BLIN_SIM_SCALE: a whole simulation runs that many times slower, so that one laptop can run every device
     timing = Timing(a.like, a.slow * float(os.environ.get("BLIN_SIM_SCALE") or 1)) if a.like else None
-    holder = Holder(a.threads or max(1, round(cpus)), 99 if gpu and not a.cpu else 0, cheat=a.cheat,
+    holder = Holder(a.threads or max(1, round(cpus)), 99 if card is not None or os.environ.get("BLIN_ENGINE") and not a.cpu else 0, cheat=a.cheat,
                     timing=timing, idle=float(os.environ.get("BLIN_IDLE_UNLOAD") or 0))
-    hello = capabilities(a.label, a.mem_mib)
-    if not holder.gpu_layers:
-        hello["gpu"] = None
+    hello = capabilities(f"{a.label or platform.node()} card {a.card + 1}" if a.card else a.label, a.mem_mib, card)
     if a.like:
         hello["gpu"] = "simulated" if a.like == "gpu" else None
     print(f"miner {a.hotkey} ({me}): {hello}", flush=True)
@@ -113,7 +113,7 @@ async def run(a):
                   f"model {frame['model']} {frame['quant']}", flush=True)
 
         try:
-            await serve(url, hello, holder, headers, welcome, stop_after_errors=3, port=a.port)
+            await serve(url, hello, holder, headers, welcome, stop_after_errors=3, port=a.port and a.port + (a.card or 0))
         except Exception as e:  # unreachable or untrusted validator: look it up on chain again
             print(f"validator {url}: {type(e).__name__} {e}", flush=True)
             await asyncio.sleep(5)
@@ -134,6 +134,8 @@ def main():
                                                        "computed; the miner itself runs elsewhere")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: the cores available)")
     ap.add_argument("--cpu", action="store_true", help="do not use the GPU")
+    ap.add_argument("--card", type=int, metavar="N", help="only use this graphics card, the first one being 0 (default: all of them, each as "
+                                                          "a machine of its own, under the same hotkey; the memory given is for each card)")
     ap.add_argument("--like", help="SIMULATION ONLY: take the time of another device for every pass: cpu or gpu, as "
                                    "measured on a real one (blin/calibration)")
     ap.add_argument("--slow", type=float, default=1.0, metavar="FACTOR",
@@ -141,7 +143,11 @@ def main():
     ap.add_argument("--cheat", type=float, nargs="?", const=0.0, metavar="AFTER",
                     help="TEST ONLY: answer without computing (after AFTER seconds of honest work), "
                          "to see the audits catch it")
-    asyncio.run(run(ap.parse_args()))
+    a = ap.parse_args()
+    with_parent()
+    if a.card is None and not a.cpu and not a.key:
+        other_cards()
+    asyncio.run(run(a))
 
 
 if __name__ == "__main__":

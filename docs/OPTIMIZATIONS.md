@@ -49,6 +49,7 @@ network is most of a token.** Every entry below attacks one term of these equati
 | A8 | **Local groups**: devices on one LAN form one stage, **tensor parallel inside**, pipeline between groups | Σ Aᵢ/Bᵢ ÷ p inside the group | Kimi K3.1 on 19 cards in one room: 0.11 → 0.06 s per token (*modeled*); nothing for DeepSeek V4 on fast cards | 🧭 for owners of several machines |
 | A9 | **Per-request line choice** (Helix, Parallax): each request takes the line that should end its answer first: reading its prompt, then its passes with the requests already there | queueing | 1.8 ms to choose among 512 lines; first come, first served when all are full (*measured*) | ✅ |
 | A10 | **Placement of a large network.** Helix solves a max-flow; in a star each line is its own flow, so lines are what is searched: by windows of 32 devices of about the same speed, then local repairs | throughput of the whole subnet | 99 % of a search over all the devices at once; 0.4 s per change whatever the size; after 60 changes out of 100 devices, 96 % of a new plan (*measured*) | ✅ |
+| A12 | **Each graphics card a machine of its own**: a server connects once for each of its cards, all under one key. As a single machine, its cards would wait for one another; as links of the line, they all compute at once | throughput | two servers of 8 cards on DeepSeek V4 Pro: 7.4 times more passes per second, and 34 % fewer for a user alone; GLM 5.3 5.2 times, Kimi K3.1 7.8 (*calculated*, `scripts/servers.py`) | ✅ tested on simulated cards (`tests/test_cards.py`); no NVIDIA card yet |
 | — | Tensor or expert parallelism **across the internet** | — | 2 waits per layer: 7 to 34× slower than A1 (*modeled*) | ❌ |
 | — | **Moving layers between devices of a line while it works** (each would hold more than it serves) | max stage time | 1 to 2 % at most (*simulated*) | ❌ |
 
@@ -197,7 +198,7 @@ a draft layer (H7), several passes of one answer in the line at the same time (B
 ## 4. Order of work
 
 Done in December 2026, measured after each step ([PERFORMANCE.md](PERFORMANCE.md)): B2, B5, B6 · D1, C1 · E1, C2, the
-planner · C4 · A9, A10, audits and users at scale · A5, A7 · H1 to H6, any model by its name · G2 · F4. Next, by gain for the giants and cost to build:
+planner · C4 · A9, A10, audits and users at scale · A5, A7 · H1 to H6, any model by its name · G2 · F4 · A12. Next, by gain for the giants and cost to build:
 1. **F1**: a giant with its real weights, on rented cards far from one another.
 2. **H7**: drafters for Kimi K3.1.
 3. **A6**: a machine and a user choose the nearest relay.

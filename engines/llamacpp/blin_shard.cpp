@@ -20,6 +20,7 @@
 //   "T seq p\n"    -> drop positions >= p, p < 0: forget the sequence; 1 if the memory could do it
 //   "L l0 l1\n"    -> compute only these layers from now on, among the ones loaded; 1 if they all are
 // Errors of a whole request answer "ERR message\n".
+// "blin-shard cards" only says which graphics cards this machine has.
 #include "blin_engine.h"
 
 #include <algorithm>
@@ -55,6 +56,14 @@ static void fail(const char * msg) {
 }
 
 int main(int argc, char ** argv) {
+    if (argc == 2 && !strcmp(argv[1], "cards")) {  // [name, kind, free bytes, shared] of each graphics card, a line of JSON each
+        std::vector<blin_card> all(64);
+        const int n = blin_cards(all.data(), (int) all.size());
+        for (int i = 0; i < std::min(n, (int) all.size()); ++i) {
+            printf("[\"%s\", \"%s\", %lld, %d]\n", all[i].name, all[i].kind, (long long) all[i].memory, all[i].shared);
+        }
+        return 0;
+    }
     if (argc < 4) {
         fprintf(stderr, "usage: %s model.gguf l0 l1 [n_ctx=4096] [n_gpu_layers=99] [threads=0] [n_seq=1] [draft_vocab=-1]\n", argv[0]);
         return 1;

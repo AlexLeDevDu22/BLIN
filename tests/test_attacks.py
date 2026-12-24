@@ -211,7 +211,7 @@ async def look_fast():
     assert 2.9 < w.slow < 3.1 and v.router.device(w).unit_ms > 2.9 * v.router.device(w, proved=True).unit_ms, w.slow
     w.work.append((0.0, 1.0))
     v.remember(w)
-    assert v.score(w).measured[0] > 5.8  # Validator.probe starts from there for an hour: tests/test_assign.py
+    assert v.score(w).measured[""][0] > 5.8  # Validator.probe starts from there for an hour: tests/test_assign.py
 
 
 async def slow_a_line():

@@ -122,8 +122,8 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   them what BLIN is built around: strangers paid for each part of a model, each part checked by computing it again, and lines
   that serve dozens of people at once.
 
-Known limits: one validator plans the network today, and a subnet has 256 places, so a larger network needs pools of
-devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).
+Known limits: one validator plans the network today. A subnet has 256 places, and one key holds up to 64 machines or graphics
+cards; sharing what a key earns between several owners is not written yet. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).
 
 ## 4. Roadmap
 
@@ -132,6 +132,6 @@ devices behind one key. Price, attacks and defences, limits: [INCENTIVE.md](INCE
 | Done, 14–22 December | Layer-split engine, validator, miners, audits, planner, Docker simulation, testnet subnet 733, iPhone, Mac and Linux clients, nine measured optimizations, final incentive mechanism with an automatic test for each defence, OpenAI-compatible API |
 | Until early January | **The giants**: the cut on mixtures of experts, then a model that no machine of the line can hold, on rented GPUs far from one another. 24 hours on the testnet with moving weights |
 | 8–19 January | Installation tested by someone outside the project, pitch deck, final video, submission |
-| After | Trillion-parameter models in service, several validators, one relay per region, pools beyond 256 places, privacy of the prompts, external review, then mainnet |
+| After | Trillion-parameter models in service, several validators, one relay per region, keys shared by several owners, privacy of the prompts, external review, then mainnet |
 
 The detailed plan, with its decisions, is in [ROADMAP.md](ROADMAP.md) (in French).

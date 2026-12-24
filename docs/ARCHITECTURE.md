@@ -27,7 +27,7 @@ runs the engine with the kernels of its own chip:
 | Hardware | Engine | State |
 |---|---|---|
 | Apple GPUs (Mac Studio to iPhone), processors (x86, ARM) | llama.cpp with our cut | serves on the subnet today, and in every audit |
-| NVIDIA and AMD GPUs | the same, with its CUDA, ROCm or Vulkan kernels | same source code; **not run yet**, we own no such card |
+| NVIDIA and AMD GPUs | the same, with its CUDA, ROCm or Vulkan kernels | same source code, and the build picks the right one by itself (`scripts/build_engine.sh`); **not run yet**, we own no such card |
 | Tests only | PyTorch / transformers, float32 | the numerical reference |
 
 - **One cut for every model** (`engines/llamacpp/llama-blin.cpp`). The code of each architecture stays as its
@@ -332,8 +332,18 @@ model is redirected to its relay (HTTP 307, which OpenAI's own clients follow). 
 themselves. `tests/test_relays.py` plays all of it with five real miners and two models.
 
 **What is missing for the regions.** One model over several regions uses the same relays, but a machine must then choose the nearest one, and a
-user too: not written yet. And a subnet has 256 places (UIDs), so a large network needs pools: one hotkey for several machines
-([INCENTIVE.md](INCENTIVE.md) §7).
+user too: not written yet.
+
+### Several machines behind one key
+
+A subnet has 256 places (UIDs), and a server often has several graphics cards. So a hotkey may connect up to 64 machines (`PARTS`): the
+cards of a server, or several computers. Each says which one it is (`part`, a digest of the computer's name and of the card's number),
+and is measured, placed in a line and moved like any other. What belongs to the key is shared by all of them: the pay, the audits, the
+probation, and the bans, so that to cheat with one card is to risk what all the others earn.
+
+`blin` and `blin.miner` start one process for each card of the computer, and they stop together. Each lends the memory of its card. The cards then compute at the same time,
+as the links of a line, instead of one after the other as in a single machine: 5 to 8 times more for the giants
+([MEASURES.md](MEASURES.md) §14). `tests/test_cards.py` plays a server with two cards, simulated by a Mac, against the real validator.
 
 ---
 
@@ -342,7 +352,7 @@ user too: not written yet. And a subnet has 256 places (UIDs), so a large networ
 | Path | What |
 |---|---|
 | `engines/llamacpp/` | llama.cpp patch (layer ranges), `blin-shard` helper, CMake project |
-| `scripts/build_engine.sh` | clones llama.cpp at a pinned commit, applies the patch, builds `blin-shard` (Metal on macOS, native CPU elsewhere) |
+| `scripts/build_engine.sh` | clones llama.cpp at a pinned commit, applies the patch, builds `blin-shard` (Metal on macOS, CUDA or ROCm on a Linux machine with such a card, else native CPU) |
 | `blin/engines.py` | a shard, and what a model costs and needs, layer by layer |
 | `blin/weights.py` | any open model by its name: downloads the layers a machine holds, and nothing else |
 | `blin/words.py` | text to tokens and back, and the format of a conversation, from the model's own file |

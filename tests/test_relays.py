@@ -127,8 +127,9 @@ async def until(what: str, check, timeout: float = 90):
     return value
 
 
-async def network():
-    keys = {name: Keypair.create_from_uri(f"//{name}", crypto_type=SR25519) for name in ("validator", *"abcde")}
+def stage(names: str):
+    """Keys for a validator and these miners, and what makes a validator, with nothing fake but the chain."""
+    keys = {name: Keypair.create_from_uri(f"//{name}", crypto_type=SR25519) for name in ("validator", *names)}
     uids = {k.ss58_address: i for i, k in enumerate(keys.values())}
     common.wallet = miner.common.wallet = lambda name, hotkey: Namespace(hotkey=keys[hotkey], coldkey=None, coldkeypub=None)
     miner.print = worker.print = lambda *a, **k: SAID.append(" ".join(map(str, a)))
@@ -166,7 +167,11 @@ async def network():
             pass
         v.refresh, v.chain, v.serve_endpoint, v.event = refresh, chain, nothing, lambda text, *a, **k: SAID.append(f"{quant} {text}")
         return v
+    return keys, uids, written, servers, validator
 
+
+async def network():
+    keys, uids, written, servers, validator = stage("abcde")
     at, there = port(), port()
     small = SMALL.format(Path(gguf_path(BIG, "Q4_0")).parts[-2])
     main = validator(BIG, "Q8_0", at, None)
@@ -180,7 +185,7 @@ async def network():
     miner.find_validator = find
     for name in "abcde":
         asyncio.create_task(miner.run(Namespace(wallet="", hotkey=name, key=False, validator=None, threads=2, like=None, slow=1.0, cheat=None, label=name, mem_mib=900.0,
-                                                cpu=False, port=0)))
+                                                cpu=False, card=None, port=0)))
         await asyncio.sleep(0.3)
     names = lambda v: sorted(w.name for w in v.router.workers)
     proven = lambda v: v.router.chains() and all(map(v.router.trusted, v.router.chains()[0]))
@@ -233,12 +238,13 @@ async def network():
     print("ok    when a relay stops, its machines come back to the main validator")
 
 
-rules()
-fair()
-if sys.argv[1:] != ["rules"]:
-    t0 = time.time()
-    try:
-        asyncio.run(network())
-    finally:
-        print(f"{time.time() - t0:.0f} s", flush=True)
-    os._exit(0)
+if __name__ == "__main__":
+    rules()
+    fair()
+    if sys.argv[1:] != ["rules"]:
+        t0 = time.time()
+        try:
+            asyncio.run(network())
+        finally:
+            print(f"{time.time() - t0:.0f} s", flush=True)
+        os._exit(0)

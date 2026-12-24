@@ -2,7 +2,7 @@
 
     blin                  join, with a live view of this device and of the network
     blin --plain          the same as plain log lines (a server, a Raspberry Pi over SSH)
-    blin --memory 2048    memory lent to BLIN, in MiB (default 1024)
+    blin --memory 2048    memory lent to BLIN, in MiB (default 1024; that of the graphics card, if it has its own)
 
 No wallet and no password: the client makes its own key (in ~/.config/blin) and the validator registers it
 on the test subnet for you, like the iPhone and Mac app. Ctrl+C leaves the network. Installed with
@@ -37,8 +37,9 @@ import bittensor as bt  # noqa: E402
 from bittensor.sp_core import Keypair  # noqa: E402
 
 from blin.common import around  # noqa: E402
+from blin.engines import cards  # noqa: E402
 from blin.miner import ask_key, find_validator, handshake  # noqa: E402
-from blin.worker import Holder, capabilities, device_name, device_resources, serve  # noqa: E402
+from blin.worker import Holder, capabilities, device_name, device_resources, other_cards, serve, with_parent  # noqa: E402
 
 HOME = Path(os.environ.get("BLIN_HOME", Path.home() / ".config" / "blin"))
 ROOT = Path(__file__).resolve().parent.parent
@@ -343,12 +344,12 @@ async def run(a, view: View):
 
     url, validator, base, _ = await reach()
     cpus = device_resources()[0]
-    gpu = platform.system() == "Darwin" and platform.machine() == "arm64" and not a.cpu
-    holder = Counting(a.threads or max(1, round(cpus)), 99 if gpu else 0)
+    card = None if a.cpu or not cards() else a.card or 0
+    os.environ["BLIN_CARD"] = str(card or 0)
+    holder = Counting(a.threads or max(1, round(cpus)), 0 if card is None else 99)
     view.holder, holder.view = holder, view
-    hello = capabilities(view.name, a.memory)
-    if not gpu:
-        hello["gpu"] = None
+    own = card is not None and not cards()[card].shared  # a card with its own memory lends it: the computer does not need it
+    hello = capabilities(f"{view.name} card {a.card + 1}" if a.card else view.name, a.memory or (None if own else 1024), card)
 
     def poll():
         while True:
@@ -370,7 +371,7 @@ async def run(a, view: View):
 
     while True:
         try:
-            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3, port=a.port, moved=moved)
+            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3, port=a.port and a.port + (a.card or 0), moved=moved)
         except Exception as e:
             print(f"connection lost: {type(e).__name__}: {e}", flush=True)
             view.say("Connection lost", "This computer tries to come back.")
@@ -410,7 +411,12 @@ def newer() -> bool:
         return False
 
 
+others: list[subprocess.Popen] = []  # the processes of the other graphics cards
+
+
 def restart():
+    for p in others:
+        p.terminate()
     os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
@@ -437,9 +443,10 @@ def follow_versions(view: View):
 def main():
     ap = argparse.ArgumentParser(prog="blin", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--plain", action="store_true", help="plain log lines instead of the live view")
-    ap.add_argument("--memory", type=float, default=1024, metavar="MIB", help="memory lent to BLIN (default 1024)")
+    ap.add_argument("--memory", type=float, metavar="MIB", help="memory lent to BLIN (default 1024; that of the graphics card, if it has its own)")
     ap.add_argument("--name", help="name shown on the network (default: Mac, Raspberry Pi or Linux PC)")
-    ap.add_argument("--cpu", action="store_true", help="do not use the GPU of a Mac")
+    ap.add_argument("--cpu", action="store_true", help="do not use the graphics card")
+    ap.add_argument("--card", type=int, metavar="N", help="only use this graphics card, the first one being 0 (default: all of them)")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (default: all cores)")
     ap.add_argument("--port", type=int, default=0, help="a port of this machine that can be reached from the internet: the machines "
                                                        "of its line then talk to it directly, which is faster")
@@ -470,10 +477,14 @@ def main():
     if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:  # ignored under nohup
         signal.signal(signal.SIGINT, leave)
 
-    if INSTALLED.exists():
+    with_parent()
+    if INSTALLED.exists() and "BLIN_PARENT" not in os.environ:
         if INSTALLED.read_text().strip() != VERSION or newer():  # the first: an update was stopped halfway
             update()
         threading.Thread(target=follow_versions, args=(view,), daemon=True).start()
+    if a.card is None and not a.cpu:
+        HOME.mkdir(parents=True, exist_ok=True)
+        others.extend(other_cards(lambda i: HOME / f"card-{i + 1}.log"))
     if a.plain:
         print(f"BLIN {VERSION}\n{NOTICE}", flush=True)
         return asyncio.run(run(a, view))

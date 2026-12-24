@@ -64,6 +64,16 @@ typedef struct {
     const char * error;  // what went wrong for this sequence, or NULL
 } blin_job;
 
+// The graphics cards of this machine. shared: its memory is that of the machine. With BLIN_CARD=i in the environment, blin_open
+// computes on card i alone; without, on all of them, one after the other.
+typedef struct {
+    const char * name;  // "NVIDIA GeForce RTX 5090"
+    const char * kind;  // what computes on it: "CUDA", "ROCm", "Vulkan", "MTL"
+    int64_t memory;     // bytes that nobody uses now
+    int shared;
+} blin_card;
+int blin_cards(blin_card * out, int max);
+
 // Loads only the layers [l0, l1) of the file (l1 < 0: up to the last). NULL if it fails, or if the model cannot be cut there.
 // l1 = l0: loads nothing, to ask how the model can be cut (blin_layer, blin_layers and blin_parts).
 // use_mmap = 0, on a GPU only, reads them into memory: the file may then have holes where the other layers would be.

@@ -171,11 +171,13 @@ uv sync                                  # Python 3.12, Bittensor SDK v11
 ./scripts/build_engine.sh                # llama.cpp pinned + our layer-range patch -> blin-shard
 N_MINERS=3 ./scripts/localnet_setup.sh   # local chain in Docker, subnet, validator, 3 miner hotkeys
 uv run python -m blin.validator          # dashboard on http://localhost:8765
-uv run python -m blin.miner --hotkey m1                                   # Apple GPU if there is one
+uv run python -m blin.miner --hotkey m1                                   # on every graphics card of the machine
 uv run python -m blin.miner --hotkey m2 --cpu --mem-mib 800 --label second-machine
 ```
 
-A miner gives BLIN half of the machine's memory by default (`--mem-mib` to choose). It opens the
+A miner gives BLIN half of the machine's memory by default, or the memory of its graphics card if it has its own (`--mem-mib` to choose). On a
+server with several cards, each one is a machine of its own under the same hotkey. NVIDIA cards need the CUDA toolkit, AMD ones ROCm: the build finds
+them, but we have not run it on such a card yet. A miner opens the
 connection itself, so it needs no open port. To run a miner on another machine, copy its hotkey from
 `.localnet/wallets/miner/hotkeys/` and point it at the chain: `BLIN_NETWORK=ws://HOST:9944`.
 

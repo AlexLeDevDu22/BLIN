@@ -569,6 +569,10 @@ the model reads and by 70 % of the memory speed that the maker gives. The answer
 - **Drafts are for lines with time to spare.** On a full line of DeepSeek V4 Pro they cost more than they bring, because three words wake three times
   the experts. Since the line stops them by itself, the same region writes 337 tokens per second instead of 265 (330 when they are
   switched off for good), and a user alone keeps them: 14 tokens per second instead of 11. From one run to another these figures move by about 4 %.
+- **A server is as many machines as it has graphics cards** (*calculated* by the planner, `scripts/servers.py`). Two servers of 8 cards of 96 GB
+  that hold DeepSeek V4 Pro make 39 passes per second if each is one machine, because one card computes while seven wait, and 291 if each
+  card is a link of the line: 7.4 times more. A user alone gets 6.9 passes per second instead of 10.5, for the seven more hand-overs of each server. 5.2 times
+  more for GLM 5.3, 7.8 for Kimi K3.1 Pro on three servers. So a miner connects once for each card.
 - **The first word is slow.** Every word of a question wakes its own experts here, the worst case: we drew them at random. Words of a real text probably share some.
 - What a region makes is 0.56 to 0.82 times what the planner promises, 0.7 on average: `scripts/scale.py world` counts that.
 

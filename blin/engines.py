@@ -35,12 +35,28 @@ DRAFT_VOCAB = 32768  # drafts are chosen among the first tokens of the vocabular
 HEAD_OUTPUTS = 64  # tokens of a pass whose logits the last shard can give (blin_engine.cpp): sizes its buffer
 
 
+class Card(NamedTuple):
+    name: str
+    kind: str  # what computes on it: metal, cuda, rocm, vulkan
+    mib: float  # memory that nobody uses now
+    shared: bool  # with the processor
+
+
+@functools.cache
+def cards() -> list[Card]:
+    """The graphics cards of this machine that its engine was built for (scripts/build_engine.sh)."""
+    if os.environ.get("BLIN_ENGINE") or not SHARD_BIN.exists():
+        return []
+    said = subprocess.run([str(SHARD_BIN), "cards"], capture_output=True, text=True, timeout=120).stdout
+    return [Card(name, {"MTL": "metal"}.get(kind, kind.lower()), free / 2**20, bool(shared)) for name, kind, free, shared in map(json.loads, said.splitlines())]
+
 
 def sampled(pos: int, n: int) -> np.ndarray:
     """The tokens of [pos, pos + n) whose numbers an engine tells at its marks: same as LLAMA_BLIN_TOLD. The first ones, so that lighter
     weights show in a short text too, then one in 8: they stay in the memory of the machine until the request is audited, or over."""
     at = np.arange(pos, pos + n)
     return at[(at < 32) | (at % 8 == 0)]
+
 
 def experts(layers: list) -> bool:
     """Whether a token goes through a small part of the weights only (a mixture of experts), from the costs of the layers."""
@@ -137,7 +153,7 @@ class RemoteEngine:
 
 
 class LlamaCppShard:
-    """A blin-shard process (patched llama.cpp): Metal on Apple GPUs, native CPU kernels elsewhere."""
+    """A blin-shard process (patched llama.cpp): on the graphics card BLIN_CARD (0 if there is one), or on the processor."""
 
     def __init__(self, gguf: str, l0: int, l1: int, n_ctx=4096, gpu_layers=99, threads=0, log=None, n_seq=1,
                  draft_vocab=-1):
@@ -147,7 +163,8 @@ class LlamaCppShard:
             self.p = RemoteEngine(remote, args)
         else:
             # on the CPU alone, it leaves the Mac's graphics card asleep: macOS now and then kills one of several that wake it at once
-            env = os.environ | ({} if gpu_layers else {"GGML_METAL_DEVICES": "0"})
+            # NVIDIA cards round what they multiply to 8 bits for every kind of weights, as the validator's processor does when it checks them
+            env = {"GGML_CUDA_MMQ_PREC": "q8"} | os.environ | ({} if gpu_layers else {"GGML_METAL_DEVICES": "0"})
             self.p = subprocess.Popen([str(SHARD_BIN), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=log or subprocess.DEVNULL, env=env)
         self.learn()

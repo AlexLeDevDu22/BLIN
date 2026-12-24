@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build blin-shard: llama.cpp at a pinned commit + the BLIN layer-range patch + our helper.
-# macOS builds with Metal, Linux/ARM with native CPU kernels. Output: engines/llamacpp/build/blin-shard
+# macOS builds with Metal, Linux with CUDA or ROCm if it has such a card, else with native CPU kernels. Output: engines/llamacpp/build/blin-shard
 #   scripts/build_engine.sh source   only downloads llama.cpp
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,7 +26,20 @@ else  # none, or the one of an older version of BLIN
 fi
 
 GEN=""; if command -v ninja >/dev/null; then GEN="-G Ninja"; fi
-# shellcheck disable=SC2086  # GEN is empty or two words
-cmake -S engines/llamacpp -B engines/llamacpp/build $GEN -DCMAKE_BUILD_TYPE=Release
+# the graphics cards: NVIDIA's need its CUDA toolkit, AMD's need ROCm. BLIN_CPU=1 leaves them alone
+GPU="-DGGML_CUDA=OFF -DGGML_HIP=OFF"
+PATH="$PATH:/usr/local/cuda/bin:/opt/rocm/bin"
+if [ -z "${BLIN_CPU:-}" ] && [ "$(uname)" = Linux ]; then
+  if nvidia-smi -L >/dev/null 2>&1; then
+    command -v nvcc >/dev/null || { echo "This machine has an NVIDIA card: BLIN needs the CUDA toolkit to use it (https://developer.nvidia.com/cuda-downloads)." \
+      "Install it and run this again, or set BLIN_CPU=1 to compute on the processor." >&2; exit 1; }
+    GPU="-DGGML_CUDA=ON"
+  elif command -v hipconfig >/dev/null; then
+    GPU="-DGGML_HIP=ON"
+    HIPCXX="$(hipconfig -l)/clang"; HIP_PATH="$(hipconfig -R)"; export HIPCXX HIP_PATH
+  fi
+fi
+# shellcheck disable=SC2086  # GEN and GPU are lists of words
+cmake -S engines/llamacpp -B engines/llamacpp/build $GEN $GPU -DCMAKE_BUILD_TYPE=Release
 cmake --build engines/llamacpp/build --target blin-shard -j "$(getconf _NPROCESSORS_ONLN)"
 ls -la engines/llamacpp/build/blin-shard

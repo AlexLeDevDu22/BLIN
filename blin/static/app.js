@@ -328,7 +328,7 @@ function openCard(uid) {
   const rows = [["Holds", d.layers ? layerText(...d.layers) + (d.layers[1] === S.n_layer ? " and the output" : "") : "nothing yet"],
     ["Memory it gives", size(d.mem_mib)], ["Time per layer", d.unit_ms ? `${num(d.unit_ms, 1)} ms` : "not measured yet"], ["Network delay", d.rtt_ms ? `${num(d.rtt_ms)} ms` : "–"],
     ["Busy", pct(d.busy_share)], ["Checks passed", num(d.audits_ok)], ["Share of the rewards", d.probation ? `unpaid, ${plural(d.probation, "check")} to go` : pct(d.pay_share)],
-    ["Weight on the chain", d.weight == null ? "–" : num(d.weight, 3)], ["Miner number (UID)", num(d.uid)]];
+    ["Weight on the chain", d.weight == null ? "–" : num(d.weight, 3)], ["Miner number (UID)", num(d.uid % 10001)]];
   $("card").innerHTML = `<h3 id="card-name">${glyph(d.name, d.uid)}${esc(d.name)}</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl><form method="dialog"><button>Close</button></form>`;
   $("card").showModal();
 }
