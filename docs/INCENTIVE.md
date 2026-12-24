@@ -46,6 +46,12 @@ validator's own tests: paid and audited like them, never in the place of a user,
 the miner is not part of when there is one. So the right moves nobody's pay and costs nothing that would have been sold. It
 is not a token: it cannot be given or sold, what is not used fades over a week, and a failed audit erases it.
 
+**The same machine earns about the same, whatever model it is given.** A network can run several models, each on its own relay
+([ARCHITECTURE.md](ARCHITECTURE.md) §10), and the validator decides which machine works for which. A layer of Kimi K3.1 Pro is much more
+work than a layer of a small model, so work is counted between models in what a machine has to read from its memory for one word on a full
+line (`blin/relays.py`, `price`). In the simulation of 10,000 machines (`docs/perf/world.json`), a machine earns the same on DeepSeek V4 Pro and GLM 5.3, and
+26 % less on Kimi, whose long lines wait more for the network.
+
 **Never more than the devices proved they can compute.** The validator times each device itself before it gives it work,
 and audits the answers of that test. From it comes the number of passes per second that a line can make at best, and
 nobody on the line is paid for more. So an answer known by heart, which costs nothing to send, earns nothing more than
@@ -328,6 +334,9 @@ brackets are its own tests.
 | Hide what went straight from one device to the next, or show something else when an audit asks | Both ends of a direct link tell the digest of the states for each pass. States that are not shown, or that do not match, are never paid, nor anything unchecked before them, and the device goes back on probation | `tests/test_attacks.py` (`hide_the_states`), `tests/test_links.py` |
 | Harm a neighbour over a direct link: say that it sent something else, or something that cannot be read | When two neighbours disagree, nobody is blamed and their states go through the validator again, which sees for itself. It looks at states said to be unreadable before it blames anyone | `tests/test_links.py` |
 | Listen to a direct link, or speak in the place of a neighbour | Encrypted and authenticated with a secret that the validator gives to both ends; a device only calls the address the validator sees | `tests/test_links.py` |
+| Be caught on one model, then work for another | The relays share their bans within 10 seconds: a machine banned by one is out everywhere, and the pay it had not received is lost | `tests/test_relays.py` |
+| Pretend to be a relay to write oneself work, or send an old report again | A report is signed by the validator's own key; each one has a number, and counts once | `tests/test_relays.py` |
+| Stay on the model that pays best | Work is counted in what a machine reads for it (§1), and the validator chooses. To claim less memory in order to be sent elsewhere means fewer layers, so less pay | `tests/test_relays.py` |
 | Earn a lot, then stop, and live on the last weights | Scores fade; when nobody earns, the weight goes to the owner of the subnet, which burns it | `tests/test_attacks.py` (`old_weights`) |
 | Weight copying | Commit-reveal; weights are stable by design, so copying stays possible | accepted limit (§7) |
 
@@ -371,6 +380,9 @@ changed gets around it; the limit on the pay does not care).
 | Replan gate | 1.1 × the value of the present lines when a device joins (`JOIN_GAIN`), 1.25 × for a gain alone, at most every 5 min (`REOPTIMIZE_S`); none for a broken line, nor to give work to a device that has none | moving layers costs a reload; on the demo, the cheater adds 24 % |
 | `READ_PAID` | 10 | tokens read that are paid as one written, for a decision: just under what they cost |
 | `RIGHT`, `WEEK_S` | 0.5, 168 hours | what a miner may ask for, for each token it computed, and how long it takes to fade: at half, the promise holds even when paid users fill two thirds of the network |
+| `ROOM`, `SHARE` | 1.3, 0.05 | memory gathered for the first line of a model, in times its size, and the least part of a model that a machine must hold to work for it |
+| `BUSIER`, `SETTLED_S`, `CALM` | 0.3, 1 hour, 0.02 | a machine goes to a model whose places are this much fuller than those of its own, then stays that long: it has just downloaded its layers. What users ask is averaged over about 50 reports, so a rush moves nobody |
+| `REPORT_S`, `LOST_S` | 10 s, 40 s | how often a relay tells the main validator the work it has checked, and the silence after which it gets nobody |
 | `ALPHA`, `HEAD_UNITS` | 0.3, 16 | one epoch moves a score by 30 % at most; measured cost of the head and the drafts of Qwen3.5-0.8B (another model has its own, §1) |
 
 ## 7. Limits we know of
@@ -378,9 +390,9 @@ changed gets around it; the limit on the pay does not care).
 1. **One planning validator.** Until miners serve several validators at once (designed, not built: one shard,
    seq slots per validator), the top-stake validator is the only one
    that measures the miners, so Yuma consensus has nothing to clip against. Its planner, fill rule
-   and draw rule are published. A network too large for one relay (limit 4) is cut into regions, and
-   consensus would clip the weight of a miner that a single validator measured: either one validator runs
-   a relay per region and adds up their scores, or validators exchange the records of their audits and
+   and draw rule are published. One validator can run several relays, which add up their scores (`--main`, built for several
+   models; one model over several regions still needs machines to choose the nearest relay). With several validators, consensus
+   would clip the weight of a miner that only one of them measured: they would have to exchange the records of their audits and
    replay a sample of each other's. Designed, not built.
 2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless.
    Commit-reveal and multi-homed miners reduce it; validators also earn as paid API gateways.

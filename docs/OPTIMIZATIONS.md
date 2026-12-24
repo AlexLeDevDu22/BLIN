@@ -44,7 +44,7 @@ network is most of a token.** Every entry below attacks one term of these equati
 | A4 | **Replicated lines** (data parallel): many lines of the same model, requests spread over them | throughput | linear in lines | ✅ |
 | A11 | **As many requests as a line is good for**, from 2 to 128: until a pass takes twice what it takes alone, and at least 90 % of what eight would make | wait of each user, throughput | DeepSeek V4 Pro on two workstations: four requests instead of eight, a pass of 0.33 s instead of 0.61, for 8 % less in all (*simulated*) | ✅ |
 | A5 | **Lines of neighbours, in the shortest order**: each device is placed on a map of the network by its round trips to a few others; the planner counts the links between the devices it puts together | k·w | with A7, for 100 large machines spread over the world: +19 to +52 % passes per second depending on the model (*simulated*) | ✅ |
-| A6 | **Regions**: a relay near its devices, for 50 at least and 500 at most. A device chooses it by pinging the relays | k·w | 1,000 devices on the Earth, 16 relays instead of one: +41 % tokens, and a user's pass takes 340 ms instead of 482 (*simulated*) | 🔬 one relay runs today; the regions are simulated |
+| A6 | **Regions**: a relay near its devices, for 50 at least and 500 at most. A device chooses it by pinging the relays | k·w | 1,000 devices on the Earth, 16 relays instead of one: +41 % tokens, and a user's pass takes 340 ms instead of 482 (*simulated*) | 🔬 simulated. One validator can run several relays (F4), but a machine does not choose the nearest yet |
 | A7 | **Direct routing**: hidden states go device → device; the validator keeps the session and samples audits | k·w ≈ halved | DeepSeek V4 Pro on 11 cards: 0.47 → 0.20 s per token (*modeled*). A machine whose neighbour cannot be reached goes on through the validator | ✅ between computers of one network; 🔜 between cities |
 | A8 | **Local groups**: devices on one LAN form one stage, **tensor parallel inside**, pipeline between groups | Σ Aᵢ/Bᵢ ÷ p inside the group | Kimi K3.1 on 19 cards in one room: 0.11 → 0.06 s per token (*modeled*); nothing for DeepSeek V4 on fast cards | 🧭 for owners of several machines |
 | A9 | **Per-request line choice** (Helix, Parallax): each request takes the line that should end its answer first: reading its prompt, then its passes with the requests already there | queueing | 1.8 ms to choose among 512 lines; first come, first served when all are full (*measured*) | ✅ |
@@ -125,7 +125,7 @@ The largest open models are all mixtures of experts: a token reads a few of thei
 | F1 | **Serve what a line of strangers can hold and nobody holds alone**: first DeepSeek V4 Pro (11 cards, a draft layer), then Kimi K3.1 Pro | 🔜 real weights, on rented cards |
 | F2 | **Attention with a small memory** (DeepSeek V4, Kimi K3.1, Qwen3.5): a conversation takes little room, so a line carries dozens of them | ✅ the engine runs them |
 | F3 | **What crosses a cut depends on the place**: the planner knows the size of each cut, and the cuts that a model does not allow | ✅ |
-| F4 | **Model menu**: a network serves several models, each on the devices it suits | 🔜 |
+| F4 | **Model menu**: a network serves several models, each on the devices it suits. Machines go where people wait, one set of weights pays them all, and a relay that stops gives its machines back (`blin/relays.py`, `tests/test_relays.py`) | ✅ |
 | F6 | **Diffusion language models** (many tokens per pass would divide waits) | ❌ for now: open ones decode under 5 tokens per pass and fall back to left-to-right (*published*); watch |
 
 ### G. Reliability and trust
@@ -191,18 +191,17 @@ experts, on layers of DeepSeek V4 Flash at their true size). Its place on the ne
 two loops for itself, so nothing in the network grows with its size (`scripts/scale.py`, `docs/perf/world.json`,
 [ARCHITECTURE.md](ARCHITECTURE.md) §10).
 
-**What it does not do yet**, in the order we would add it: several models at once (F4), a small model that drafts for the giants without
+**What it does not do yet**, in the order we would add it: a small model that drafts for the giants without
 a draft layer (H7), several passes of one answer in the line at the same time (B4), the machines of one room as one stage (A8).
 
 ## 4. Order of work
 
 Done in December 2026, measured after each step ([PERFORMANCE.md](PERFORMANCE.md)): B2, B5, B6 · D1, C1 · E1, C2, the
-planner · C4 · A9, A10, audits and users at scale · A5, A7 · H1 to H6, any model by its name · G2. Next, by gain for the giants and cost to build:
+planner · C4 · A9, A10, audits and users at scale · A5, A7 · H1 to H6, any model by its name · G2 · F4. Next, by gain for the giants and cost to build:
 1. **F1**: a giant with its real weights, on rented cards far from one another.
-2. **F4**: the model menu.
-3. **H7**: drafters for Kimi K3.1.
-4. **A6**: several relays for one validator, each with its region.
-5. **B4, A8, D3, G3, G4** as the network grows.
+2. **H7**: drafters for Kimi K3.1.
+3. **A6**: a machine and a user choose the nearest relay.
+4. **B4, A8, D3, G3, G4** as the network grows.
 
 ## 5. Context
 

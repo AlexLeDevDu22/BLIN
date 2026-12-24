@@ -100,7 +100,7 @@ async def main():
             said = await looked(v, w)
             assert "audit passed" in said, said
             layers.add(said.split("[")[1].split(")")[0])
-    assert len(layers) > 6 and v.score(a).streak == rounds > PROBATION, layers
+    assert len(layers) > rounds / 2 and v.score(a).streak == rounds > PROBATION, layers
     print(f"ok    honest: {2 * rounds} audits passed, on {len(layers)} different layers")
 
     # drawn, then asked for new layers before the audit: it shows its work first
@@ -136,6 +136,16 @@ async def main():
                 print(f"ok    {bits}-bit weights {how}: {caught} audits of 6 caught it, {passed} passed. {said[-1][:200]}")
             holder.engine = honest
             light.close()
+
+    # it computes nothing: the cheater of the demo
+    holder, honest = v.holders[0], v.holders[0].engine
+    holder.engine = worker.Cheat(honest)
+    for _ in range(3):
+        v.score(a).banned_until, v.score(a).sample, v.score(a).unseen, a.role = 0.0, None, 0.0, "serve"
+        await ask(v)
+        assert (said := await looked(v, a)).startswith("AUDIT FAILED"), said
+    holder.engine, v.score(a).banned_until, v.score(a).sample, v.score(a).unseen, a.role = honest, 0.0, None, 0.0, "serve"
+    print(f"ok    nothing computed: caught each time. {said[:200]}")
 
     # it does not show its work
     a.role, v.score(a).banned_until, v.score(b).streak = "serve", 0.0, PROBATION

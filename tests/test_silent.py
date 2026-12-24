@@ -1,6 +1,6 @@
 """A device that goes silent in the middle of an answer, without closing its connection (a network that freezes, a laptop
 that sleeps): the router must notice within seconds, the answer must go on on another line, and the device must come back
-by itself when it wakes up.
+by itself when it wakes up. And one whose engine dies, or hangs, starts another.
 
 Two lines of two devices on this machine's CPU, a standalone router; the device is frozen with SIGSTOP, as a frozen network
 would leave it: its connection open, nothing coming from it, not even a goodbye.
@@ -19,6 +19,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from blin.worker import Holder  # noqa: E402
+
 NOTICED_S, BACK_S = 10.0, 30.0  # a silent device is gone within NOTICED_S; once awake, it serves again within BACK_S
 
 
@@ -42,6 +45,20 @@ def wait(what: str, check, timeout: float, every: float = 0.2):
     raise TimeoutError(f"{what}: nothing after {timeout:.0f} s")
 
 
+def engine_lost():
+    """The engine dies just as it is asked to stop, or does not answer any more: the device drops it and loads its next layers."""
+    holder, layers = Holder(threads=2, gpu_layers=0), ("qwen3.5-0.8b", "Q8_0", 8, 12)
+    holder.load(*layers)
+    for how in (signal.SIGKILL, signal.SIGSTOP):
+        p = holder.engine.p
+        p.send_signal(how)
+        if how == signal.SIGKILL:
+            p.wait()
+            p.poll = lambda: None  # not known yet
+        assert holder.load(*layers)["l0"] == 8 and holder.engine.p is not p
+    holder.unload()
+
+
 def main() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -51,6 +68,8 @@ def main() -> int:
                                          stderr=subprocess.DEVNULL)
     procs = {"router": run("blin.router", "--port", str(port))}
     failures = []
+    engine_lost()
+    print("  PASS  an engine that dies or hangs is replaced")
 
     def check(ok: bool, what: str):
         print(("  PASS  " if ok else "  FAIL  ") + what, flush=True)

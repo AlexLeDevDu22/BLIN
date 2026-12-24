@@ -116,7 +116,8 @@ class Cheat:
             self.seen = getattr(self.engine, "seen", [])
             return y
         self.seen = [tuple(self.rng.normal(0, 1, (n, sum(p.width for _, some in self.engine.marks for p in some_of(some)))).astype(np.float32)
-                           for n, some_of in ((len(j["x"]), summed), (len(sampled(j["pos"], len(j["x"]))), tuple))) for j in jobs]
+                           for n, some_of in (((len(j["x"]), summed), (len(sampled(j["pos"], len(j["x"]))), tuple)) if self.engine.sums else
+                                              ((len(j["x"]), tuple), (0, tuple)))) for j in jobs]
         return list(map(self.fake, jobs))
 
     def fake(self, job):
@@ -437,6 +438,8 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
                 if h["op"] != "welcome":
                     if not known:
                         raise PermissionError("this validator did not say who it is")
+                    if h["op"] == "go":
+                        raise Moved(h["url"])
                     if h["op"] == "assign":  # whatever was asked of the layers it held, nobody waits for it any more
                         waiting.clear()
                     if not peers or not linked(h, payload):
@@ -503,14 +506,19 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]], peers: P
         return [e] * len(frames)
 
 
-async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0, port: int = 0):
+class Moved(Exception):
+    """The validator sends this machine to another of its relays (blin/relays.py)."""
+
+
+async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0, port: int = 0, moved=None):
     """Serves the router or validator at `url`, reconnecting forever.
 
     headers(): fresh authentication headers for each connection. on_welcome(frame): checks the
     validator's identity, raises to refuse it. port: open to the other machines of its line, which then send it their states
-    directly (blin/links.py). Without one, it can only call the next machine.
+    directly (blin/links.py). Without one, it can only call the next machine. moved(url): called when it is sent to another relay, which
+    has to prove the same identity.
     """
-    peers, hello = Peers(port), {**hello, "direct": True, "marks": True, "port": port or None}
+    peers, hello = Peers(port), {**hello, "direct": True, "marks": True, "moves": True, "port": port or None}
     compute = ThreadPoolExecutor(max_workers=1)  # one compute thread: engines are not re-entrant
     loop = asyncio.get_running_loop()
 
@@ -522,13 +530,13 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
     resting = asyncio.create_task(rest())
     try:
         await peers.listen()
-        await _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers)
+        await _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers, moved)
     finally:
         resting.cancel()
         peers.close()
 
 
-async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers):
+async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers, moved=None):
     failures = 0
     while True:
         try:
@@ -540,6 +548,11 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
                 failures = 0
                 holder.active.clear()  # requests of a lost connection never come back
                 await session(ws, holder, lambda fn, *args: loop.run_in_executor(compute, fn, *args), on_welcome, peers)
+        except Moved as e:
+            url = str(e)
+            print(f"another relay needs this machine: {url}", flush=True)
+            if moved:
+                moved(url)
         except (OSError, TimeoutError, websockets.WebSocketException) as e:
             failures += 1
             print(f"connection to {url} lost ({type(e).__name__}: {e}), retrying in 5 s", flush=True)

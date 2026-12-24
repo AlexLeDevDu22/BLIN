@@ -298,7 +298,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium* *(18 déc. : validateur du Mac derrière un tunnel, adresse sur la chaîne ; le Mac (app), le Pi (client `blin --plain`) et l'iPhone (app) inscrits sur le subnet 733, ligne formée, contrôles réussis, poids écrits sur la chaîne à 06:17 et 06:38. Avancé pour le Checkpoint #2)* *(22 déc. : refait avec le mécanisme final, et une journée d'incidents répétée en 24 minutes sur le vrai réseau : appareil débranché, tricheur attrapé en 25 s, validateur redémarré, adresse perdue puis retrouvée ; l'app iPhone et l'API publique vérifiées aussi, `docs/MEASURES.md` §11. Trois défauts trouvés et corrigés : le client terminal ne calculait plus depuis les lots du 18 déc., le validateur redémarré faisait oublier les notes trop vite, une adresse perdue ne revenait pas)*
 
 **✅ Pour valider l'étape 4**
-- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(24 déc. : 39 attaques, 38 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
+- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(24 déc. : 42 attaques, 41 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections, puis arrêté : Alex a rallumé le Pi, qui reste allumé. Relancé à 20 h 42, validateur et trois clients sur le Pi. **Pas atteint** : le Pi est devenu injoignable le 23 déc., raison inconnue ; derniers poids écrits vers 14 h 15, soit 17 h 30 de marche, avec des poids qui évoluaient. À refaire, sur le Pi ou sur le VPS.)*
 - [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les paramètres du document à ceux du code ; ils sont 46 depuis le 24 déc.)*
@@ -319,7 +319,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] Des lignes mieux réglées pour les géants — *Max* → une ligne pleine d'un modèle à experts ne parie plus sur les mots suivants (trois mots calculés ensemble en coûtent 2,4 et en rapportent 2,1), et une ligne courte de grosses machines prend moins de monde à la fois *(24 déc., simulé : 40 machines autour de Paris et DeepSeek V4 Pro passent de 265 à 337 mots par seconde, et un utilisateur seul de 11 à 14 ; `docs/MEASURES.md` §14)*
 - [x] Les cinq idées notées par Alex, étudiées une par une — *Max* → `docs/IDEAS.md` : la classification en un passage et le droit des mineurs à utiliser le modèle sont dans le code ; l'entraînement par blocs, le chiffrement matériel et Android sont écartés pour l'instant, avec les raisons *(23 déc.)*
 - [ ] B1 — Brouillon par un petit modèle entraîné pour le géant — *Max* → pour Kimi K3.1 seulement : il n'a pas de couche faite pour ça, et des petits modèles sont publiés (DSpark)
-- [ ] F4 — Menu de modèles par région — *Max*
+- [x] F4 — Menu de modèles — *Max* → un même réseau sert plusieurs modèles : un relais par modèle, et un validateur principal qui répartit les machines, additionne leur travail, partage les exclusions et écrit une seule note pour tous (`blin/relays.py`) *(24 déc. : `tests/test_relays.py` le joue en entier avec cinq vrais mineurs et deux modèles, et l'arrêt d'un relais ; une machine gagne à peu près autant sur DeepSeek et GLM, 26 % de moins sur Kimi, en simulation)*
 - [ ] **La preuve : un modèle qu'aucune machine de la ligne ne peut porter** — *Max* → DeepSeek V4 Flash (160 Go) sur 2 ou 3 cartes de 96 Go louées dans des lieux différents (**location à faire valider par Alex**)
 
 **✅ Pour valider l'étape 4 bis**
@@ -386,7 +386,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 - [ ] Clés : rotation, coldkey hors ligne, aucun secret sur un serveur — *Extra*
 
 **8.4 Que ce soit déployable**
-- [ ] A6 — Plusieurs relais, un par région, dont les notes s'additionnent (aujourd'hui un seul relais, les régions sont simulées) — *Max*
+- [ ] A6 — Plusieurs relais, un par région — *Max* → fait le 24 déc. : les relais existent et leurs notes s'additionnent (F4). Reste : qu'une machine et un utilisateur choisissent le relais le plus proche
 - [ ] Au-delà des 256 places (UID) d'un subnet : des groupes d'appareils derrière une même clé, payés entre eux selon leurs contrôles — *Max*
 - [ ] Installation sans terminal sur iPhone, Mac, Windows, Linux et Android ; apps signées et sur les stores — *Extra*
 - [ ] Validateur sur un serveur loué, installable par un tiers avec une seule commande — *Extra*

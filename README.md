@@ -62,8 +62,8 @@ conversation cache and the planner each have their measured gain, and what did n
 Nothing in BLIN grows with the size of the network: it is cut into regions of 500 machines at most, each with its relay, and lines are
 made of neighbours. We ran the validator's own code on a virtual clock, with large machines that take the time we measured on layers at their
 true size. A hundred thousand of them, in 281 regions, would keep 20,190 copies of DeepSeek V4 Pro awake for
-403,000 people at once: 76.7 billion tokens a day. This is a simulation, the testnet has one relay:
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
+403,000 people at once: 76.7 billion tokens a day. This is a simulation, the testnet has one relay.
+A validator can already run several, one for each model it serves: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
 
 ## The documents
 

@@ -193,13 +193,14 @@ def error(status: int, message: str) -> dict:
                       "code": {404: "model_not_found", 429: "rate_limit_exceeded"}.get(status)}}
 
 
-def add(app: FastAPI, model: str, answer: Callable):
-    """The routes. answer(question, request) starts an answer: it returns a queue of what happens to it, or raises."""
+def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict):
+    """The routes. answer(question, request) starts an answer: it returns a queue of what happens to it, or raises. others(): the models that
+    run elsewhere, and where."""
     app.add_middleware(Small)
 
     @app.get("/v1/models")
     def models():
-        return {"object": "list", "data": [{"id": model, "object": "model", "created": 0, "owned_by": "blin"}]}
+        return {"object": "list", "data": [{"id": m, "object": "model", "created": 0, "owned_by": "blin"} for m in (model, *others())]}
 
     @app.exception_handler(ValidationError)
     async def malformed(_, e: ValidationError):
@@ -209,15 +210,17 @@ def add(app: FastAPI, model: str, answer: Callable):
     def refused(e: HTTPException):
         return JSONResponse(error(e.status_code, e.detail), e.status_code, e.headers)
 
-    def runs(asked: str):
+    def runs(asked: str, r: Request):
         if asked != model:
-            raise HTTPException(404, f"the model {asked!r} does not exist here: this network runs {model!r}")
+            if url := others().get(asked):
+                raise HTTPException(307, f"this model runs at {url}", {"Location": url + r.url.path})
+            raise HTTPException(404, f"the model {asked!r} does not exist here: this network runs {', '.join((model, *others()))}")
 
     @app.post("/v1/systemone")
     async def decide(r: Request):
         ask = Decisions.model_validate_json(await r.body())
         try:
-            runs(ask.model or model)
+            runs(ask.model or model, r)
             if any((ask.model_extra or {}).get(k) for k in ("files", "images", "audio")):
                 raise HTTPException(400, "this network reads text only")
             asked = [ask.asked(q) for q in ask.questions.values()]
@@ -238,7 +241,7 @@ def add(app: FastAPI, model: str, answer: Callable):
     async def chat(r: Request):
         ask = ChatRequest.model_validate_json(await r.body())
         try:
-            runs(ask.model)
+            runs(ask.model, r)
             q = answer(ask.question(), r)
         except HTTPException as e:
             return refused(e)

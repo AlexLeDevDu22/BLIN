@@ -4,8 +4,10 @@ FROM python:3.12-slim AS engine
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake git ninja-build ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY engines/llamacpp/ engines/llamacpp/
 COPY scripts/build_engine.sh scripts/
+# apart: Docker keeps the download when only our patch changes
+RUN scripts/build_engine.sh source
+COPY engines/llamacpp/ engines/llamacpp/
 RUN scripts/build_engine.sh
 
 FROM python:3.12-slim
@@ -17,7 +19,7 @@ WORKDIR /app
 ENV PATH=/app/.venv/bin:$PATH UV_PYTHON_DOWNLOADS=never UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     HF_HOME=/hf BLIN_MODELS=/hf/blin BLIN_IN_DOCKER=1 PYTHONUNBUFFERED=1
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev
 COPY --from=engine /src/engines/llamacpp/build/blin-shard engines/llamacpp/build/
 COPY blin blin
 COPY scripts scripts

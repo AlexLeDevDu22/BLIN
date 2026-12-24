@@ -4,10 +4,7 @@
 !uv.lock
 !blin/
 !scripts/
-!engines/llamacpp/CMakeLists.txt
-!engines/llamacpp/blin_shard.cpp
-!engines/llamacpp/blin_engine.cpp
-!engines/llamacpp/blin_engine.h
-!engines/llamacpp/blin-layer-range.patch
+!engines/llamacpp/
+engines/llamacpp/build
 !docker/entrypoint.sh
 **/__pycache__

@@ -55,6 +55,8 @@ def ask_key(url: str, key: Keypair, validator: str) -> str:
         r = json.load(urllib.request.urlopen(urllib.request.Request(f"{base}/api/key", b"", {**h, "User-Agent": "BLIN"}), timeout=30))
     except urllib.error.HTTPError as e:
         raise SystemExit(f"the validator refused: {json.loads(e.read() or b'{}').get('detail', e.reason)}") from e
+    if r.get("relay"):  # it works for another model of the network
+        return ask_key(r["relay"].replace("http", "ws", 1) + "/ws", key, validator)
     return (f"This machine may ask for {r['tokens']:,} tokens now. In any program that speaks OpenAI's API, for an hour:\n"
             f"  address  {base}/v1\n  key      {r['key']}")
 

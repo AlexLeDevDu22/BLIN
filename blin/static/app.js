@@ -194,6 +194,7 @@ function renderTop() {
   count($("at-once"), running);
   html($("at-once-what"), V.paused ? "questions: the<br>network is stopped" : `question${running === 1 ? "" : "s"} answered<br>at the same time`);
   $("model-name").textContent = S.model_name;
+  $("model").querySelector("small").textContent = S.models.length > 1 ? `one of ${S.models.length} here` : "one of many";
   const host = esc((S.host || "").split(",")[0]), chip = esc((S.host || "").split(",")[1] || "").trim();
   conn("up", `${V.demo ? `Live simulation${host ? ` on one ${host}` : ""}` : "Live"}, block ${num(S.block)}`);
   html($("foot"), V.demo ? `A simulation to explore the subnet: ${host ? `one <b>${host}</b>${chip ? ` (${chip})` : ""}` : "one computer"} plays the part of every device here, on a local copy of the Bittensor chain, so speeds are far below those of real devices.`
@@ -279,7 +280,10 @@ $("load").addEventListener("click", (e) => { if (e.target.id === "measure") tell
 const MODELS = fetch("static/models.json").then((r) => r.json());
 $("model").addEventListener("click", async () => {
   const badge = {running: "Running in this test", ready: "Cut checked on a tiny copy"}, devices = (m) => Math.ceil(m.layers / Math.min(m.layers, Math.floor(88 / (m.gb / m.layers))));
-  $("library").innerHTML = `<h3 id="library-title">Every open model is made of layers</h3><p>This test runs a small one, on few machines. The split is the same for the largest in the world.</p>
+  const menu = S.models.length > 1 ? `<h3>Running on this network now</h3><ul class="here">${S.models.map((m) => `<li><b><a href="${esc(m.url)}">${esc(m.name)}</a></b>
+      <span>${plural(m.machines, "machine")} in ${plural(m.lines, "line")}</span><strong>${num(m.tok_s)}<small>tokens/s</small></strong></li>`).join("")}</ul>`
+    : S.main ? `<p>This relay runs one model of the network. <a href="${esc(S.main)}">See them all</a></p>` : "";
+  $("library").innerHTML = `${menu}<h3 id="library-title">Every open model is made of layers</h3><p>This test runs a small one, on few machines. The split is the same for the largest in the world.</p>
     <ul>${(await MODELS).map((m) => `<li class="${m.status}"><svg viewBox="0 0 ${93 * 4} 26" preserveAspectRatio="xMinYMid meet" aria-hidden="true">${Array.from({length: m.layers}, (_, i) => `<path d="M${i * 4} 5l3-4v20l-3 4z"/>`).join("")}</svg>
       <b>${esc(m.name)}</b><span>${esc(m.by)}, ${m.layers} layers, ${num(m.gb, m.gb < 10 ? 1 : 0)} GB</span><em>${badge[m.status]}</em><strong>${num(devices(m))}<small>machine${devices(m) > 1 ? "s" : ""}</small></strong></li>`).join("")}</ul>
     <p class="note">Machines with a 96 GB graphics card needed to hold it, if each lends 88 GB.</p><form method="dialog"><button>Close</button></form>`;

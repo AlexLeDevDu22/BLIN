@@ -363,9 +363,14 @@ async def run(a, view: View):
     threading.Thread(target=poll, daemon=True).start()
     view.say("Connecting", "The validator checks this computer's key, then measures it.")
 
+    def moved(to: str):
+        nonlocal url, base
+        url, base = to, to.replace("ws", "http", 1).rsplit("/ws", 1)[0]
+        view.say("Joining another model", "The network runs several models, and one of them needs this computer.")
+
     while True:
         try:
-            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3, port=a.port)
+            await serve(url, hello, holder, *handshake(me, validator), stop_after_errors=3, port=a.port, moved=moved)
         except Exception as e:
             print(f"connection lost: {type(e).__name__}: {e}", flush=True)
             view.say("Connection lost", "This computer tries to come back.")

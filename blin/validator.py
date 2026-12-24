@@ -48,6 +48,7 @@ from blin.audit import RNG, Auditor
 from blin.engines import MAX_DRAFT, crossing, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, knock, locate
+from blin.relays import CALM, MOVED, SHARE, Relays, Report
 from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
 from blin.weights import gguf_path, pinned, title
@@ -158,6 +159,8 @@ class Validator:
     promised: dict[tuple, tuple] = {}  # line -> passes per second its plan promised, and since when it makes a lot less
     anew = False  # the next plan owes nothing to the present lines
     scores_file: Path | None = None
+    relays = reports = None  # the only one of its network
+    leaving = frozenset()
 
     def __init__(self, a):
         self.a = a
@@ -197,21 +200,25 @@ class Validator:
         self.planner, self.turn = None, 0  # the process that plans a large network; plans made, in all
         self.started = self.last_epoch = time.time()
         self.ids = itertools.count(1)
+        mine = f"-{a.port}" if a.main else ""  # relays on one computer have their own files
         # last measure of how the total time grows with the questions asked at once
-        self.curve_file = common.ROOT / ".localnet" / f"curve-{self.netuid}.json"
+        self.curve_file = common.ROOT / ".localnet" / f"curve-{self.netuid}{mine}.json"
         self.curve: dict | None = json.loads(self.curve_file.read_text()) if self.curve_file.exists() else None
         # Phones sign with ed25519 (the scheme iOS provides), other hotkeys with sr25519. An address does not
         # say which, and a request must not choose for itself: only the phones that joined here are on this list.
         self.phones_file = common.ROOT / ".localnet" / f"phones-{self.netuid}.json"
         self.phones: dict[str, str] = json.loads(self.phones_file.read_text()) if self.phones_file.exists() else {}
         # what miners have earned and proved, and their bans, outlive a restart; what waits for an audit does not
-        self.scores_file = None if a.demo else common.ROOT / ".localnet" / f"scores-{self.netuid}.json"
+        self.scores_file = None if a.demo else common.ROOT / ".localnet" / f"scores-{self.netuid}{mine}.json"
         self.load()
         self.joining: dict[str, asyncio.Task] = {}
         self.joins, self.limits = deque(maxlen=JOINS_PER_HOUR), api.Limits()
         self.secret = secrets.token_bytes(32)  # seals the keys of the miners, which last an hour
         self.sponsor = common.wallet(a.sponsor, "mac") if a.sponsor else None
         self.router.testing = a.tests == "on"
+        # other models, each with its relay (blin/relays.py): this validator is the main one, or reports to it
+        self.relays, self.reports = (None, Report(self, a.main)) if a.main else (Relays(self), None)
+        self.askers, self.resting, self.leaving = 0.0, {}, set()  # what `look` finds; machines on their way to another relay
         self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
         self.used = time.time()  # last request or audit
 
@@ -257,7 +264,7 @@ class Validator:
         port = self.a.external_port or self.a.port
         r = await self.chain(lambda c: c.execute(bt.ServeAxon(netuid=self.netuid, ip=ip, port=port), self.wallet))
         self.event(f"endpoint {ip}:{port} published on chain" if r.success
-                   else f"endpoint not republished ({r.error.code}): the chain keeps the previous one")
+                   else f"endpoint not republished ({r.error}): the chain keeps the previous one")
 
     async def chain_loop(self):
         rate = None
@@ -294,6 +301,9 @@ class Validator:
             s.score = 0.0 if s.banned else ALPHA * (s.work / dt) + (1 - ALPHA) * s.score
             s.work = 0.0
         self.save()
+        if self.reports:  # the main validator writes the weights, for the work of all the relays
+            self.weights_block = self.block
+            return
         weights = {s.uid: s.score for s in self.scores.values()
                    if s.uid is not None and s.uid != self.my_uid and s.score > 1e-3}
         burn = not weights and self.owner_uid is not None  # or the last ones would go on paying who left
@@ -310,14 +320,17 @@ class Validator:
                 self.event("nobody earned anything: the weight on chain goes to the owner of the subnet, which burns it"
                            if burn else f"weights written on chain for {len(weights)} miners", "weights")
             else:
-                self.event(f"weights not written: {r.error.code}", "warn")
+                self.event(f"weights not written: {r.error}", "warn")
         except bt.ChainError as e:  # retried at the next epoch
             self.event(f"weights not written: {e}", "warn")
 
     # ---- miners --------------------------------------------------------------------------------
 
     def score(self, w: Worker) -> Score:
-        return self.scores.setdefault(w.hotkey, Score())
+        return self.known(w.hotkey)
+
+    def known(self, hotkey: str) -> Score:
+        return self.scores.setdefault(hotkey, Score())
 
     async def admit(self, ws: WebSocket) -> tuple[str | None, str]:
         try:
@@ -399,6 +412,8 @@ class Validator:
         auth = bt.http_auth.sign(self.wallet, method="WELCOME", path="/ws", body=nonce.encode(), receiver_ss58=hk)
         await ws.send_bytes(pack({"op": "welcome", "uid": w.uid, "netuid": self.netuid, "model": self.a.model,
                                   "quant": self.a.quant, "auth": auth}))
+        if self.relays and hello.get("moves") and not s.banned and (url := self.relays.home(hk, hello.get("mem_mib") or 0)):
+            return await self.go(w, url)
         self.event(f"{w.name} joined (uid {w.uid}): {hello.get('device')}, {hello.get('cpus')} CPU, "
                    f"{hello.get('mem_mib')} MiB for BLIN", "join", uid=w.uid)
         self.replan.set()
@@ -406,6 +421,77 @@ class Validator:
             await self.router.pump(w)
         finally:
             self.left(w)
+
+    # ---- other models, on other relays (blin/relays.py) ----------------------------------------
+
+    @property
+    def url(self) -> str:
+        return self.a.public_url or f"http://{self.a.external_ip or common.local_ip()}:{self.a.external_port or self.a.port}"
+
+    def look(self):
+        """Every few seconds: how many users ask at once, on average, and since when each machine on standby has had no work."""
+        now = time.time()
+        self.askers += CALM * (self.router.waiting + sum(self.router.used(c, users=True) for c in self.router.chains()) - self.askers)
+        self.resting = {w.hotkey: self.resting.get(w.hotkey, now) for w in self.router.workers if w.role == "standby" and w.unit_ms is not None}
+
+    def crowd(self, lines: list[list[Worker]]) -> float:
+        """The share of the places of these lines that its users take."""
+        return min(self.askers / max(sum(map(self.router.line_slots, lines)), 1), 2.0)
+
+    def standing(self) -> dict:
+        """This relay, as the others see it."""
+        p, workers = self.prof, [w for w in self.router.workers if w.role != "banned"]
+        need, lines, now = shard_mib(p, 0, p["n_layer"], self.a.slots) + p["overhead_mib"], self.router.chains(), time.time()
+        return {"url": self.url, "model": self.a.model, "name": f"{title(self.a.model)} {self.a.quant}", "machines": len(workers), "lines": len(lines),
+                "mib": sum(w.hello.get("mem_mib") or 0 for w in workers), "need_mib": need, "least_mib": max(self.least(), need * SHARE),
+                "busy": self.crowd(lines), "tok_s": round(sum(now - t < 60 for t in self.tok_times) / 60, 1)}
+
+    def spare(self) -> dict[str, tuple[float, bool]]:
+        """The machines that this model can do without: those that have been waiting for work, and the slowest line if the others can take its
+        users twice. Never the last one: a model that is offered stays awake. {hotkey: its memory, whether it serves}"""
+        calm = time.time() - 60
+        out = [w for w in self.router.workers if self.resting.get(w.hotkey, calm) < calm]
+        if len(lines := self.router.chains()) > 1:
+            last = min(lines, key=lambda c: capacity(self.router.line(c), self.prof, self.router.line_slots(c)))
+            out += last if self.crowd([c for c in lines if c is not last]) < 0.5 else []
+        return {w.hotkey: (w.hello.get("mem_mib") or 0, w.role == "serve") for w in out if w.hello.get("moves")}
+
+    def send_away(self, go: dict[str, str]):
+        for w in self.router.workers:
+            if (url := go.get(w.hotkey)) and w.role in ("serve", "standby") and w.hotkey not in self.leaving:
+                self.leaving.add(w.hotkey)
+                asyncio.create_task(self.part(w, url))
+
+    async def part(self, w: Worker, url: str):
+        """It finishes what it does, shows what an audit may still ask for, and goes."""
+        try:
+            await self.reassign(w, None)
+            w.line = None  # it lets nobody down
+            await self.go(w, url)
+        finally:
+            self.leaving.discard(w.hotkey)
+
+    async def go(self, w: Worker, url: str):
+        self.event(f"{w.name} goes to the relay {url}", "leave", uid=w.uid)
+        await w.ws.send_bytes(pack({"op": "go", "url": url.replace("http", "ws", 1) + "/ws"}))
+        await w.ws.close(code=MOVED, reason="another relay needs this machine")
+
+    def bans(self) -> dict[str, tuple[float, int]]:
+        return {hk: (s.banned_until, s.audits_failed) for hk, s in self.scores.items() if s.banned}
+
+    def ban(self, hotkey: str, until: float, failed: int):
+        """Another relay caught it."""
+        s = self.known(hotkey)
+        if until <= s.banned_until:
+            return
+        s.banned_until, s.audits_failed, s.streak, s.released = until, max(s.audits_failed, failed), 0, s.earned
+        s.score, s.work, s.sample, s.right = 0.0, 0.0, None, 0.0
+        for w in self.router.workers:
+            if w.hotkey == hotkey:
+                w.role = "banned"
+                self.broken = True
+                self.replan.set()
+        self.save()
 
     def left(self, w: Worker):
         """Its connection is over."""
@@ -488,14 +574,24 @@ class Validator:
     def trial(self, mem_mib: float) -> list[tuple[int, int]]:
         """The layers a new device is measured on: as few as can be, then up to eight, in half of its memory if possible. Not
         the first ones, which are smaller in many large models. A device with room for a single layer is measured on it."""
-        p, room = self.prof, mem_mib - self.prof["overhead_mib"]
-        ends = [c for c in range(1, p["n_layer"]) if p["cuts"][c]]
-        first = next(c for c in ends if p["reads_mib"][c] > statistics.median(p["reads_mib"]) / 2)
-        size = lambda c: sum(p["layer_mib"][first:c]) + sum(p["ctx_mib"][first:c])
-        fits = [c for c in ends if first < c <= first + 8 and size(c) <= room]
+        first, ends, size = self.sizes()
+        room = mem_mib - self.prof["overhead_mib"]
+        fits = [c for c in ends if c <= first + 8 and size(c) <= room]
         if not fits:
             raise ValueError(f"{mem_mib:.0f} MiB cannot hold a layer")
         return [(first, fits[0]), (first, max(fits[:2] + [c for c in fits if size(c) <= room / 2]))]
+
+    def sizes(self) -> tuple:
+        """Where the layers of a speed test start, where they can end, and the memory they take."""
+        p = self.prof
+        ends = [c for c in range(1, p["n_layer"]) if p["cuts"][c]]
+        first = next(c for c in ends if p["reads_mib"][c] > statistics.median(p["reads_mib"]) / 2)
+        return first, [c for c in ends if c > first], lambda c: sum(p["layer_mib"][first:c]) + sum(p["ctx_mib"][first:c])
+
+    def least(self) -> float:
+        """The memory of a machine that holds a single layer."""
+        _, ends, size = self.sizes()
+        return size(ends[0]) + self.prof["overhead_mib"]
 
     async def probe(self, w: Worker):
         """Measures a new device on real layers before giving it work: one layer, then up to eight,
@@ -664,7 +760,7 @@ class Validator:
         busy = [line for line in self.lines if any(hk in loading for hk, _, _ in line)]
         apart = {hk for line in busy for hk, _, _ in line}
         devs = [w for w in self.router.workers if w.unit_ms is not None and w.role in ("serve", "standby")
-                and w.hotkey not in apart and not self.score(w).banned]
+                and w.hotkey not in apart and w.hotkey not in self.leaving and not self.score(w).banned]
         if busy:
             self.replan.set()  # once they are ready
         if not devs:
@@ -796,7 +892,7 @@ class Validator:
         while w.seqs or w.showing.locked():
             await asyncio.sleep(0.05)
         try:
-            if (s := self.score(w)).sample and w.kept(s.sample[3]):  # it will have nothing to show once it has other layers
+            if (s := self.score(w)).sample and s.sample[0] is w and w.kept(s.sample[3]):  # it will have nothing to show once it has other layers
                 _, l0, l1, calls, entry = s.sample
                 s.sample = w, l0, l1, await self.shown(w, s, l0, l1, calls), entry
             t0 = time.perf_counter()
@@ -824,13 +920,15 @@ class Validator:
     # nobody's pay, and stopped like them when a user needs the place. The right cannot be given or sold, and it fades.
 
     def key(self, headers, body: bytes) -> dict:
-        """A key for the clients' API, for the hotkey that signed this request: it works for an hour."""
+        """A key for the clients' API, for the hotkey that signed this request: it works for an hour, at the relay where the machine works."""
         scheme = ED25519 if headers.get(bt.http_auth.HEADER_HOTKEY) in self.phones else SR25519
         try:
             hk = bt.http_auth.verify(headers, body, method="POST", path="/api/key", self_hotkey_ss58=self.hotkey,
                                      expected_crypto_type=scheme).hotkey_ss58
         except bt.http_auth.AuthError as e:
             raise HTTPException(401, f"authentication failed: {e}") from e
+        if there := next((d["url"] for d in self.relays.live() if hk in d["who"]), None) if self.relays else None:
+            return {"relay": there}
         name = f"blin-{hk}-{int(time.time()) + 3600}"
         return {"key": f"{name}-{self.seal(name)}", "tokens": int(self.scores[hk].left()) if hk in self.scores else 0}
 
@@ -872,9 +970,15 @@ class Validator:
         self.requests.appendleft(entry)
         self.publish("request", dict(entry))
         self.used = time.time()
-        audit = []  # every call is recorded; what is audited is drawn once the request is over
+        audit = []  # every call is recorded; what is audited is drawn once the request is over, or goes to another line
+
+        def owed():
+            while audit:
+                self.owe(*audit.pop(0), entry)
 
         def on(kind, **d):
+            if kind in ("failover", "moved"):  # at once: the others are about to get new layers, and must show this work before
+                owed()
             if kind == "chain":
                 entry["chain"] = [x["uid"] for x in d["chain"]]
                 self.publish("request", dict(entry))
@@ -899,8 +1003,7 @@ class Validator:
             self.publish("request", dict(entry))
             raise
         finally:  # whatever became of the request, its devices are owed what they made for it
-            for w, l0, l1, calls, made in audit:
-                self.owe(w, l0, l1, calls, made, entry)
+            owed()
             self.credit = min(self.credit + self.a.audit_rate, 2.0)
             self.unseen.set()
         self.totals["requests"] += 1
@@ -1025,6 +1128,8 @@ class Validator:
             s.audits_ok += 1
             s.streak += 1
             s.work += (paid := max(mark - s.released, 0.0))
+            if self.reports:
+                self.reports.add(w.hotkey, paid)
             s.add_right(paid / units(0, self.prof["n_layer"], self.prof["n_layer"], self.prof["head_units"]) * RIGHT)
             s.released = max(s.released, mark)
             if s.streak == PROBATION:  # its line may serve users who wait
@@ -1144,7 +1249,8 @@ class Validator:
                             "pay_share": round(s.score / total_score, 4),
                             "compute_share": round(speed[w] / sum(speed.values()), 4) if w in speed else None,
                             "weight": self.onchain.get(w.uid), "incentive": self.incentive.get(w.uid)})
-        online = {w.hotkey for w in self.router.workers}
+        relays = self.relays.live() if self.relays else []
+        online = {w.hotkey for w in self.router.workers}.union(*(d["who"] for d in relays))
         for hk, s in self.scores.items():  # miners that left keep their score until it decays
             if hk not in online:
                 listed.append({"name": s.name, "device": s.device, "uid": s.uid, "hotkey": hk, "role": "offline",
@@ -1162,6 +1268,9 @@ class Validator:
             "ui": max(int(p.stat().st_mtime) for p in STATIC.iterdir()),  # a page older than this reloads itself
             "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit,
             "need_mib": round(shard_mib(self.prof, 0, self.prof["n_layer"], self.a.slots) + self.prof["overhead_mib"]),
+            # the other models of the network, each at its own address, and this one
+            "models": [{k: d[k] for k in ("name", "url", "machines", "lines", "busy", "tok_s")} for d in (self.standing(), *relays)] if relays else [],
+            "main": self.reports.main if self.reports else None,
             "block": self.block, "model": self.a.model,
             "model_name": title(self.a.model), "quant": self.a.quant,
             "n_layer": self.prof["n_layer"], "wire": self.a.wire, "n_embd": self.prof["n_embd"],
@@ -1256,6 +1365,17 @@ class Validator:
         async def key(request: Request):
             return self.key(request.headers, await request.body())
 
+        @app.post("/api/relay")
+        async def relay(request: Request):
+            body = await request.body()
+            try:
+                who = bt.http_auth.verify(request.headers, body, method="POST", path="/api/relay", self_hotkey_ss58=self.hotkey, expected_crypto_type=SR25519)
+            except bt.http_auth.AuthError as e:
+                raise HTTPException(401, f"authentication failed: {e}") from e
+            if who.hotkey_ss58 != self.hotkey or not self.relays:
+                raise HTTPException(403, "only the relays of this validator report to it")
+            return self.relays.report(json.loads(body))
+
         @app.post("/api/curve", dependencies=operator_only)
         async def curve(_: dict = Body()):
             if self.curve and not self.curve["done"]:
@@ -1347,7 +1467,8 @@ class Validator:
             gone.add_done_callback(lambda _: task.cancel())
             return q
 
-        api.add(app, self.a.model, lambda question, r: answer(ApiRequest(**question), r))
+        api.add(app, self.a.model, lambda question, r: answer(ApiRequest(**question), r),
+                lambda: self.relays.menu() if self.relays else {})
 
         @app.websocket("/api/generate")
         async def ask(ws: WebSocket):
@@ -1381,12 +1502,13 @@ class Validator:
         await self.refresh()
         if self.my_uid is None:
             raise SystemExit(f"validator hotkey {self.hotkey} is not registered on subnet {self.netuid}")
-        if not self.a.public_url:  # behind a tunnel, the address on chain is a name: no need for this one
+        if not self.a.public_url and not self.reports:  # behind a tunnel, the address on chain is a name: no need for this one
             await self.serve_endpoint()
-        if self.a.public_url:
+        if self.a.public_url and not self.reports:
             ok = await self.chain(lambda c: common.publish_url(c, self.wallet, self.a.public_url))
             self.event(f"public address {self.a.public_url} {'is' if ok else 'could NOT be written'} on chain")
-        for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(), *(self.audit_loop() for _ in range(AHEAD))):
+        for coro in ((self.reports or self.relays).loop(), self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(),
+                     *(self.audit_loop() for _ in range(AHEAD))):
             asyncio.create_task(coro)
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
         config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,
@@ -1412,6 +1534,8 @@ def main():
     ap.add_argument("--external-ip", help="address published on chain (default: this machine's)")
     ap.add_argument("--external-port", type=int)
     ap.add_argument("--public-url", help="https address of this validator (a tunnel), written on chain for the miners")
+    ap.add_argument("--main", metavar="URL", help="run another model for the validator at this address, with the same hotkey: it sends "
+                                                  "machines here, and pays them for their work (blin/relays.py)")
     ap.add_argument("--sponsor", metavar="WALLET", help="register the phones that ask to join, paid by this wallet "
                                                        "(test networks only, see blin/devices.py)")
     ap.add_argument("--epoch", type=float, default=30, help="minimum seconds between weight updates (the "

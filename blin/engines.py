@@ -12,6 +12,7 @@ LlamaCppShard can also take back its last tokens (a pos0 below what the sequence
 sequences in one pass (run) and, on the last shard, check drafted tokens and draft the next ones (out "s").
 """
 
+import contextlib
 import functools
 import json
 import os
@@ -126,8 +127,13 @@ class RemoteEngine:
         return None
 
     def wait(self, timeout=None):
-        for f in (self.stdin, self.stdout, self.sock):
+        self.sock.close()  # really closed with the last of the two files
+        for f in (self.stdout, self.stdin):
             f.close()
+
+    def kill(self):
+        with contextlib.suppress(OSError):  # what could not be written still cannot
+            self.wait()
 
 
 class LlamaCppShard:
@@ -250,7 +256,10 @@ class LlamaCppShard:
         self.learn()
 
     def close(self):
-        if self.p.poll() is None:
-            self.p.stdin.write(b"Q\n")
-            self.p.stdin.flush()
-            self.p.wait(timeout=10)
+        try:
+            if self.p.poll() is None:
+                self.p.stdin.write(b"Q\n")
+                self.p.stdin.flush()
+                self.p.wait(timeout=10)
+        except (OSError, subprocess.TimeoutExpired):  # it just died, or it hangs: the device must be able to start another one
+            self.p.kill()

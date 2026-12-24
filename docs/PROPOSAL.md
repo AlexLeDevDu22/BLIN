@@ -39,7 +39,8 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Speculation | The model's own draft layer (Qwen3.5, DeepSeek V4 and GLM 5.3 have one) and prompt lookup propose several tokens, the line checks them in one pass | works |
 | Lines | Two to twenty machines, neighbours first, cut so that each takes the same time; up to 128 conversations on a line | works; at the size of the giants, simulated |
 | Direct links | The machines of a line hand their work straight to each other, encrypted; the validator still checks it | works between computers of one network; not tried between cities |
-| Regions | One relay per region of 500 machines at most, near them | one relay runs, the Earth is simulated |
+| Several models | One relay for each; machines go where people wait, and one set of weights pays them all | works between two models on one computer |
+| Regions | One relay per region of 500 machines at most, near them | one relay runs on the testnet, the Earth is simulated |
 | Giant models | The engine cuts any open model: 149 of the 156 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
 
 ### The path of a token
@@ -106,7 +107,7 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   passed, and never beyond the speed that the devices proved. Scores become weights on chain through commit-reveal.
 - **Against cheating.** Three audits in a row, unpaid, before serving users; a failed audit wipes the score and bans the
   miner; pay is linear, so splitting one machine into several identities brings nothing. In our Docker simulation the
-  cheating miner is caught and its weight falls to 0. We list 39 attacks: 38 have a defence with an automatic test, and one
+  cheating miner is caught and its weight falls to 0. We list 42 attacks: 41 have a defence with an automatic test, and one
   (copying the weights of another validator) is an accepted limit.
 - **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers
   for work that can be verified, which is what a subnet is. And emissions pay a line from its first day: the validator keeps it

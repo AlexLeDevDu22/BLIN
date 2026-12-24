@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build blin-shard: llama.cpp at a pinned commit + the BLIN layer-range patch + our helper.
 # macOS builds with Metal, Linux/ARM with native CPU kernels. Output: engines/llamacpp/build/blin-shard
+#   scripts/build_engine.sh source   only downloads llama.cpp
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,9 +14,10 @@ if [ ! -d "$SRC/.git" ]; then
   git -C "$SRC" remote add origin https://github.com/ggml-org/llama.cpp
 fi
 if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$LLAMA_COMMIT" ]; then
-  git -C "$SRC" fetch -q --depth 1 origin "$LLAMA_COMMIT"
+  for try in 1 2 3; do git -C "$SRC" fetch -q --depth 1 origin "$LLAMA_COMMIT" && break; [ $try -lt 3 ] || exit 1; sleep 5; done
   git -C "$SRC" checkout -q --force "$LLAMA_COMMIT"
 fi
+if [ "${1:-}" = source ]; then exit; fi
 if git -C "$SRC" diff | cmp -s - "$PATCH"; then
   echo "patch already applied"
 else  # none, or the one of an older version of BLIN

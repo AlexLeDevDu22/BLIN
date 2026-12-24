@@ -436,7 +436,7 @@ def every_parameter_is_the_one_of_the_code():
     code, checked = (ROOT / "blin/validator.py").read_text(), 0
     for names, value, _ in table("Parameters"):
         said = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", value))]
-        have = {n: next(getattr(m, n) for m in (blin.validator, blin.router, blin.audit, blin.planner, blin.api, blin.links) if hasattr(m, n))
+        have = {n: next(getattr(m, n) for m in (blin.validator, blin.router, blin.audit, blin.planner, blin.api, blin.links, blin.relays) if hasattr(m, n))
                 for n in re.findall(r"`([A-Z][A-Z_0-9]+)`", names + value)}
         have |= {n: float(x[1]) for n in re.findall(r"`(--[a-z-]+)`", names) if (x := re.search(f'"{n}".*default=([0-9.]+)', code))}
         for name, x in have.items():

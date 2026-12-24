@@ -13,6 +13,7 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from blin import worker
 from blin.engines import MAX_DRAFT, TOP_K, model_profile
+from blin.links import Remote
 from blin.planner import CTX_PER_SEQ, SLOTS
 from blin.router import GenerateRequest, Router, Worker
 from blin.validator import Validator
@@ -80,6 +81,12 @@ async def main():
     res = await v.router.generate(GenerateRequest(prompt="hi", max_tokens=8))
     assert res["tokens"] == 8 and set(res["token_ids"]) == {100}
     assert v.line_info(line)["slots"] == v.router.line_slots(line)
+
+    # a device that comes back gets its layers, and is not asked to show what it did before its connection broke
+    w, before = line[0], Worker(None, {"name": "a"})
+    v.score(w).sample = before, 0, 5, [(0, None, "h", Remote(1, "y", "", 1, "int8", (), ()), 0, None)], {}
+    await v.reassign(w, (w.shard["l0"], w.shard["l1"], SLOTS))
+    assert w.role == "serve", events[-2:]
     for t in tasks:
         t.cancel()
     print("ok:", events[-1])

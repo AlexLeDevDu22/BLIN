@@ -60,7 +60,7 @@ class Pipe:
 
 def rows(log) -> dict[int, np.ndarray]:
     """Position of a token -> the scores its line chose it from."""
-    return {pos + len(x.read()) - check + i: row for pos, x, _, y, check in log[-1][3] if check >= 0
+    return {pos + len(x.read()) - check + i: row for pos, x, _, y, check, *_ in log[-1][3] if check >= 0
             for i, row in enumerate(Spec.read(y).topk)}
 
 

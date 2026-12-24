@@ -23,7 +23,7 @@ from bittensor.sp_core import Keypair
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin import api
 from blin.engines import TOP_K, model_profile
-from blin.router import READ_PAID, Router, Worker
+from blin.router import READ_PAID, GenerateRequest, Router, Worker
 from blin.validator import PROBATION, RIGHT, WEEK_S, Validator
 
 MODEL, TEXT = "qwen3.5-0.8b", "One, two, three: the lighthouse 🌊 keeper counts the waves.\n\nThen he sleeps until the morning comes."
@@ -66,7 +66,24 @@ def validator() -> Validator:
     return v
 
 
+async def broken_line():
+    """A line loses a machine and the answer goes on elsewhere: what the others made is owed before they get other layers, when they
+    can still show it, and once."""
+    v, seen = validator(), []
+    w = v.router.workers[0]
+
+    async def generate(req, on, audit, organic, want=None):
+        audit.append((w, 0, 24, [(0, None, "h", None, 0)], 5))
+        on("failover", worker="b", uid=2, error="gone", tokens=5)
+        seen.append(v.score(w).unseen)
+        return {"tokens": 5, "decode_tok_s": 1.0, "ttft_ms": 1.0, "text": ""}
+    v.router.generate = generate
+    await v.run_request(GenerateRequest(prompt="Hello"), organic=False)
+    assert seen == [5 * 40] and v.score(w).unseen == 5 * 40, (seen, v.score(w).unseen)
+
+
 async def main():
+    await broken_line()
     v = validator()
     device, score = v.router.workers[0], v.score(v.router.workers[0])
     with socket.socket() as s:

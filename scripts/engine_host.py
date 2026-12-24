@@ -4,7 +4,7 @@
 
 A container that sets BLIN_ENGINE asks for a blin-shard process over TCP and talks to it as if it ran
 there. The process ends with the connection, and its memory goes back to the system. Listens on this
-machine only, and runs nothing but blin-shard on the demo's model.
+machine only, and runs nothing but blin-shard on the demo's model, or another one of the same folder.
 """
 import argparse
 import asyncio
@@ -26,9 +26,10 @@ async def serve(gguf: str, reader, writer):
     p = None
     try:
         path, *numbers = json.loads(await reader.readline())
-        if Path(path).name != Path(gguf).name or len(numbers) != 7:
-            raise ValueError(f"not a shard of {Path(gguf).name}")
-        p = await asyncio.create_subprocess_exec(str(SHARD_BIN), gguf, *(str(int(v)) for v in numbers), limit=1 << 20,
+        file = Path(gguf).with_name(Path(path).name)
+        if file.suffix != ".gguf" or not file.exists() or len(numbers) != 7:
+            raise ValueError(f"{file.name}: no such model next to {Path(gguf).name}")
+        p = await asyncio.create_subprocess_exec(str(SHARD_BIN), str(file), *(str(int(v)) for v in numbers), limit=1 << 20,
                                                  stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                  stderr=asyncio.subprocess.DEVNULL)
         ways = [asyncio.create_task(pipe(reader, p.stdin)), asyncio.create_task(pipe(p.stdout, writer))]

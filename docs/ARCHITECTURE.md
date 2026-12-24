@@ -264,7 +264,7 @@ Against the full-precision model, 8-bit weights agree on **99.0 %** of next toke
 Q4_0). One machine has to squeeze a model until it fits. A line adds machines instead: we count giants in the
 precision their authors publish them in.
 
-## 10. A network of any size: regions — *simulated for the giants, one relay on the testnet*
+## 10. A network of any size: regions and models — *simulated for the giants, one relay on the testnet*
 
 ![A hundred thousand large machines on the Earth, in 281 regions](perf/world.jpg)
 
@@ -312,10 +312,28 @@ The whole Earth, planned region by region (48 regions drawn at random stand for 
 **A larger network is faster**: neighbours are closer, so a line waits less. Earlier, the same code ran a region of 488 small machines
 with the small model: 2,946 users at once, 23,957 answers and none lost, even with a machine that left every 5 seconds.
 
-**What is missing to run it for real.** A subnet has 256 places (UIDs), so a large network needs pools: one hotkey for several machines. And
-regions need either one validator with a relay per region, which adds up the scores, or validators that check each other's records
-([INCENTIVE.md](INCENTIVE.md) §7). Today a machine joins the validator with the most stake, not the nearest: with separate validators,
-consensus would clip the pay of a machine that only one small validator has measured.
+### Several models at once — *built, checked with two models on one computer*
+
+A network that serves Kimi, DeepSeek and GLM at the same time runs one relay for each (`blin/relays.py`):
+
+```
+blin-validator --model OWNER/DeepSeek-V4-Pro-GGUF/FILE.gguf --public-url https://main.example
+blin-validator --model OWNER/GLM-5.3-GGUF/FILE.gguf --port 8771 --public-url https://glm.example --main https://main.example
+```
+
+The first one is the main validator, whose address is on chain. Every machine arrives there, and works there or is sent to a relay, which
+has to prove the same key. The rule: first the memory of a whole line for each model, in their order; then where the most people
+wait for a place; then the model with the fewest copies. A machine without work, or the slowest line of a model whose other lines are less than half full,
+moves to a model that needs it more, once an hour at most for one that serves.
+
+Every 10 seconds a relay reports the work it has checked, the machines it banned and how busy it is. The main validator adds up the
+work, shares the bans and writes one set of weights. `GET /v1/models` lists every model, and a question sent to the main address for another
+model is redirected to its relay (HTTP 307, which OpenAI's own clients follow). When a relay stops, its machines come back by
+themselves. `tests/test_relays.py` plays all of it with five real miners and two models.
+
+**What is missing for the regions.** One model over several regions uses the same relays, but a machine must then choose the nearest one, and a
+user too: not written yet. And a subnet has 256 places (UIDs), so a large network needs pools: one hotkey for several machines
+([INCENTIVE.md](INCENTIVE.md) §7).
 
 ---
 
@@ -339,6 +357,7 @@ consensus would clip the pay of a machine that only one small validator has meas
 | `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a processor, on a GPU, and on layers of a giant at their true size |
 | `blin/audit.py`, `scripts/calibrate_audit.py` | audit of one layer on the validator's CPU, and what its thresholds let pass |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
+| `blin/relays.py` | several models, each on its relay: which machine works for which, one set of weights for all |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
 | `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
 | `blin/lab.py`, `scripts/engine_host.py` | the simulation's controls, and the Mac's GPU lent to its devices |
