@@ -35,28 +35,40 @@ class Hub(BaseHTTPRequestHandler):
         pass
 
     def do_HEAD(self):
+        """Like the real one: the file is somewhere else, for who does not ask for its own protocol."""
         path = served.get(self.path.split("/")[-1])
-        self.send_response(200 if path else 404)
+        asked["HEAD"] += 1
+        if asked["HEAD"] == 1:  # no answer
+            self.close_connection = True
+            return self.connection.close()
+        away = path and self.headers["Accept"] == "*/*"
+        self.send_response(302 if away else 200 if path else 404)
         self.send_header("X-Repo-Commit", "c" * 40)
-        self.send_header("ETag", f'"{etag}"')
-        self.send_header("Content-Length", str(path.stat().st_size if path else 0))
+        self.send_header("X-Linked-ETag", f'"{etag}"')
+        self.send_header("X-Linked-Size", str(path.stat().st_size if path else 0))
+        if away:
+            self.send_header("Location", f"http://localhost:{self.server.server_port}/files/{self.path.split('/')[-1]}")
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
+        assert self.path.startswith("/files/"), "the site itself was asked for a block: it refuses after 3,000"
         path = served[self.path.split("/")[-1]]
         a, b = map(int, self.headers["Range"].removeprefix("bytes=").split("-"))
         asked[path.name, a] += 1
-        if asked[path.name, a] == 1 and a // W.BLOCK % 7 == 3:  # one block out of seven fails the first time
+        lost = asked[path.name, a] == 1 and a // W.BLOCK % 7 == 3  # one block out of seven fails the first time
+        if lost:
             failing.add((path.name, a))
             self.close_connection = True
-            return self.connection.close()
+            if a // W.BLOCK % 2:  # before an answer, or in the middle of it
+                return self.connection.close()
         with open(path, "rb") as f:
             f.seek(a)
             data = f.read(b + 1 - a)
         self.send_response(206)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        self.wfile.write(data[:len(data) // 2] if lost else data)
 
 
 def in_pieces(path: str, out: Path, each: int):

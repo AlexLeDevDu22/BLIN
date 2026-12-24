@@ -48,6 +48,8 @@ runs the engine with the kernels of its own chip:
   read in the file itself (`blin/weights.py`, `blin/words.py`). The validator fixes its revision, so everyone has the same.
 - **A machine downloads the layers it holds, and nothing else.** The rest of the file is a hole on its disk. When the lines change,
   it fetches its new layers while the old ones go on working, and gives back the old ones only if the disk is too small for both.
+  A lost connection costs the block of 8 MB that was coming, and the blocks come from the place where the file really is: the site
+  itself answers 3,000 requests in five minutes, less than a fast machine needs for its part of a giant.
   A lost connection costs at most 8 MB. `tests/test_weights.py`: 4 layers of 24 take 108 MB of 834, and compute the same bits.
 - **1 KB per token per hop.** Hidden states travel as 8-bit integers with one scale for every 32 values
   (1,088 bytes for this model): the same next token as float32 99.3 % of the time (KL 5.8e-4; float16, twice

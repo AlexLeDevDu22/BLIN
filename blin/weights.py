@@ -11,6 +11,7 @@ import contextlib
 import ctypes
 import fcntl
 import functools
+import http.client
 import json
 import os
 import re
@@ -167,6 +168,16 @@ def dig(fd: int, start: int, size: int):
         raise OSError(ctypes.get_errno(), "this disk does not make holes in files")
 
 
+def ask(repo: str, name: str, revision: str | None = None):
+    """What Hugging Face says of a file: its size, its version, and the address where it really is. The one of the site would do, but
+    the site answers 3,000 requests in five minutes, and the third of a giant is 6,000 blocks."""
+    from huggingface_hub import get_hf_file_metadata, hf_hub_url
+    try:
+        return get_hf_file_metadata(hf_hub_url(repo, name, revision=revision), headers={"Accept": "*/*"}, retry_on_errors=True)
+    except Exception as e:  # its errors of network are not OSError
+        raise OSError(f"Hugging Face does not give {name}: {e}") from e
+
+
 class File:
     """One file of a model. Next to it, `.blocks` has one byte per block that is here, and `.json` says which version it is."""
 
@@ -179,10 +190,8 @@ class File:
         self.size = json.loads(self.about.read_text())["size"]
 
     def ask(self):
-        """What the host says of the file. It gives an address that stops working after a while."""
-        from huggingface_hub import get_hf_file_metadata, hf_hub_url
-        meta = get_hf_file_metadata(hf_hub_url(self.repo, self.name, revision=self.revision))
-        self.address = meta.location
+        meta = ask(self.repo, self.name, self.revision)
+        self.address = meta.location  # it stops working after a while
         return meta
 
     def start(self):
@@ -245,7 +254,7 @@ class File:
                     if r.status == 206 and len(data := r.read()) == end - start:
                         return data
                     why = f"it answered {r.status}"
-            except OSError as e:  # HTTPError is one
+            except (OSError, http.client.HTTPException) as e:  # the second: a connection lost in the middle of an answer
                 why, self.address = e, None
         raise OSError(f"the download of {self.name} stopped: {why}")
 
@@ -368,6 +377,5 @@ def pinned(model: str, quant: str) -> tuple[str, str]:
         return model, quant
     repo, revision, name = source(model)
     if not revision:
-        from huggingface_hub import get_hf_file_metadata, hf_hub_url
-        revision = get_hf_file_metadata(hf_hub_url(repo, name)).commit_hash
+        revision = ask(repo, name).commit_hash
     return f"{repo}@{revision}/{name}", QUANT.search(stem(model))[1] if QUANT.search(stem(model)) else "GGUF"
