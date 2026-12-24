@@ -34,7 +34,7 @@ from blin.timing import Timing  # noqa: E402
 from scripts.bench_network import CHAT, LONG, PROMPTS, TOKENS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-WARM_S, FULL_S = 20, 60  # the full network: seconds before counting, then seconds counted
+SETTLE_S, FULL_S = 20, 60  # the full network: seconds before counting, then seconds counted
 TRACE_TOKENS, TRACE_DRAFTS = 256, 8
 FRAME_MS = 6.0  # a hop besides compute and network, as measured in Docker on a Mac: its virtual machine, Python, WebSocket
 
@@ -55,13 +55,14 @@ class Loop(asyncio.SelectorEventLoop):
 class Jump(selectors.DefaultSelector):
     def __init__(self, loop):
         super().__init__()
-        self.loop = loop
+        self.loop, self.turns = loop, 0
 
     def select(self, timeout=None):
         if timeout is None:
             raise RuntimeError("everything waits, and nothing is planned")
         self.loop.now += max(timeout, 0)
-        return super().select(0)
+        self.turns += 1
+        return super().select(0) if self.turns % 64 == 0 else []  # nothing real is awaited but a Ctrl-C
 
 
 clock = SimpleNamespace(perf_counter=lambda: asyncio.get_running_loop().time(), time=lambda: asyncio.get_running_loop().time(),
@@ -323,7 +324,7 @@ class Network:
         """Every slot always taken: tokens written, and share of the time each device computes, in FULL_S seconds after
         a warm-up."""
         loop, questions, many = asyncio.get_running_loop(), itertools.cycle(PROMPTS.values()), []
-        start, work = loop.time() + WARM_S, lambda: {name: e.busy for name, e in self.engines.items()}
+        start, work = loop.time() + SETTLE_S, lambda: {name: e.busy for name, e in self.engines.items()}
         self.made = [0] * len(self.lines)  # tokens of each line
 
         def count(kind, **d):
@@ -335,7 +336,7 @@ class Network:
                 many.append(await self.ask(next(questions), tokens, count))
 
         users = [asyncio.create_task(user()) for _ in range(sum(self.slots))]
-        await asyncio.sleep(WARM_S)
+        await asyncio.sleep(SETTLE_S)
         before = work()
         await asyncio.sleep(FULL_S)
         for u in users:

@@ -21,10 +21,10 @@ from scripts.giants import giants  # noqa: E402
 
 # memory it lends (GB), speed of its memory (GB/s): makers' figures, as in scripts/scale.py
 MACHINES = {"96 GB graphics card": (88, 1792), "512 GB workstation": (460, 1200), "128 GB mini PC": (115, 273)}
-USED = 0.70  # part of that speed our engine reaches: one word through a layer of DeepSeek V4 Flash, 0.23 GB in 2.1 ms at 153 GB/s
+USED = 0.70  # part of that speed that an engine reaches on such machines, an assumption (scripts/scale.py)
 # what one message costs, ms: measured on the testnet; half the round trip between neighbours of a line plus 2 ms; a cable
 WAITS = {"internet, through the validator": 40, "internet, direct to a neighbour": 15, "one room, Ethernet": 0.3}
-KEPT, CHECK = 2.1, 1.3  # words kept per pass and how much longer it takes than one word: measured on our small model
+KEPT, CHECK = 2.1, 2.6  # words kept per pass, measured on our small model, and how much more it computes than one word, on a giant's layer
 GB = 953.7
 
 
@@ -45,7 +45,7 @@ def main():
             n, read, _ = line(p, kind)
             for net, wait in WAITS.items():
                 layers = read + n * wait
-                drafts = f"{layers * CHECK / KEPT / 1000:8.2f}s" if p["head_ctx_mib"] else f"{'none':>9}"
+                drafts = f"{(read * CHECK + n * wait) / KEPT / 1000:8.2f}s" if p["head_ctx_mib"] else f"{'none':>9}"
                 print(f"{name:20}{kind:22}{n:9} {net:34}{layers / 1000:7.2f}s{drafts}{(read / n + 2 * p['n_layer'] * wait) / 1000:7.2f}s")
     print("\nA layer cut in slices between p machines pays when its time x (1 - 1/p) is more than two waits")
     for name, p in giants().items():

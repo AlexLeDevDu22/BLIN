@@ -20,8 +20,9 @@ from pathlib import Path
 import numpy as np
 import websockets
 
-from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, gguf_path
-from blin.links import BadStates, Peers
+from blin.audit import held
+from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, gguf_path, sampled
+from blin.links import SUMS, BadStates, Peers, Told, summed
 from blin.timing import Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
@@ -94,7 +95,7 @@ def self_benchmark(engine, n_tokens=16) -> float:
 def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: int = 1) -> dict:
     return {"model": model, "quant": quant, "engine": backend, "l0": engine.l0, "l1": engine.l1,
             "n_layer": engine.n_layer, "n_embd": engine.n_embd, "first": engine.first, "last": engine.last,
-            "in": engine.takes, "out": engine.gives,
+            "in": engine.takes, "out": engine.gives, "marks": getattr(engine, "marks", []),
             "max_draft": getattr(engine, "max_draft", 0), "drafts": getattr(engine, "drafts", False),
             "int8": True, "n_seq": n_seq, "ms_per_token": round(ms, 2)}
 
@@ -110,7 +111,13 @@ class Cheat:
         return getattr(self.engine, name)
 
     def run(self, jobs):
-        return self.engine.run(jobs) if time.monotonic() < self.at else list(map(self.fake, jobs))
+        if time.monotonic() < self.at:
+            y = self.engine.run(jobs)
+            self.seen = getattr(self.engine, "seen", [])
+            return y
+        self.seen = [tuple(self.rng.normal(0, 1, (n, sum(p.width for _, some in self.engine.marks for p in some_of(some)))).astype(np.float32)
+                           for n, some_of in ((len(j["x"]), summed), (len(sampled(j["pos"], len(j["x"]))), tuple))) for j in jobs]
+        return list(map(self.fake, jobs))
 
     def fake(self, job):
         x, out = job["x"], job["out"]
@@ -165,6 +172,7 @@ class Slow:
         return y
 
 
+AGAIN = 128  # tokens computed at once when a text is computed again for an audit: the passes of the others go between two pieces
 SPEC = ("check", "draft", "min_p", "step", "temperature", "seed")  # speculation, blin_engine.h
 
 
@@ -202,8 +210,9 @@ def encoded(engine, h: dict, payload: bytes, y: np.ndarray) -> bytes:
     return Packed.join([by[name] for name, _ in h["send"]], h["dtype"]).data
 
 
-def forward_frames(engine, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
-    """Runs forward frames together: decodes the inputs, computes, encodes the outputs."""
+def forward_frames(engine, frames: list[tuple[dict, bytes]], inside: dict | None = None) -> list[bytes | Exception]:
+    """Runs forward frames together: decodes the inputs, computes, encodes the outputs. inside: to be given, for each pass that has a
+    number, what the engine had between its layers (Told.kept)."""
     jobs = []
     for f in frames:  # one that cannot be read does not stop the others
         try:
@@ -212,6 +221,10 @@ def forward_frames(engine, frames: list[tuple[dict, bytes]]) -> list[bytes | Exc
             jobs.append(e)
     done = iter(engine.run([j for j in jobs if isinstance(j, dict)]) if any(isinstance(j, dict) for j in jobs) else [])
     results = [next(done) if isinstance(j, dict) else j for j in jobs]
+    if inside is not None and getattr(engine, "marks", None):
+        ran = [(h, y) for (h, _), j, y in zip(frames, jobs, results) if isinstance(j, dict)]
+        inside |= {h["pass"]: Told.kept(seen, [some for _, some in engine.marks])
+                   for (h, y), seen in zip(ran, engine.seen) if "pass" in h and not isinstance(y, Exception)}
     return [y if isinstance(y, Exception) else encoded(engine, *f, y) for f, y in zip(frames, results)]
 
 
@@ -273,6 +286,7 @@ class Holder:
         self.threads, self.gpu_layers, self.timing = threads, gpu_layers, timing
         self.idle = idle  # seconds without work after which the weights leave the memory (0: never)
         self.args, self.active, self.used, self.batcher = None, set(), time.monotonic(), None
+        self.marks, self.inside = [], {}  # the layers before which it keeps what it has, and what it had there in the last passes (Told)
         self.cheat_at = None if cheat is None else time.monotonic() + cheat  # test only: when cheating starts
         self.engine, self.info = None, None
         self.said = 0.0
@@ -287,11 +301,13 @@ class Holder:
         """Downloads layers that this device will be given soon, while it goes on computing those it holds."""
         gguf_path(model, quant, (l0, l1), keep=self.args[2:4] if self.args else (0, 0), told=self.told)
 
-    def load(self, model, quant, l0, l1, n_ctx=4096, n_seq=1) -> dict | None:
+    def load(self, model, quant, l0, l1, n_ctx=4096, n_seq=1, marks=()) -> dict | None:
         self.unload()
         if l0 is None:
             return None
-        self.args = (model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx, n_seq)
+        self.marks = list(marks)
+        more = bool(self.marks)  # room for one more text: the one that an audit has it compute again
+        self.args = (model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx + more * (n_ctx // n_seq), n_seq + more)
         engine, backend = self._open()
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
@@ -302,6 +318,8 @@ class Holder:
 
     def _open(self):
         engine, backend = load_shard(*self.args, told=self.told)
+        if self.marks:
+            engine.mark(self.marks, SUMS)
         return Slow(engine, self.timing) if self.timing else engine, backend
 
     def unload(self):
@@ -329,7 +347,28 @@ class Holder:
     def forward(self, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
         engine = self.wake()
         self.active.update(h["seq"] for h, _ in frames)
-        return forward_frames(engine, frames)
+        return forward_frames(engine, frames, self.inside)
+
+    @property
+    def first(self) -> bool:
+        return bool(self.info and self.info["first"])
+
+    def again(self, h: dict, states: dict) -> bytes:
+        """Computes a piece of a text again, from what it kept, to give all that its layer h["at"] was given: an audit then computes
+        this layer, and compares with what the machine said it had after it when it served the text (Told)."""
+        engine, seq, at, n = self.wake(), self.args[-1] - 1, h["pos"], h["n"]
+        x = held([(pos, np.frombuffer(states[p][0], np.int32) if engine.first else
+                   Packed(states[p][0], h["dtype"], parts(some)).check(k).pick(engine.takes)) for p, pos, k, some in h["passes"]], at + n)[at:]
+        if at == 0:
+            engine.reset(seq)
+        engine.mark([h["at"]])
+        try:
+            y, = engine.run([{"seq": seq, "pos": at, "x": x, "out": "k" if engine.last else "h"}])
+            if isinstance(y, Exception):
+                raise y
+            return Packed.of(engine.seen[0][0], "float16", engine.marks[0][1]).data
+        finally:
+            engine.mark(self.marks, SUMS)
 
     def reset(self, seq: int, keep: bool):
         """A request is over. keep: its text may go on, with another question."""
@@ -361,6 +400,7 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
         """What concerns the links, or a download, does not wait for the computations."""
         if h["op"] == "assign":
             peers.forget(None)
+            peers.drawn = {}
         elif h["op"] == "reset":
             peers.forget(h["seq"], h.get("keep", False))
         elif h["op"] == "forward" and h.get("from"):
@@ -377,9 +417,9 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
             calls.add(task := asyncio.create_task(reach(h)))
             task.add_done_callback(calls.discard)
             return True
-        elif h["op"] == "show":
+        elif h["op"] in ("keep", "show"):
             try:
-                told, body = {"ok": True}, peers.show(h["what"])
+                told, body = {"ok": True}, peers.show(h["what"]) if h["op"] == "show" else peers.keep(h["passes"]) or b""
             except Exception as e:
                 told, body = {"ok": False, "error": f"{type(e).__name__}: {e}"}, b""
             replies.put_nowait(pack({"id": h.get("id"), **told}, body))
@@ -420,13 +460,13 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
                 continue
             frames = holder.batcher.take(waiting) if holder.batcher else [waiting.pop(0)]
             t0 = time.perf_counter()
-            answers = await answer(holder, run, frames)
+            answers = await answer(holder, run, frames, peers)
             ms = (time.perf_counter() - t0) * 1000
             for (h, payload), y in zip(frames, answers):  # report an error to the validator, keep serving
                 extra, body = ({}, y) if isinstance(y, bytes) else (y, b"") if isinstance(y, dict) else (
                     {"ok": False, "error": f"{type(y).__name__}: {y}"}, b"")
                 if peers and "pass" in h:
-                    told, body = peers.hand(h, payload, y)
+                    told, body = peers.hand(h, payload, y, holder.inside.pop(h["pass"], ()), holder.first)
                     extra = extra | told
                 replies.put_nowait(pack({"id": h.get("id"), "ok": True, "ms": ms, "b": len(frames), **extra}, body))
         await reader  # raises what ended the connection, if anything did
@@ -437,7 +477,7 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
             task.cancel()
 
 
-async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[bytes | dict | Exception]:
+async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]], peers: Peers | None = None) -> list[bytes | dict | Exception]:
     """What each frame asked for: several only if they are passes computed together."""
     h = frames[0][0]
     try:
@@ -445,6 +485,8 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[
             return await run(holder.forward, frames)
         if h["op"] == "reset":
             await run(holder.reset, h["seq"], h.get("keep", False))
+        elif h["op"] == "again":
+            return [await run(holder.again, h, peers.states | peers.drawn)]
         elif h["op"] == "wake":
             await run(holder.wake)
         elif h["op"] == "speed":  # of this connection
@@ -453,7 +495,7 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]]) -> list[
             print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
                   if h["l0"] is not None else "standby", flush=True)
             return [{"shard": await run(holder.load, h["model"], h["quant"], h["l0"], h["l1"],
-                                        h.get("n_ctx", 4096), h.get("n_seq", 1))}]
+                                        h.get("n_ctx", 4096), h.get("n_seq", 1), h.get("marks", ()))}]
         else:
             raise ValueError(f"unknown op {h['op']}")
         return [b""]
@@ -468,7 +510,7 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
     validator's identity, raises to refuse it. port: open to the other machines of its line, which then send it their states
     directly (blin/links.py). Without one, it can only call the next machine.
     """
-    peers, hello = Peers(port), {**hello, "direct": True, "port": port or None}
+    peers, hello = Peers(port), {**hello, "direct": True, "marks": True, "port": port or None}
     compute = ThreadPoolExecutor(max_workers=1)  # one compute thread: engines are not re-entrant
     loop = asyncio.get_running_loop()
 

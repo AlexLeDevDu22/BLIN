@@ -58,6 +58,9 @@ typedef struct {
 
     const float * y;  // the result, valid until the next call
     size_t n_y;
+    const float * marks;  // what crossed the marks (blin_marks): a row per token, one mark after the other. With sums, then come the
+                          // numbers themselves of the first 32 tokens of a text, then of one in 8 (LLAMA_BLIN_TOLD), a row for each
+    size_t n_marks;
     const char * error;  // what went wrong for this sequence, or NULL
 } blin_job;
 
@@ -77,6 +80,14 @@ int blin_layers(blin_engine * e, int l0, int l1);
 // What this shard takes (gives = 0) or gives (gives = 1), in the order of its rows. What came in and goes on unchanged is not
 // given again: whoever hands the rows from one shard to the next keeps them by name. Returns how many parts there are.
 int blin_parts(const blin_engine * e, int gives, blin_part * parts, int cap);
+
+// Tells from now on, with the result of a job, what crossed the cuts before these layers, all inside the ones it computes: its work can
+// then be checked one layer at a time. sums: the sums of so many groups of the numbers of each part, and the numbers of some tokens (0: all the numbers).
+// The texts stay. blin_layers forgets the marks. Returns 0 if the model cannot be cut there.
+int blin_marks(blin_engine * e, const int * layers, int n, int sums);
+
+// What this shard makes of what crosses the i-th mark (the rest came in and goes on unchanged). Returns how many parts there are.
+int blin_mark(const blin_engine * e, int i, blin_part * parts, int cap);
 
 // Any layer of the model: what it costs, and all that crosses the cut before it (returns how many parts, 0 if the model cannot be
 // cut there). layer = -1: the token table, n_layer: the output head and the draft head.

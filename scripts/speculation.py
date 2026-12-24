@@ -56,7 +56,7 @@ def main():
                 break
             x = np.array([t], np.int32)
         t_plain += time.perf_counter() - t0
-        out, x, pos, drafts, ok, n_try = [], ids, 0, [], np.zeros(a.draft), np.zeros(a.draft)
+        out, x, pos, drafts, p_old, ok, n_try = [], ids, 0, [], [], np.zeros(a.draft), np.zeros(a.draft)
         t0 = time.perf_counter()
         done = False
         while not done:  # with it

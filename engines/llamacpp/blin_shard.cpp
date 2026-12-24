@@ -14,6 +14,9 @@
 //        out, check, draft...: blin_engine.h
 //        then their inputs, in the same order
 //                  -> "OK n1 n2 ...\n" + for each job n float32, or if n < 0 an error message of -n bytes
+//                     if it has marks, the sizes of what crossed them follow on the same line, and their floats after the results
+//   "M s n l1 ...\n" -> tells what crosses the cuts before these n layers from now on, or s sums of it (blin_marks); "OK n\n" + n bytes of JSON:
+//                     for each one, the parts made here. "ERR" if the model cannot be cut there
 //   "T seq p\n"    -> drop positions >= p, p < 0: forget the sequence; 1 if the memory could do it
 //   "L l0 l1\n"    -> compute only these layers from now on, among the ones loaded; 1 if they all are
 // Errors of a whole request answer "ERR message\n".
@@ -62,6 +65,7 @@ int main(int argc, char ** argv) {
     if (!e) return 1;
     blin_info f = blin_get_info(e);
 
+    int marks = 0;
     char line[256];
     while (fgets(line, sizeof line, stdin)) {
         const char op = line[0];
@@ -86,7 +90,27 @@ int main(int argc, char ** argv) {
             sscanf(line + 1, "%d %d", &l0, &l1);
             const float ok = (float) blin_layers(e, l0, l1);
             f = blin_get_info(e);
+            marks = 0;
             reply(&ok, 1);
+            continue;
+        }
+        if (op == 'M') {
+            std::string rest = line;
+            while (rest.back() != '\n' && fgets(line, sizeof line, stdin)) rest += line;
+            char * at = &rest[1];
+            const int sums = (int) strtol(at, &at, 10);
+            std::vector<int> layers(std::min(std::max((int) strtol(at, &at, 10), 0), f.n_layer));
+            for (int & l : layers) l = (int) strtol(at, &at, 10);
+            marks = (int) layers.size();
+            if (!blin_marks(e, layers.data(), marks, std::max(sums, 0))) {
+                marks = 0;
+                fail("the model cannot be cut there");
+                continue;
+            }
+            std::vector<blin_part> parts(256);
+            std::string s;
+            for (int i = 0; i < marks; ++i) s += (i ? "," : "") + json(parts, blin_mark(e, i, parts.data(), (int) parts.size()));
+            reply("[" + s + "]");
             continue;
         }
         if (op == 'P') {
@@ -180,11 +204,13 @@ int main(int argc, char ** argv) {
         blin_run(e, jobs.data(), n_jobs);
         printf("OK");
         for (const blin_job & b : jobs) printf(" %lld", b.error ? -(long long) strlen(b.error) : (long long) b.n_y);
+        for (const blin_job & b : jobs) if (marks) printf(" %zu", b.n_marks);
         printf("\n");
         for (const blin_job & b : jobs) {
             if (b.error) fwrite(b.error, 1, strlen(b.error), stdout);
             else         fwrite(b.y, sizeof(float), b.n_y, stdout);
         }
+        for (const blin_job & b : jobs) if (marks) fwrite(b.marks, sizeof(float), b.n_marks, stdout);
         fflush(stdout);
     }
     blin_close(e);

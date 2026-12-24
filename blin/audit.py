@@ -1,9 +1,9 @@
-"""Audits: the validator recomputes a miner's work on its own copy of the same layers.
+"""Audits: the validator computes a part of a miner's work again, on its own copy of the model.
 
-Every activation entering and leaving a miner goes through the validator (star topology), so the
-validator can record a whole request for one miner and replay it afterwards. What is checked is drawn
-at random among all the work the audit will pay for, once it is done (Validator.owe): a miner cannot
-tell which, so it must compute everything honestly.
+What is checked is drawn at random among all the work the audit will pay for, once it is done (Validator.owe), then one
+layer of the miner (Validator.piece). With each pass a miner told the digest of what it had between its layers (blin/links.py):
+it cannot tell what will be drawn, nor change what it told, so it must compute everything honestly. A miner that
+does not tell it is checked on all its layers.
 
 Tolerances, measured on Qwen3.5-0.8B Q8_0 (docs/MEASURES.md):
   hidden states (relative error of a call), honest GPU vs CPU over 16,000 calls: 1.8 % typically, 4.5 % in
@@ -14,15 +14,17 @@ Tolerances, measured on Qwen3.5-0.8B Q8_0 (docs/MEASURES.md):
 Lighter weights make errors as small as those of an honest chip: 6-bit ones 1.5 to 6 %, 4-bit ones 4 to 26 %. What
 gives them away is that they push every token the same way (shared), where a chip rounds each one its own way. In 99 audits
 of 100 on the validator's own questions (scripts/calibrate_audit.py):
-  shared error: honest 0.59 % at most, 6-bit weights 1.03 % at least; a single layer: 0.03 % and 0.48 %
-  output head, median spread of the error: honest 0.030 at most (one layer) to 0.084 (the whole model), 6-bit 0.059 to 0.143 at least
+  shared error of a single layer: honest 0.09 % at most, 6-bit weights 0.33 % at least; of several: 0.59 % and 1.03 %
+  output head, median spread of the error: honest 0.031 at most (one layer) to 0.084 (the whole model), 6-bit 0.045 to 0.143 at least
 """
 
 import random
+from typing import NamedTuple
 
 import numpy as np
 
-from blin.engines import TOP_K, LlamaCppShard, Spec
+from blin.engines import TOP_K, LlamaCppShard, Spec, sampled
+from blin.links import SUMS
 from blin.wire import Packed
 
 RNG = random.SystemRandom()  # what will be checked: the seeds of the questions, which miners see, must say nothing of it
@@ -39,8 +41,20 @@ TOL_LOGIT_MEDIAN = 0.6  # per request: median of those errors (honest at most 0.
 # Lighter weights than the ones assigned. Beyond this, there is a doubt: the errors are small, and a text can be unlucky.
 # A device is only caught the second time in a row, on a question of the validator (Score.doubtful), or far beyond
 LIGHT_SHARED = lambda layers: 0.009 if layers > 1 else 0.0025  # error that the tokens share
-LIGHT_SPREAD = lambda layers: 0.045 + 0.003 * layers  # median, over the words of a last shard, of the spread of the error
+LIGHT_SUMS = 0.004  # the same for the sums that a miner tells of every token: those whose numbers it does not tell are computed alike
+LIGHT_SPREAD = lambda layers: 0.045 + 0.003 * layers if layers > 1 else 0.038  # median, over the words of a last shard, of the spread of the error
 SURE = 2.0  # times LIGHT_SHARED: no text we found brings an honest device to half of it
+
+
+class Inside(NamedTuple):
+    """What a device said it had before and after the layers that an audit looks at, when it served the request. The sums, for every
+    token: it did the work for all of them. The numbers, for some (sampled): it did it with the right weights."""
+    layers: int  # that it held
+    before: tuple  # what they take that its other layers made: () if there are none before
+    sums_before: np.ndarray | None
+    after: bool  # whether it has others after them. If not, what came out of them is in the calls
+    sums_after: np.ndarray | None = None
+    rows: np.ndarray | None = None  # the numbers after these layers, for these tokens
 
 
 def shared(sent: np.ndarray, found: np.ndarray) -> float:
@@ -92,14 +106,20 @@ def read(v) -> np.ndarray:
     return v.read() if isinstance(v, Packed) else v
 
 
+def runs(places: list[int]) -> list[tuple[int, int]]:
+    """The ranges that these numbers make, in order."""
+    ends = [i for i in range(1, len(places)) if places[i] != places[i - 1] + 1]
+    return [(some[0], some[-1] + 1) for some in (places[a:b] for a, b in zip([0, *ends], [*ends, len(places)]))]
+
+
 def held(calls: list, n: int) -> np.ndarray:
     """What a miner was given for the first n tokens of a text, from its passes: each one overwrites the drafts that
     were refused in the one before."""
     parts = [(pos, read(x)) for pos, x, *_ in calls]
-    whole = np.zeros((n, *parts[0][1].shape[1:]), parts[0][1].dtype)
+    text = np.zeros((n, *parts[0][1].shape[1:]), parts[0][1].dtype)
     for pos, x in parts:
-        whole[pos:pos + len(x)] = x[:max(n - pos, 0)]
-    return whole
+        text[pos:pos + len(x)] = x[:max(n - pos, 0)]
+    return text
 
 
 class Auditor:
@@ -116,33 +136,68 @@ class Auditor:
         self.engine.select(l0, l1)
         return self.engine
 
-    def replay(self, l0: int, l1: int, calls: list) -> tuple[bool, str, dict]:
+    def replay(self, l0: int, l1: int, calls: list, inside: Inside | None = None) -> tuple[bool, str, dict]:
         """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them. y None: a pass of an
-        earlier answer of the conversation, whose text the miner still held. Returns (ok, explanation, sample): the sample
-        is a few of the numbers compared, to show them, with "light" if the only fault is what lighter weights look like.
+        earlier answer of the conversation, whose text the miner still held. inside: these are only some of the layers of the miner, and
+        this is what it said it had around them. Returns (ok, explanation, sample): the sample is a few of the numbers
+        compared, to show them, with "light" if the only fault is what lighter weights look like.
 
         The text is computed in one go, a lot faster than the miner could, pass by pass. Two things are not judged, which
         change the speed of a line and never its answer: what followed a draft that was refused, and the drafts proposed."""
-        calls = [(pos, read(x), out, y, check) for pos, x, out, y, check in calls]
+        calls = [(pos, read(x), out, y, check) for pos, x, out, y, check, *_ in calls]
         ends = [c[0] for c in calls[1:]] + [calls[-1][0] + len(calls[-1][1])]  # the next pass starts where drafts were refused
         done = [(*c, end) for c, end in zip(calls, ends) if c[3] is not None]
-        ref, out = self.layers(l0, l1), done[0][2]
-        if out == "h":
-            want = ref.forward(0, 0, held(calls, ends[-1]), "h")
-            at = np.cumsum([p.width for p in ref.gives])[:-1]  # each part by itself: a large one would hide the errors of a small one
-            split = lambda rows: np.split(rows, at, axis=1)
-            calls = [[(pos, *pair) for pair in zip(split(read(y)[:end - pos]), split(want[pos:end]))] for pos, _, _, y, _, end in done]
-            verdicts = [self.judge(out, l1 - l0, pairs) for pairs in zip(*calls)]
-            return next((v for v in verdicts if not v[0]), None) or max(verdicts, key=lambda v: v[2]["error"])
+        ref, x, layers, verdicts = self.layers(l0, l1), held(calls, ends[-1]), inside.layers if inside else l1 - l0, []
+        split = lambda rows, parts: np.split(rows, np.cumsum([p.width for p in parts])[:-1], axis=1)  # a large part would hide the errors of a small one
+        if inside and inside.before:
+            given = dict(zip((p.name for p in ref.takes), split(x, ref.takes)))
+            verdicts.append(self.same(inside.sums_before, [given[p.name] for p in inside.before], f"before layer {l0}"))
+        if inside and inside.after:
+            want = split(ref.forward(0, 0, x, "h"), ref.gives)
+            verdicts.append(self.same(inside.sums_after, want, f"after layer {l1 - 1}"))
+            return self.worst(verdicts + [self.judge("h", l1 - l0, [(i, row[None], found[i:i + 1]) for i, row in zip(sampled(0, len(x)).tolist(), sent)])
+                               for sent, found in zip(split(inside.rows, ref.gives), want)])
+        if done[0][2] == "h":
+            want = split(ref.forward(0, 0, x, "h"), ref.gives)
+            calls = [(pos, split(read(y)[:end - pos], ref.gives), end) for pos, _, _, y, _, end in done]
+            for k, found in enumerate(want):
+                verdicts.append(self.judge("h", layers, [(pos, y[k], found[pos:end]) for pos, y, end in calls]))
+                if inside:  # their input is exact
+                    verdicts.append(self.judge("h", l1 - l0, [(i, y[k][i - pos:i - pos + 1], found[i:i + 1])
+                                                              for pos, y, end in calls for i in sampled(pos, end - pos).tolist()]))
+            return self.worst(verdicts)
         # the scores each token of the answer was chosen from, one position after the other: a block of them, at random
-        rows = [(pos + len(x) - 1 - check + i, row) for pos, x, _, y, check, _ in done if check >= 0
+        rows = [(pos + len(x) - 1 - check + i, row) for pos, x, out, y, check, _ in done if check >= 0
                 for i, row in enumerate(Spec.read(y).topk if out == "s" else [y])]
         first = BLOCK * RNG.randrange(-(-len(rows) // BLOCK))
-        rows = rows[min(first, max(len(rows) - BLOCK, 0)):][:BLOCK]  # the last block is a whole one as well
-        a, b = rows[0][0], rows[-1][0] + 1
-        x = held(calls, b)
-        want = [ref.forward(0, 0, x[:a + 1], "l"), *(ref.forward(0, a + 1, x[a + 1:], "a") if b > a + 1 else [])]
-        return self.judge(out, l1 - l0, [(pos, row, want[pos - a]) for pos, row in rows])
+        block = rows[min(first, max(len(rows) - BLOCK, 0)):][:BLOCK]  # the last block is a whole one as well
+        exact = [r for r in rows if len(sampled(r[0], 1))] if inside else []  # those whose input is
+        exact = sorted(RNG.sample(exact, min(len(exact), BLOCK)), key=lambda r: r[0])
+        want, at = {}, 0
+        for a, b in runs(sorted({pos for pos, _ in block + exact})):
+            want[a] = ref.forward(0, at, x[at:a + 1], "l")
+            want |= zip(range(a + 1, b), ref.forward(0, a + 1, x[a + 1:b], "a") if b > a + 1 else [])
+            at = b
+        verdicts += [self.judge(done[0][2], n, [(pos, row, want[pos]) for pos, row in some]) for n, some in ((layers, block), (l1 - l0, exact)) if some]
+        return self.worst(verdicts)
+
+    @staticmethod
+    def same(sent: np.ndarray, found: list[np.ndarray], where: str) -> tuple[bool, str, dict]:
+        """Whether the sums that a miner told of what it had there are those of what the auditor found, part by part."""
+        sums = np.hstack([v.reshape(len(v), SUMS, -1).sum(-1) if v.shape[1] % SUMS == 0 else v for v in found])
+        size, sent = np.sqrt((sums ** 2).mean(0)) + 1e-9, sent[:len(sums)]
+        off, why = np.median(np.abs(sent - sums) / size) if np.isfinite(sent).all() else np.inf, f"what it said it had {where} is off by "
+        if not off <= TOL_HIDDEN:
+            return False, f"{why}{off:.1%} (tolerance {TOL_HIDDEN:.0%})", {}
+        light = shared(sent / size, sums / size)
+        return light <= LIGHT_SUMS, f"{why}{light:.2%} the same way everywhere (tolerance {LIGHT_SUMS:.2%}), like lighter weights", {
+            "sums": light} | ({"light": light <= SURE * LIGHT_SUMS} if light > LIGHT_SUMS else {})
+
+    @staticmethod
+    def worst(verdicts: list) -> tuple[bool, str, dict]:
+        """Several looks at the same work: the first one that tells against it, a large error before a small one, or the last."""
+        ok, why, seen = next((v for v in sorted(verdicts, key=lambda v: "light" in v[2]) if not v[0]), verdicts[-1])
+        return ok, why, {k: max(v[2].get(k, 0.0) for v in verdicts) for k in ("shared", "sums", "spread") if any(k in v[2] for v in verdicts)} | seen
 
     @staticmethod
     def judge(out: str, layers: int, pairs: list) -> tuple[bool, str, dict]:

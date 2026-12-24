@@ -84,7 +84,7 @@ Constat général : les subnets d'inférence populaires sont devenus un marché 
 ### 3.1 Le principe
 Un LLM est une pile de **couches** identiques (24 pour un petit modèle, 80 pour un 70B). Le texte entre en haut, traverse chaque couche, et ressort sous forme de prédiction du token suivant. Entre deux couches circule un vecteur de nombres : l'**activation**.
 
-BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation au nœud B qui fait 7 à 12, etc. Chaque nœud n'a besoin de stocker **que ses couches** : une carte de 96 Go peut tenir une tranche d'un modèle qui en demande 1 561.
+BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation au nœud B qui fait 7 à 12, etc. Chaque nœud n'a besoin de stocker **que ses couches** : une carte de 96 Go peut tenir une tranche d'un modèle qui en demande 1 560.
 
 ### 3.2 La physique du problème (à connaître par cœur pour le pitch, c'est là qu'un jury technique attaque)
 - **Un géant est un mélange d'experts : un mot n'utilise que quelques pour cent des poids.** DeepSeek V4 Pro pèse 865 Go, et un mot en lit 38. La mémoire décide du nombre de machines ; chacune a peu à calculer. C'est pour ça que ces modèles vont bien à BLIN.
@@ -121,31 +121,16 @@ BLIN découpe la pile : le nœud A fait les couches 1 à 6, envoie l'activation 
 
 ## 5. Travailler sans le réseau dont on parle
 
-> Écrit le 14 déc., avant la directive du 22 : le matériel de cette partie est celui qu'on a sous la main pour prouver le principe, **jamais l'exemple à montrer**. Depuis, `scripts/scale.py` fait tourner le vrai code du validateur et des machines sur une horloge simulée, avec des centaines de grosses machines et des géants à leur taille réelle.
+On n'a pas mille grosses machines. On prouve donc chaque chose là où elle peut l'être, et on dit toujours laquelle est laquelle :
 
-1. **Localnet** : la blockchain Bittensor en local dans Docker (`subtensor-localnet`, blocs rapides). On y crée le subnet BLIN et on enregistre 1–2 validateurs + 6–10 mineurs.
-2. **Chaque mineur = un conteneur Docker** avec un **profil matériel** simulé :
-   - RAM limitée (`--memory`) et CPU limité (`--cpus`) pour imiter un Pi, un vieux portable, un « gros GPU » ;
-   - **latence et pertes réseau artificielles** (`tc netem` dans les conteneurs Linux, ou un proxy type toxiproxy) pour imiter des nœuds à Paris, New York, Tokyo ;
-   - pannes provoquées (on tue un conteneur en pleine génération pour montrer la reprise).
-3. **Un « mineur tricheur »** dans la simulation, qui renvoie des activations bidon, pour montrer en direct qu'il se fait détecter et perd ses récompenses. **C'est probablement le moment le plus convaincant de la démo.**
-4. **Un tableau de bord** web : carte des nœuds, quelle tranche de couches sur qui, tokens qui circulent dans la chaîne, scores, poids écrits sur la blockchain.
-5. **Puis testnet** : le même code, mineurs sur le Mac (et sur un vrai Raspberry Pi si tu en as un : avoir un vrai Pi dans la vidéo vaut de l'or).
+| Où | Ce que ça prouve | Ce que ça ne prouve pas |
+|---|---|---|
+| **Maquette Docker** (`scripts/demo.sh`) : une blockchain locale, un validateur, six machines simulées avec leur vitesse, leur mémoire et leur distance, une septième qui triche | Le mécanisme de bout en bout : lignes, pannes, tricheur attrapé, poids sur la chaîne | La taille : le modèle est petit |
+| **Testnet, subnet 733**, avec le matériel d'Alex (un portable, un petit serveur, un téléphone) | De vraies puces différentes, sur de vrais réseaux | Le public visé : ce matériel sert à prouver le principe, **on ne le montre jamais en exemple** |
+| **Horloge simulée** (`scripts/scale.py`) : le vrai code du validateur, des centaines de grosses machines, les géants à leur taille | L'algorithme des lignes, la file d'attente, les contrôles, à grande échelle | La vitesse des machines : elle est calculée à partir de couches mesurées à leur vraie taille |
+| **Moteur seul** (`tests/test_architectures.py`, `scripts/capacity.py`) | N'importe quel modèle ouvert se coupe au bit près ; le temps d'une vraie couche de géant | Un géant entier avec ses vrais poids : **étape 4 bis** |
 
-### 5.1 Notre matériel réel et le budget mémoire
-> **Réseau constaté le 14 déc.** : le Pi est derrière la box de la maison (IP publique <IP-box-maison>, LAN <IP-LAN-Pi>) et le Mac sortait par un autre accès (<IP-Mac>). Le Mac joint le Pi via l'IP publique (SSH transféré par la box). Pour que le validateur sur le Mac interroge le mineur du Pi, il faudra **ouvrir un port de la box vers le Pi** (ou un tunnel). À trancher en Q2. C'est la situation d'un vrai mineur sur Internet, donc un bon test.
-- **MacBook Air M5, 16 Go** : macOS + navigateur/éditeur prennent ~6 Go, il reste **~8–9 Go** pour Docker (blockchain locale ~1 Go, validateur, mineurs).
-  - Chaque mineur Python + PyTorch coûte ~0,4 Go de base, plus sa tranche de poids.
-  - **Simulation : Qwen 0,5B (~1 Go en fp16) découpé sur 6–8 mineurs** → ~4 Go au total. Confortable.
-  - Le validateur doit aussi avoir le modèle complet pour vérifier les tranches : +1 copie.
-  - Un 7–8B en fp16 (~15 Go) est **impossible** sur le Mac seul. En 4 bits (llama.cpp) il ferait ~4,5 Go : seulement si on passe à ce moteur.
-- **Raspberry Pi 5, 16 Go (fait tourner Jellyfin)** : un **vrai nœud ARM sur un vrai réseau**, exactement le public visé par BLIN.
-  - Jellyfin prend ~0,5–1 Go (plus pendant un transcodage, et il occupe alors le CPU). On laisse **~10–12 Go au mineur**, dans un conteneur Docker **plafonné en mémoire et en CPU** pour ne jamais faire tomber Jellyfin.
-  - Effet secondaire utile pour le pitch : « un Pi qui sert déjà de serveur média à la maison mine en plus du TAO avec sa capacité inutilisée ».
-- **Démo réelle à deux machines** : **Qwen 3B (~6 Go en fp16) coupé en deux**, une moitié sur le Mac, l'autre sur le Pi, via le Wi-Fi/Ethernet de la maison. Vraie hétérogénéité (Apple Silicon contre ARM Cortex), vrai réseau, et vrai test de la tolérance numérique de la vérification (Q6).
-- Note pour le pitch : un Pi 5 16 Go peut tenir un 8B en 4 bits **à lui seul**. L'intérêt de BLIN est donc pour les modèles plus gros que n'importe quelle machine du réseau, et pour les petits appareils (2–8 Go) qui forment l'essentiel du parc.
-
-Limites honnêtes : un Mac ne simule pas fidèlement un CPU ARM de Pi (on bride, on n'émule pas), et la RAM du Mac limite le nombre de mineurs et la taille du modèle.
+Limites du Mac d'Alex (16 Go, sans ventilateur) : la simulation Docker prend 8 Go ; il ralentit après quelques minutes de calcul, donc on mesure à froid.
 
 ---
 
@@ -280,7 +265,7 @@ Avancée avant la présentation à la demande d'Alex (18 déc.). Catalogue, équ
 - [x] A9 — Chaque question prend la ligne qui la finit le plus tôt, files d'attente comprises, et les utilisateurs sont servis dans l'ordre — *Extra*
 - [x] A10 — Placement global sur un réseau énorme, vérifié en simulation à grande échelle — *Max* → lignes cherchées par fenêtres de 32 appareils : 99 % d'une recherche complète, 0,4 s par changement ; 488 appareils simulés avec le vrai code du validateur
 - [x] A5 — Ordre des appareils d'une ligne selon le plus court chemin — *Extra* → inutile tant que tout passait par le relais ; *(23 déc. : fait avec A7. Chaque machine est placée sur la carte du réseau par quelques allers-retours, et les lignes sont faites de voisines)*
-- [x] A6 — Des relais proches des appareils — *Extra* → **simulé** : un million d'appareils = 2 097 régions de 500 au plus. Vivaldi est inutile, un appareil teste les relais. Le code à plusieurs relais est à l'étape 8 (il faut d'abord additionner les notes de plusieurs relais)
+- [x] A6 — Des relais proches des appareils — *Extra* → **simulé**, puis refait avec de grosses machines et trois géants le 23 déc. (`docs/ARCHITECTURE.md` §10) : 500 machines au plus par région, et pas moins d'une centaine, sinon il manque des machines de même vitesse pour faire de bonnes lignes. Le code à plusieurs relais est à l'étape 8 (il faut d'abord additionner les notes de plusieurs relais)
 - [x] G8 — Les utilisateurs d'abord : les questions de contrôle du validateur ne passent que dans les trous — *Max* → un utilisateur seul passe de 14,8 à 24,8 tok/s
 - [x] G9 — Un appareil muet (réseau gelé, sans déconnexion) est lâché en quelques secondes — *Extra* → **trouvé sur le vrai réseau** Mac + Pi : la liaison a gelé 45 s et la réponse a attendu 38 s. Chaque côté envoie un ping toutes les 2 s et lâche l'autre après 5 s de silence : appareil lâché en 5,2 s au lieu de 38,4, réponse finie en 7,5 s au lieu de 40,8 (`tests/test_silent.py`)
 
@@ -313,10 +298,10 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] **Déploiement sur testnet** : validateur + mineurs (Mac et Pi) actifs, poids écrits — *Medium* *(18 déc. : validateur du Mac derrière un tunnel, adresse sur la chaîne ; le Mac (app), le Pi (client `blin --plain`) et l'iPhone (app) inscrits sur le subnet 733, ligne formée, contrôles réussis, poids écrits sur la chaîne à 06:17 et 06:38. Avancé pour le Checkpoint #2)* *(22 déc. : refait avec le mécanisme final, et une journée d'incidents répétée en 24 minutes sur le vrai réseau : appareil débranché, tricheur attrapé en 25 s, validateur redémarré, adresse perdue puis retrouvée ; l'app iPhone et l'API publique vérifiées aussi, `docs/MEASURES.md` §11. Trois défauts trouvés et corrigés : le client terminal ne calculait plus depuis les lots du 18 déc., le validateur redémarré faisait oublier les notes trop vite, une adresse perdue ne revenait pas)*
 
 **✅ Pour valider l'étape 4**
-- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(23 déc. : 35 attaques, 34 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
+- [x] Chaque parade de `INCENTIVE.md` a un test automatique qui passe. *(24 déc. : 39 attaques, 38 parades testées et une limite assumée, la copie des poids ; `tests/test_attacks.py` vérifie que chaque ligne du tableau a son test)*
 - [x] En simulation, le tricheur perd ses récompenses et un mineur coupé en pleine génération ne fait pas échouer la requête. *(15 déc. : `tests/test_subnet.py` passe sur la simulation Docker)*
 - [ ] Le subnet tourne sur testnet depuis au moins 24 h, avec des poids qui évoluent. *(22 déc. : premier essai lancé à 15 h 03 depuis le Mac, coupé à 15 h 12, l'ordinateur ayant été fermé. Relancé à 19 h 12 avec trois corrections, puis arrêté : Alex a rallumé le Pi, qui reste allumé. Relancé à 20 h 42, validateur et trois clients sur le Pi. **Pas atteint** : le Pi est devenu injoignable le 23 déc., raison inconnue ; derniers poids écrits vers 14 h 15, soit 17 h 30 de marche, avec des poids qui évoluaient. À refaire, sur le Pi ou sur le VPS.)*
-- [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les paramètres du document à ceux du code ; ils sont 39 depuis le 23 déc.)*
+- [x] Le code correspond au mécanisme décrit : c'est noté dans les 25 % d'exécution technique. *(22 déc. : relu ligne par ligne, et `tests/test_attacks.py` compare les paramètres du document à ceux du code ; ils sont 46 depuis le 24 déc.)*
 
 ---
 
@@ -325,11 +310,13 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] Choisir les géants et calculer ce qu'il faut pour les porter — *Max* → `docs/GIANTS.md` et `site/public/giants.js`, vérifiés par `tests/test_site.py` *(22 déc. : Kimi K3.1 Pro = 4 stations de 512 Go ou 19 cartes de 96 Go ; calcul, pas mesure)*
 - [ ] F1 — La coupe par couches sur un MoE, au bit près comme sur le petit modèle — *Max* → d'abord un petit MoE (**téléchargement à faire valider par Alex**) *(23 déc. : au bit près sur toutes les architectures de MoE de notre llama.cpp, avec de petits modèles aux poids tirés au hasard ; il manque de vrais poids)*
 - [x] La coupe sur les architectures DeepSeek V4 et Kimi K3.1 — *Max* → se teste avec un modèle minuscule aux poids tirés au hasard, sans rien télécharger *(23 déc. : mieux, le moteur trouve tout seul où couper **n'importe quel modèle** et ce qui traverse la coupe. 149 architectures sur 156 donnent les mêmes bits une fois coupées, aucune ne donne un résultat faux, et les géants passent par le routeur et les contrôles : `tests/test_architectures.py`, `docs/MEASURES.md` §12)*
-- [x] A11 — L'algorithme des lignes repensé pour les géants — *Max* → chaque machine reçoit des couches comptées une par une, aux endroits où le modèle se coupe, pour que toutes mettent le même temps ; les groupes sont cherchés en échangeant des machines entre les lignes ; une machine qui part est remplacée sans que les autres bougent ; 8 questions par ligne au moins, et autant que la mémoire le permet au-delà *(23 déc. : 100 grosses machines et un modèle de 1,56 To planifiés en 2 s ; la formule de débit vérifiée sur 36 lignes tirées au hasard, `scripts/capacity.py` ; `tests/test_planner.py`)*
+- [x] A11 — L'algorithme des lignes repensé pour les géants — *Max* → chaque machine reçoit des couches comptées une par une, aux endroits où le modèle se coupe, pour que toutes mettent le même temps ; les groupes sont cherchés en échangeant des machines entre les lignes ; une machine qui part est remplacée sans que les autres bougent ; de 2 à 128 questions par ligne, autant que ses machines en calculent sans faire attendre *(23 déc. : 100 grosses machines et un modèle de 1,56 To planifiés en 2 s ; la formule de débit vérifiée sur 36 lignes tirées au hasard, `scripts/capacity.py` ; `tests/test_planner.py`)*
 - [ ] Le moteur sur cartes NVIDIA (CUDA), et les seuils des contrôles recalibrés pour elles et pour les MoE — *Max*
 - [x] N'importe quel modèle ouvert, par son nom — *Max* → `--model auteur/depot/fichier.gguf` : le découpage, les mots et le format des conversations sont lus dans le fichier du modèle, et chaque machine ne télécharge que ses propres couches *(23 déc. : `blin/weights.py`, `blin/words.py` ; `tests/test_weights.py` sert un modèle inconnu du réseau avec deux machines, sans rien télécharger d'Internet ; pas encore essayé sur un vrai géant)*
 - [x] A7 — Liens directs entre machines (les états ne passent plus par le validateur) — *Max* → `blin/links.py` : chiffrés, contrôlés quand même par rejeu, et le validateur reprend la main si un lien casse *(23 déc. : `tests/test_links.py` et la simulation ; **pas encore essayé entre deux villes**, voir la preuve ci-dessous)*
 - [x] H1 à H6 — Le moteur pour les géants — *Max* → des dizaines de conversations par ligne sans ralentir (8 conversations dispersées : 230 → 20 ms), la mémoire de DeepSeek V4 en anneau, la couche qui propose les mots suivants de DeepSeek V4 et GLM 5.3 *(23 déc. : mesuré sur des couches de DeepSeek V4 Flash à leur vraie taille, `docs/MEASURES.md` §12)*
+- [x] G2 — Contrôler une seule couche d'une machine, tirée après coup — *Max* → une machine qui porte 30 couches de DeepSeek V4 Pro en a pour 425 Go : tout recalculer à chaque contrôle était impossible. Elle déclare maintenant, à chaque mot, l'empreinte de ce qu'elle avait entre ses couches ; le validateur tire une couche ensuite, et n'en relit que 14 Go *(24 déc. : `tests/test_one_layer.py`, `scripts/calibrate_audit.py` ; aucun appareil honnête mis en doute, et ceux qui gardent les bons poids seulement pour montrer leur travail sont attrapés ; `docs/MEASURES.md` §6)*
+- [x] Des lignes mieux réglées pour les géants — *Max* → une ligne pleine d'un modèle à experts ne parie plus sur les mots suivants (trois mots calculés ensemble en coûtent 2,4 et en rapportent 2,1), et une ligne courte de grosses machines prend moins de monde à la fois *(24 déc., simulé : 40 machines autour de Paris et DeepSeek V4 Pro passent de 265 à 337 mots par seconde, et un utilisateur seul de 11,3 à 14,4 ; `docs/MEASURES.md` §14)*
 - [x] Les cinq idées notées par Alex, étudiées une par une — *Max* → `docs/IDEAS.md` : la classification en un passage et le droit des mineurs à utiliser le modèle sont dans le code ; l'entraînement par blocs, le chiffrement matériel et Android sont écartés pour l'instant, avec les raisons *(23 déc.)*
 - [ ] B1 — Brouillon par un petit modèle entraîné pour le géant — *Max* → pour Kimi K3.1 seulement : il n'a pas de couche faite pour ça, et des petits modèles sont publiés (DSpark)
 - [ ] F4 — Menu de modèles par région — *Max*
@@ -391,7 +378,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 **8.2 Qu'on ne puisse pas tricher**
 - [ ] Revue par des personnes extérieures, avec une récompense pour qui trouve une triche — *Ultracode*
 - [ ] Collusion entre appareils, identités multiples, validateur malhonnête : chaque attaque jouée en vrai — *Max*
-- [ ] G2 — Contrôles moins chers par engagement d'activations (TOPLOC), nécessaires pour A7 — *Max*
+- [x] G2 — Contrôles moins chers par engagement d'activations (l'idée de TOPLOC) — *Max* → avancé au 24 déc. : un contrôle ne relit plus qu'une couche au lieu de toutes celles de la machine (étape 4 bis)
 
 **8.3 Que ce soit sécurisé**
 - [ ] Confidentialité des questions : ce qu'un appareil peut deviner des états cachés qu'il reçoit, et comment le réduire — *Max*
@@ -501,6 +488,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | 23 déc. | **Q2 revue : les états vont droit d'une machine à l'autre** | **Liens directs chiffrés**, le validateur présente les voisines et contrôle toujours par rejeu : chaque bout déclare l'empreinte de ce qu'il a envoyé ou reçu, et montre les états quand il est tiré. | **Tout par le validateur** (décision du 14 déc.) : deux trajets par saut ; sur une ligne de onze machines, c'est le plus gros du temps. Gardé comme secours. |
 | 23 déc. | **Accepter tous les modèles ouverts** | **Le moteur lit le graphe du modèle et trouve seul où le couper** et ce qui traverse la coupe : aucun nom de modèle dans le code. | **Une règle par architecture** : cent cinquante règles à écrire, et une de plus à chaque nouveau modèle. |
 | 23 déc. | Ce qu'on montre et ce qu'on vend | **Montrer avec DeepSeek V4 Pro** (licence MIT, 11 cartes, une couche qui propose les mots suivants) ; **viser ensuite Kimi K3.1 Pro**, pour du travail qui peut attendre (lots de textes). | **Une conversation en direct** : des dizaines d'hébergeurs répondent plus vite que nous ne pourrons jamais le faire. **GLM 5.3** : ses prix de gros sont sous le coût de l'électricité de nos machines. |
+| 24 déc. | **Contrôler une couche au lieu de toutes** | **La machine s'engage d'abord, le tirage vient après** : pour chaque mot, 32 sommes de ce qu'elle avait entre ses couches ; pour un mot sur huit, les nombres eux-mêmes. | **Des sommes seules** (première version, écrite puis jetée le même jour) : une machine qui connaît les sommes qu'elle a déclarées peut ajuster après coup ce qu'elle montre. **Tout garder** : huit fois plus de mémoire. **Tout recalculer** (avant) : 425 Go à relire pour une seule machine. |
 | 23 déc. | Le mode « une question par ligne » (version 0) | **Retiré du code** : il ne servait plus qu'à se comparer à une version de neuf jours. | Le garder : du code que personne ne lance et que chaque changement doit contourner. |
 | 23 déc. | Les six machines simulées | **Renommées en grosses machines** (station de travail, serveurs, mini PC), mêmes réglages : la démo est la maquette d'un réseau qui porte un géant. | Le téléphone et le Raspberry Pi d'avant : on montrait le contraire de la directive. |
 

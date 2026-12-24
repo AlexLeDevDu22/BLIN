@@ -52,15 +52,17 @@ ACCESS_MS = 1, 6  # what a machine takes to reach the network
 # Round trip per km, on top of both accesses: 0.032 ms up to 1,000 km (Pluralis, 45 pairs of machines in Europe), then the
 # speed of light in a fibre 40 % longer than the straight line
 KM_MS, FAR_KM, FAR_MS = 0.032, 1000, 0.014
-M5_GBS, FLASH_MIB = 153, 216.5  # blin/calibration/moe.json: a layer of DeepSeek V4 Flash, on this memory speed
+M5_GBS, FLASH_MIB = 166, 216.5  # blin/calibration/moe.json: what it reads for one word in a layer of DeepSeek V4 Flash, and how fast
+USED = 0.7  # of the memory speed that makers give: engines on large graphics cards reach 60 to 75 % of it. An assumption
 DISK_MIB_S = 3000  # a machine reads its new layers from its disk
 MOE = Timing("moe")
 AUDIT_MS = 0.1, 1.2  # two cores of a MacBook Air redo one layer of the small model for one token, score one word (tests/test_audit.py)
 EARTH_KM = 6371
 TOWNS = 0.4  # share of the machines that live in towns along the roads between two cities
-# Regions on the virtual clock, for a model with a layer that drafts (True) and one without: tokens per pass, and per pass that
-# the planner promises when all the places are taken (reading the questions takes the rest)
-PER_PASS, PER_PROMISE = {True: 2.1, False: 1.0}, {True: 1.36, False: 0.8}
+# What six regions of 40 machines made on the virtual clock, for three giants around Paris and Chicago (docs/MEASURES.md §14). When all
+# the places are taken: tokens for each pass that the planner promises (0.56 to 0.82), and that a user gets in the time it gives to
+# a pass (0.8 to 1.9). For a user alone: the same on the best line, with a layer that drafts (0.9 to 1.2) and without (0.8 to 0.9)
+PER_PROMISE, FULL, ALONE = 0.7, 1.4, {True: 1.1, False: 0.85}
 
 
 def profile(model: str) -> dict:
@@ -71,7 +73,7 @@ def device(rng: random.Random, i: int, prof: dict, at: np.ndarray, relay: np.nda
     """at: where it is on the Earth, a point of the unit sphere."""
     kind = rng.choices(list(KINDS), weights=[k[0] for k in KINDS.values()])[0]
     _, gb, gbs, up = KINDS[kind]
-    scale = statistics.median(prof["reads_mib"]) / FLASH_MIB * M5_GBS / gbs
+    scale = statistics.median(prof["reads_mib"]) / FLASH_MIB * M5_GBS / (gbs * USED)
     d = {"name": f"{kind}, no. {i}", "like": "moe", "slow": scale * MOE.unit_ms / SLOW_MS, "mem_mib": gb * 953.7, "at": at,
          "access": rng.uniform(*ACCESS_MS), "up_mbit": rng.uniform(*up)}
     return d | {"rtt_ms": trip(d, {"access": 0, "at": relay})}
@@ -154,7 +156,7 @@ class Region:
         self.where[d["name"]] = d
         peers = Direct(d["name"], w.ws, self.known, lambda a, b: trip(self.where[a], self.where[b]))
         self.v.score(w).streak = PROBATION * self.proven
-        holder._open = lambda: (Engine(self.trace, *holder.args[3:5], self.prof, timing), "cpu" if d["like"] == "cpu" else "metal")
+        holder._open = lambda: (Engine(self.trace, *holder.args[2:4], self.prof, timing), "cpu" if d["like"] == "cpu" else "metal")
 
         async def compute(fn, *args):
             y, e = fn(*args), holder.engine
@@ -197,8 +199,7 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
     v, formed = net.v, loop.time() - t0
     if not v.router.chains():
         raise SystemExit("no line:\n" + "\n".join(f"{t:8.1f} {text}" for t, _, text in net.log[-12:]))
-    lines = [v.router.line(c) for c in v.router.chains()]
-    slots = [line_slots(c, v.prof) for c in lines]
+    lines, slots = [v.router.line(c) for c in v.router.chains()], [v.router.line_slots(c) for c in v.router.chains()]
     promised = sum(capacity(c, v.prof, s) for c, s in zip(lines, slots))
     questions, done, made, failed, waits, firsts = itertools.cycle(PROMPTS.values()), [], [0, 0], [], [], []
     paid, owe = Counter(), v.owe  # tokens of each line that its devices are owed, those of validation included
@@ -256,7 +257,7 @@ async def region(devices: list[dict], model: str, churn: float, load: float, sec
     kinds = [kind for _, kind, _ in net.log[moves:]]
     return {"devices": n, "lines": len(lines), "devices per line": round(sum(map(len, lines)) / len(lines), 2), "places": sum(slots),
             "users": len(users), "formed in s": round(formed, 1), "tok_s": round(made[0] / took, 1), "passes_s": round(made[1] / took, 1),
-            "passes_s promised by the planner": round(promised, 1),
+            "passes_s promised by the planner": round(promised, 1), "tokens per pass": round(made[0] / made[1], 2) if made[1] else None,
             "tok_s of the lines, validation included": [round(x / took, 1) for _, x in sorted((+paid).items())][:8],
             "passes of a device, share of what it is paid for at most": round(statistics.median(n / took / w.most for w, n in passes.items()), 2),
             "passes paid, of the device that has the least": round(min(credited[w] / n for w, n in passes.items() if n), 3),
@@ -319,7 +320,7 @@ def population(n: int, seed: int = 0) -> np.ndarray:
     return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 
-def share_out(at: np.ndarray, most: int = 500, least: int = 50, far_km: float = 500) -> list[np.ndarray]:
+def share_out(at: np.ndarray, most: int = 500, least: int = 100, far_km: float = 500) -> list[np.ndarray]:
     """The devices of each relay: near it, `most` at most (what one validator process relays). A group is cut in two halves
     across its longest direction while it is too large, or too wide with enough devices on both sides to make good lines."""
     todo, out = [np.arange(len(at))], []
@@ -362,7 +363,7 @@ def as_planned(devices: list[dict], prof: dict, direct: bool = True) -> list[Dev
             on[i] = locate([((0.0, 0.0, 0.0), 0.0, d["rtt_ms"]), *((*on[j], trip(d, devices[j])) for j in some if j != i)])
     out = []
     for i, d in enumerate(devices):
-        unit, *rest = Timing(d["like"], d["slow"]).typical(*(3, 3, 3) if prof["head_ctx_mib"] else (1, 0, 3))
+        unit, *rest = Timing(d["like"], d["slow"]).usual(bool(prof["head_ctx_mib"]), 3)
         out.append(Device(d["name"], d["mem_mib"], unit, d["rtt_ms"] + FRAME_MS, *rest, 8.192 / d["up_mbit"], at=on[i][0] if direct else (),
                           mib_ms=1000 / DISK_MIB_S, port=direct))
     return out
@@ -376,7 +377,7 @@ def planned(devices: list[dict], model: str, direct: bool = True) -> dict:
     return {"devices": len(devices), "idle": len(idle), "lines": len(chains), "places": sum(slots),
             "passes_s": sum(capacity(c, prof, s) for c, s in zip(chains, slots)), "rtt_ms": statistics.median(d["rtt_ms"] for d in devices),
             "full_ms": [float(pass_ms(c, prof, s)) for c, s in zip(chains, slots) for _ in range(s)],  # a pass of each user, all places taken
-            "alone_ms": [chain_ms(c, prof) for c in chains],
+            "alone_ms": [min(chain_ms(c, prof) for c in chains)] if chains else [],  # on the best line
             "step_ms": [float(net_ms(c) + sum(link_ms(d, b, prof) for d, _, b in c)) / len(c) for c in chains]}  # from a machine to the next
 
 
@@ -388,14 +389,14 @@ def world(n: int, model: str, sample: int, pool, one_relay: bool = False, direct
     homes = relays(at, groups)
     r = list(pool.map(planned, [members(at, groups[i], where[homes[i]], prof) for i in chosen], itertools.repeat(model), itertools.repeat(direct)))
     total = lambda key: sum(x[key] for x in r)
-    all_, every, drafts = n / total("devices"), lambda key: [ms for x in r for ms in x[key]], bool(prof["head_ctx_mib"])
+    all_, every = n / total("devices"), lambda key: [ms for x in r for ms in x[key]]
     return {"model": model, "devices": n, "relays": len(groups), "regions planned": len(r), "lines": round(total("lines") * all_),
             "devices per line": round((total("devices") - total("idle")) / total("lines"), 2),
             "round trip ms": round(statistics.median(x["rtt_ms"] for x in r)), "devices at work": round(1 - total("idle") / total("devices"), 4),
             "from a machine to the next, ms": round(statistics.median(every("step_ms")), 1),
-            "users at once": round(total("places") * all_), "passes_s": round(total("passes_s") * all_), "tok_s": round(total("passes_s") * all_ * PER_PROMISE[drafts]),
-            "tok_s per user, all places taken": round(1000 * PER_PASS[drafts] / statistics.median(every("full_ms")), 1),
-            "tok_s of a user alone": round(1000 * PER_PASS[drafts] / statistics.median(every("alone_ms")), 1)}
+            "users at once": round(total("places") * all_), "passes_s": round(total("passes_s") * all_), "tok_s": round(total("passes_s") * all_ * PER_PROMISE),
+            "tok_s per user, all places taken": round(1000 * FULL / statistics.median(every("full_ms")), 1),
+            "tok_s of a user alone": round(1000 * ALONE[bool(prof["head_ctx_mib"])] / statistics.median(every("alone_ms")), 1)}
 
 
 async def inline(f, *args):

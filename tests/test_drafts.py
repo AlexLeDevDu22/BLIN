@@ -10,6 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.engines import MAX_DRAFT  # noqa: E402
 from blin.router import Copy, Router, Worker  # noqa: E402
+from blin.timing import Timing  # noqa: E402
 from blin.wire import vector  # noqa: E402
 from blin.worker import rounds  # noqa: E402
 
@@ -45,11 +46,17 @@ def main():
     assert n(far, unsure) > n(near, unsure), "the longer the trip, the more it carries"
     assert n(near, sure) > n(near, unsure) and n(far, sure) == 8
     assert n(slow, sure) in (3, 7), "a CPU computes tokens by groups of four"
-    ms, _ = r.pass_cost(far)
+    ms, _, whole = r.pass_cost(far)
     assert (np.diff(ms) > 0).all() and ms[0] > 600
+    assert whole[0, 0] == ms[0] and (np.diff(whole) > 0).all(), "a lone user waits for each round of drafts"
     for w in far:
         w.seqs = {0, 1, 2, 3, 4}
     assert (r.pass_cost(far)[0] >= ms).all(), "a request also waits for the others of its line"
+
+    # a full line drafts if the words this brings are worth the time they take from the others
+    gpu, moe = Timing("gpu"), Timing("moe")
+    assert gpu.usual(True, 3) == gpu.typical(3, 3, 3) and gpu.usual(False, 3) == gpu.typical(1, 0, 3)
+    assert moe.usual(True, 3) == moe.typical(1, 0, 3), "in a mixture of experts, three words cost more than the two they bring"
 
     # the jobs of a pass draft together. What each one got: the chance of every draft it was given
     got = lambda *p: np.float32([0, len(p), *[v for q in p for v in (7, q)]])

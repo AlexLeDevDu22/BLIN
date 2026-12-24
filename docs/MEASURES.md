@@ -240,7 +240,7 @@ layer 22 it is the error in common, then the scatter of the scores.
 | 8 alone | 0.25 % | 0.03 % | 0.00 % | 0.00 % | 0.48 % (0/26/74) | 0.75 % (0/0/100) | 2.11 % (0/0/100) |
 | 8 to 15 | 0.90 % | 0.15 % | 0.03 % | 0.12 % | 1.14 % (0/100/0) | 1.97 % (0/0/100) | by its size (0/0/100) |
 | 22 alone | 0.25 % | 0.00 % | 0.00 % | 0.00 % | 0.50 % (0/2/98) | 0.78 % (0/0/100) | 2.27 % (0/0/100) |
-| 23 alone | 0.048 | 0.030 | 0.000 | 0.000 | 0.059 (3/97/0) | 0.077 (3/97/0) | 0.171 (2/81/17) |
+| 23 alone | 0.048 (0.038 since) | 0.030 | 0.000 | 0.000 | 0.059 (3/97/0) | 0.077 (3/97/0) | 0.171 (2/81/17) |
 | 20 to 23 | 0.057 | 0.041 | 0.000 | 0.036 | 0.074 (3/97/0) | 0.099 (3/97/0) | 0.247 (0/6/94) |
 | 16 to 23 | 0.069 | 0.046 | 0.000 | 0.052 | 0.092 (3/97/0) | 0.138 (3/92/5) | by its size (0/0/100) |
 | 8 to 23 | 0.093 | 0.058 | 0.000 | 0.062 | 0.116 (3/96/1) | 0.185 (2/81/17) | by its size (0/0/100) |
@@ -255,6 +255,53 @@ layer 22 it is the error in common, then the scatter of the scores.
   Mac. On layers 0 to 7 it is off by 1.86 % (median of 100 audits, 2.12 % at most); the real one was by 1.71 % over 130
   audits of the testnet (1.94 % at most), with activations sent in 16 bits instead of 8. The real one has not been judged on
   the shape of its errors yet.
+
+**One layer instead of all** (24 December). Everything above computes all the layers of a machine again. A machine with 30 layers of DeepSeek V4
+Pro holds 425 GB: no validator can read them at each audit. Now it draws one layer, once the work is done, and computes only this one:
+14 GB. For that, a machine tells a digest, with each pass, of what it had between its layers
+([INCENTIVE.md](INCENTIVE.md), section 4). Errors no longer pile up over many layers, so honest machines are closer to zero and the
+limit is lower: 0.25 % for the error in common on the numbers told, 0.40 % on the sums told of every token, 0.038 for the scatter of
+the scores. On 60 questions of the validator and the 15 cuts of the table above, 900 audits for each line:
+
+| Machine | Passed | In doubt | Caught |
+|---|---:|---:|---:|
+| Honest, GPU | 100.0 % | 0.0 % | 0.0 % |
+| Honest, CPU | 100.0 % | 0.0 % | 0.0 % |
+| 6 bits | 3.0 % | 40.6 % | 56.4 % |
+| 5 bits | 0.9 % | 12.1 % | 87.0 % |
+| 4 bits | 0.1 % | 9.1 % | 90.8 % |
+| 6 bits, then right | 0.4 % | 49.6 % | 50.0 % |
+| 5 bits, then right | 0.1 % | 21.3 % | 78.6 % |
+| 4 bits, then right | 0.1 % | 6.3 % | 93.6 % |
+| 6 bits, right where told | 57.4 % | 32.3 % | 10.2 % |
+| 5 bits, right where told | 35.7 % | 26.8 % | 37.6 % |
+| 4 bits, right where told | 27.7 % | 12.6 % | 59.8 % |
+
+- **"Then right"**: the machine answers with lighter weights, keeps the right ones on its disk, and shows its work with those. The digest
+  was told when it answered: it does not help.
+- **"Right where told"**: the machine holds both sets of weights in memory, and uses the right ones for the tokens whose numbers it will have to
+  show, one in 8. Only the sums of the other tokens can betray it. It needs almost twice the memory to save a fifth of the reading, so it has
+  little reason to exist; it is the limit 7.8 of INCENTIVE.md.
+- **A shift learned beforehand.** Whoever knows the lighter weights can measure their usual error on other texts, and take it away. On 80,000
+  words of documents, 7 layers with 6-bit weights and 13 texts for each, an audit that would have passed:
+
+| What is taken away | Nothing | A fixed shift | A correction of rank 16 | Of rank 128 | A full matrix |
+|---|---:|---:|---:|---:|---:|
+| Audits passed | 0 % | 0 % | 2 % | 12 % | 33 % |
+
+  A pass needs luck each time, and two doubts in a row are a failure. We have not tried to learn it from more words.
+
+What it costs a machine to keep what it had between its layers, for 16 layers of Qwen3.5-0.8B (15 places between them):
+
+| | Before | Now |
+|---|---:|---:|
+| 8 requests, one word each, on the GPU | 8.9 ms | 9.8 ms |
+| The same on the CPU | 12.7 to 13.0 ms | 14.5 to 16.5 ms |
+| A text of 400 words to read | | 0 to 5 % more |
+
+This model is tiny: 1 ms is a tenth of its pass. A pass of a giant takes tens of milliseconds for a few times as many numbers, so the
+share should be smaller; we have not measured it. In memory, for each request and layer: 0.3 MB for Qwen3.5-0.8B, 0.5 for GLM 5.3, 8 for DeepSeek V4 Pro
+(0.5 % of its layers for 8 requests), 11 for Kimi K3.1 Pro. The planner counts it.
 
 ## 7. Pipelined lines and fair pay (15 December)
 
@@ -492,6 +539,38 @@ it sends more. In a line, each connection rests between two passes. So a machine
 The time counts the way there and the acknowledgement back. **The beat halves it.**
 
 **Not checked:** machines in different cities, IPv6, home routers that open no port.
+
+## 14. Giants on a virtual clock (23 December)
+
+No giant has run on BLIN yet. What a network of large machines would do is **simulated**: the validator's own code (`blin/`) measures 40 machines,
+cuts the model, forms the lines, links the neighbours, answers and audits, on a clock that jumps from one event to the next
+(`scripts/scale.py region`). What is not real is the machines: a pass takes the time measured on layers at their true size (§12), scaled by what
+the model reads and by 70 % of the memory speed that the maker gives. The answers are those of our small model.
+
+40 machines within 1,000 km of Paris, then within 1,500 km of Chicago. Each user asks, reads, and asks again:
+
+| Model, middle of the region | Lines | Users at once | Tokens per second, in all | Each user | First word |
+|---|---:|---:|---:|---:|---:|
+| DeepSeek V4 Pro, Paris, every place taken | 7 | 169 | 285 | 4.2 | 2.4 s |
+| a single user | 7 | 1 | 11 | 14.7 | 2.7 s |
+| DeepSeek V4 Pro, Chicago, every place taken | 10 | 207 | 400 | 3.6 | 2.4 s |
+| a single user | 10 | 1 | 11 | 15.4 | 2.7 s |
+| GLM 5.3, Paris, every place taken | 6 | 137 | 273 | 2.3 | 2.3 s |
+| a single user | 6 | 1 | 10 | 11.9 | 3.5 s |
+| GLM 5.3, Chicago, every place taken | 8 | 158 | 354 | 2.4 | 2.1 s |
+| a single user | 10 | 1 | 11 | 14.6 | 3.3 s |
+| Kimi K3.1 Pro, Paris, every place taken | 3 | 82 | 53 | 1.5 | 2.9 s |
+| a single user | 3 | 1 | 3 | 3.4 | 7.2 s |
+| Kimi K3.1 Pro, Chicago, every place taken | 5 | 72 | 77 | 2.0 | 6.8 s |
+| a single user | 5 | 1 | 3 | 3.3 | 8.4 s |
+
+- **Direct links make 1.7 to 2.2 times more** than hops through the validator, in the same region with every place taken (DeepSeek V4 Pro: 183 tokens
+  per second instead of 82 within 2,000 km of Paris, 284 instead of 165 with machines anywhere on the Earth).
+- **Drafts are for lines with time to spare.** On a full line of DeepSeek V4 Pro they cost more than they bring, because three words wake three times
+  the experts. Since the line stops them by itself, the same region writes 337 tokens per second instead of 265 (330 when they are
+  switched off for good), and a user alone keeps them: 14.4 tokens per second instead of 11.3.
+- **The first word is slow.** Every word of a question wakes its own experts here, the worst case: we drew them at random. Words of a real text probably share some.
+- What a region makes is 0.56 to 0.82 times what the planner promises, 0.7 on average: `scripts/scale.py world` counts that.
 
 ## Reproduce
 

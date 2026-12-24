@@ -166,9 +166,10 @@ machines in different cities yet.
   whatever it says: one that gets slower under load shows there. A line that loses a fifth of the speed its plan
   promised, for 10 s, is cut again, and the speed of a device that leaves is remembered for an hour.
 - **Lines carry several requests at once.** A line is a full copy of the model spread over a few
-  devices. Every shard holds 8 to 64 sequence slots (llama.cpp `n_seq_max`, 1,024 tokens each, bit-exact:
-  `tests/test_pipeline.py`), as many as its line has memory for, so that many requests ride the line
-  together, like an assembly line. A full line makes a pass every `c = max stage` ms, not every
+  devices. Every shard holds up to 128 sequence slots (llama.cpp `n_seq_max`, 1,024 tokens each, bit-exact:
+  `tests/test_pipeline.py`), so that many requests ride the line together, like an assembly line. How many depends on the line:
+  as many as its memory holds while a pass takes at most twice what it takes alone. Two large workstations are at their best with
+  four requests, sixteen graphics cards far from one another with a hundred. A full line makes a pass every `c = max stage` ms, not every
   `L = Σ stages + hops` ms: network time overlaps with computing.
 - **Passes that wait for the same device are computed together** (batching): the weights are read from
   memory once for all of them. A device groups the passes that cost less together than apart, from its
@@ -193,9 +194,9 @@ machines in different cities yet.
   happens at most every 5 minutes: each move costs a reload.
 - **A device that leaves is replaced, not planned around.** One without work takes exactly the layers it held, and the others of
   the line load nothing. Beyond 16 devices, the network is planned a few lines at a time, among devices of about the same
-  speed, and one group of lines, each in its turn, is drawn again if that brings 10 %. A change takes 0.12 s to plan for a
-  hundred devices; when 30 of them leave and 30 others join, 5 of those that stay load other layers, and after four such storms
-  the plan is still worth 96 % of a new one (`tests/test_planner.py`).
+  speed, and one group of lines, each in its turn, is drawn again if that brings 10 %. A change takes 1 s at most to plan for a
+  hundred large machines that share Kimi K3.1 Pro; when 30 devices of 100 leave and 30 others join, 5 of those that stay load other
+  layers, and after four such storms the plan is still worth 95 % of a new one (`tests/test_planner.py`).
 - **Answers move, they are not lost.** When the lines change or a device disappears, the requests in
   progress stop at the next token and go on, from the words already made, on another line. Each line is
   credited for the tokens it made, and each part is audited on its own. An answer can lose any number of devices as
@@ -232,10 +233,11 @@ What each of them brings on the small model is measured in [PERFORMANCE.md](PERF
   on different chips, because each uses its own optimized kernels: 1.2 % relative difference after
   8 layers between the M5 GPU, the M5 CPU and the Raspberry Pi 5, with 99.0–99.7 % of next tokens
   identical. The tolerance comes from these measurements, not from a guess.
-- **Audit by replay.** The validator takes the miner whose last audit is the oldest, draws one request among
-  all it has worked on since, and recomputes its layers on the recorded inputs, on its own CPU: in one go for
-  the whole text, with one copy of the model that switches from a range of layers to another. Pay waits for
-  that audit. New devices must pass 3 in a row before they serve users. A failed audit wipes the miner's score
+- **Audit by replay, one layer at a time.** The validator takes the miner whose last audit is the oldest, draws one request among
+  all it has worked on since, then one of its layers, and computes this layer again on its own CPU: in one go for the whole text, with
+  one copy of the model that switches from a layer to another. A machine tells, with each pass, a digest of what it had between
+  its layers, and shows what the digest was made of when the audit asks (`Told` in [blin/links.py](../blin/links.py)). So an audit of a
+  machine that holds 425 GB of DeepSeek V4 Pro reads 14 GB. Pay waits for that audit. New devices must pass 3 in a row before they serve users. A failed audit wipes the miner's score
   and bans it for 10 minutes, twice as long each time.
 - **Weights a little too light are found by the shape of their errors.** 6-bit weights are no further off than an honest
   GPU, but they push every token the same way, while a chip rounds each token its own way. The auditor measures what the
@@ -262,73 +264,58 @@ Against the full-precision model, 8-bit weights agree on **99.0 %** of next toke
 Q4_0). One machine has to squeeze a model until it fits. A line adds machines instead: we count giants in the
 precision their authors publish them in.
 
-## 10. A network of any size: regions — *one region proven, the Earth simulated*
+## 10. A network of any size: regions — *simulated for the giants, one relay on the testnet*
 
-![A million devices on the Earth, in 2,097 regions](perf/world.jpg)
+![A hundred thousand large machines on the Earth, in 281 regions](perf/world.jpg)
 
-Nothing in BLIN should grow with the size of the network. So a large network is cut into **regions**: each has one
-relay, near its devices, and runs the planner, the lines, the audits and the queue of its users for itself.
+Nothing in BLIN should grow with the size of the network. So a large network is cut into **regions**: each has one relay, near its
+machines, and runs the planner, the lines, the audits and the queue of its users for itself.
 
-**How big.** One relay process carries about 575 devices on one core (section 4) and audits 500 devices every two minutes
-on two: a region has 500 devices at most. It is cut again while its devices are more than 500 km from their
-relay on average and 50 remain on each side, because the round trip to the relay is what a line waits for. A thousand
-devices spread over the Earth:
+**How big.** One relay process carries about 575 machines on one core (section 4) and audits 500 of them every two minutes on two: a
+region has 500 machines at most. It is cut again while its machines are more than 500 km from their relay on average, if 100 remain on
+each side. A thousand large machines spread over the Earth, as the planner makes their lines:
 
-| Devices per relay | Round trip to the relay | Tokens per second, next to one relay | A pass for a user, network full | A pass for a user alone |
-|---:|---:|---:|---:|---:|
-| 1,000 (one relay for all) | 101 ms | 100 % | 482 ms | 90 ms |
-| 250 | 55 ms | 131 % | 373 ms | 63 ms |
-| **62** | **39 ms** | **141 %** | **340 ms** | **59 ms** |
-| 16 | 33 ms | 142 % | 335 ms | 79 ms |
+| Machines per relay | Round trip to the relay | DeepSeek V4 Pro: all the lines | A pass for a user alone | Kimi K3.1 Pro: all the lines | A pass for a user alone |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 (one relay for all) | 93 ms | 100 % | 213 ms | 100 % | 450 ms |
+| 250 | 47 ms | 109 % | 126 ms | 122 % | 358 ms |
+| **125** | **42 ms** | **109 %** | **129 ms** | **126 %** | **356 ms** |
+| 63 | 33 ms | 107 % | 119 ms | 99 % | 353 ms |
+| 32 | 21 ms | 101 % | 106 ms | 93 % | 380 ms |
 
-Smaller regions gain nothing more: they have too few devices of the same speed to make good lines, and a user alone loses.
+Smaller regions lose: a giant needs up to twenty machines, and a small region has too few of the same speed to make good lines.
 
-**What is real code and what is simulated.** `scripts/scale.py region` runs the validator's own code (measuring the
-devices, planning, moving layers, relaying, queue, audits) on a virtual clock, with up to 488 devices whose passes last the
-times measured on a Raspberry Pi 5 and an M5. `scripts/scale.py world` places the devices where people live and has
-each region planned by the real planner; what a region then produces is taken from the first command. The kinds of
-devices and where they are is our assumption.
+**What is real code and what is simulated.** `scripts/scale.py region` runs the validator's own code (measuring the machines, placing them
+on the network, planning, moving layers, direct links, queue, audits) on a virtual clock. The machines are not real: each pass takes the time
+that we measured on layers of DeepSeek V4 Flash at their true size, scaled to the model and to the memory of the machine
+([MEASURES.md](MEASURES.md) §12 and §14). `scripts/scale.py world` places the machines where people live and has each region planned by the
+real planner; what a region then makes of that plan is taken from the first command. The kinds of machines and where they are is our
+assumption: three in ten are 512 GB workstations, four have a 96 GB card, three are AI mini PCs.
 
-One region, run by the validator's own code (the users are on all the places, or on 80 % of them; they wait for their
-answer, then ask again; 1 to 2 minutes are counted):
+The whole Earth, planned region by region (48 regions drawn at random stand for the others in the largest networks):
 
-| Devices | Places taken | Lines | Users at once | Tokens per second | Per user | First word | Devices at work | Last audit of a device (median) |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 20 | 100 % | 8 | 102 | 461 | 8.5 | 0.82 s | 100 % | 11 s ago |
-| 100 | 80 % | 37 | 443 | 2,458 | 6.3 | 0.74 s | 100 % | 15 s |
-| 100 | 100 % | 36 | 555 | 2,573 | 5.9 | 0.82 s | 100 % | 14 s |
-| 100, one leaves and one joins every 20 s | 80 % | 38 | 433 | 2,227 | 6.5 | 0.74 s | 100 % | 15 s |
-| 100, every 5 s (mean of three runs) | 80 % | 35 | 437 | 1,965 | 6.5 | 0.88 s | 93 % | 16 s |
-| 300 | 80 % | 115 | 1,401 | 8,822 | 7.2 | 0.65 s | 100 % | 38 s |
-| **488, the region of Seattle** | 100 % | 193 | 2,946 | **14,887** | 6.9 | 0.70 s | 100 % | 58 s |
-| the same, with a single user | – | 191 | 1 | 62 | **74.0** | 0.13 s | 100 % | 59 s |
+| Machines | Model | Relays | Round trip to the relay | From a machine to the next | Lines | Users at once | Tokens per second | A user alone |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 100 | Kimi K3.1 Pro | 1 | 95 ms | 47 ms | 10 | 429 | 252 | 2.7 |
+| 1,000 | Kimi K3.1 Pro | 8 | 42 ms | 28 ms | 105 | 2,593 | 1,915 | 3.4 |
+| 10,000 | Kimi K3.1 Pro | 51 | 19 ms | 16 ms | 1,025 | 22,509 | 19,364 | 3.9 |
+| 100,000 | Kimi K3.1 Pro | 281 | 7 ms | 12 ms | 10,414 | 227,792 | 206,707 | 4.1 |
+| 100 | DeepSeek V4 Pro | 1 | 95 ms | 60 ms | 20 | 794 | 877 | 8.7 |
+| 1,000 | DeepSeek V4 Pro | 8 | 42 ms | 32 ms | 203 | 5,818 | 8,959 | 13.0 |
+| 10,000 | DeepSeek V4 Pro | 51 | 19 ms | 18 ms | 2,037 | 46,327 | 89,605 | 17.0 |
+| 100,000 | DeepSeek V4 Pro | 281 | 7 ms | 12 ms | 20,190 | 403,174 | 887,796 | 17.7 |
+| 100 | GLM 5.3 | 1 | 95 ms | 60 ms | 21 | 811 | 891 | 8.4 |
+| 1,000 | GLM 5.3 | 8 | 42 ms | 32 ms | 213 | 5,698 | 8,353 | 12.4 |
+| 10,000 | GLM 5.3 | 51 | 19 ms | 16 ms | 2,118 | 40,787 | 82,139 | 15.0 |
+| 100,000 | GLM 5.3 | 281 | 7 ms | 11 ms | 21,184 | 320,323 | 804,035 | 16.6 |
 
-- **No answer was lost** in any of these runs: 23,957 answers. With a device that leaves every 5 seconds, 576 answers of
-  5,518 went on elsewhere from the words already written.
-- **A larger network is not slower for its users**: each gets 6 to 8 tokens per second when every place is taken, whether
-  there are 20 devices or 488. An empty one is ten times faster, because a user alone gets its best line.
-- **A network takes time to form**: 100 devices are all measured, planned and proven by three audits after two and a half
-  minutes, 300 after nearly eight. Devices that join later do not stop the others.
+**A larger network is faster**: neighbours are closer, so a line waits less. Earlier, the same code ran a region of 488 small machines
+with the small model: 2,946 users at once, 23,957 answers and none lost, even with a machine that left every 5 seconds.
 
-The whole Earth, planned region by region (32 regions drawn at random stand for the others in the three largest networks).
-The tokens per second come from the number of passes the planner promises, times what the regions above made of that promise:
-
-| Devices | Relays | Round trip to the relay | Users at once | Tokens per second | Per user, every place taken | A user alone |
-|---:|---:|---:|---:|---:|---:|---:|
-| 100 | 2 | 77 ms | 569 | 2,402 | 5.1 | 21.1 |
-| 1,000 | 16 | 39 ms | 5,914 | 29,439 | 6.3 | 35.7 |
-| 10,000 | 73 | 32 ms | 58,729 | 297,305 | 6.3 | 43.1 |
-| 100,000 | 301 | 27 ms | 591,634 | 2,947,826 | 6.3 | 52.9 |
-| **1,000,000** | **2,097** | 26 ms | **5,912,970** | **29,368,816** | 6.2 | 56.7 |
-
-From a thousand devices to a million, a user gets the same speed when the network is full, and more when it is not: the
-relays come closer.
-
-**What is missing to run it for real.** A subnet has 256 places (UIDs), so a large network needs pools: one hotkey for
-several devices. And regions need either one validator with a relay per region, which adds up the scores, or validators
-that check each other's records ([INCENTIVE.md](INCENTIVE.md) §7). Today a device joins the validator with the most
-stake, not the nearest: with separate validators, consensus would clip the pay of a device that only one
-small validator has measured.
+**What is missing to run it for real.** A subnet has 256 places (UIDs), so a large network needs pools: one hotkey for several machines. And
+regions need either one validator with a relay per region, which adds up the scores, or validators that check each other's records
+([INCENTIVE.md](INCENTIVE.md) §7). Today a machine joins the validator with the most stake, not the nearest: with separate validators,
+consensus would clip the pay of a machine that only one small validator has measured.
 
 ---
 
@@ -350,7 +337,7 @@ small validator has measured.
 | `blin/api.py` | the format of OpenAI's API, and the limits of each client |
 | `blin/planner.py` | measured speed model, plans the lines |
 | `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a processor, on a GPU, and on layers of a giant at their true size |
-| `blin/audit.py`, `scripts/calibrate_audit.py` | audit by replay on the validator's CPU, and what its thresholds let pass |
+| `blin/audit.py`, `scripts/calibrate_audit.py` | audit of one layer on the validator's CPU, and what its thresholds let pass |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
 | `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
@@ -368,6 +355,7 @@ small validator has measured.
 | `scripts/snipe_subnet.py` | creates the testnet subnet at the first block of a creation window |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, faithfulness of the weights) |
 | `tests/test_audit.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
+| `tests/test_one_layer.py` | audits of a single layer, with the validator's own code and two real machines: those that keep the right weights to show their work are caught as well |
 | `tests/test_attacks.py` | the attacks of [INCENTIVE.md](INCENTIVE.md) §5 that the others do not cover, and that each of them has a test |
 | `tests/test_api.py` | the format of OpenAI's API, the limits of each client, those who leave before the end |
 | `tests/test_planner.py`, `tests/test_assign.py`, `tests/test_move.py` | lines fit their devices; devices change layers; answers move, and users wait in order |

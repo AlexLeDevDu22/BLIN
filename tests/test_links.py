@@ -20,11 +20,11 @@ import websockets
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from blin import links, planner, router as routing  # noqa: E402
 from blin.audit import Auditor  # noqa: E402
-from blin.links import Peers, Remote  # noqa: E402
+from blin.links import SUMS, Peers, Remote  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
 from blin.validator import Validator  # noqa: E402
-from blin.wire import unpack  # noqa: E402
+from blin.wire import Part, unpack  # noqa: E402
 from blin.worker import Batcher, Holder, session, shard_info  # noqa: E402
 from test_architectures import ROOT, Tok as Words, shard  # noqa: E402
 from test_speculation import Pipe  # noqa: E402
@@ -55,7 +55,8 @@ class Counted(Pipe):
 class Line:
     """The machines of a line, each with its engine, and the router they serve."""
 
-    def __init__(self, path: Path, without=()):
+    def __init__(self, path: Path, without=(), marks=False):
+        self.marks = marks  # whether its machines tell what they have between their layers
         self.path, self.router, self.failed = str(path), Router("qwen3.5-0.8b", slots=2, without=without), []
         self.router.model, self.router.tok, self.router.max_ctx = "m", Tok(), 128
         self.router.on_failure = lambda w, e: self.failed.append(w.name)
@@ -64,10 +65,14 @@ class Line:
         whole = shard(self.path, 0, 0)
         n, cuts = whole.n_layer, [c for c, (*_, p) in enumerate(whole.costs()[1:-1]) if p and not any(ids for _, _, ids in p)]
         whole.close()
-        ends = [0, *sorted({cuts[0], cuts[len(cuts) // 2], cuts[-1]}), n]
-        self.machines, self.peers, self.tasks, self.pool = [], [], [], ThreadPoolExecutor(1)
+        ends = [0, *sorted({cuts[0], cuts[len(cuts) // 2], cuts[-1]} if not self.marks else {cuts[len(cuts) // 2]}), n]
+        self.machines, self.peers, self.tasks, self.pool, self.holders = [], [], [], ThreadPoolExecutor(1), []
         for a, b in zip(ends, ends[1:]):
             engine, holder, peers = shard(self.path, a, b), Holder(), Peers()
+            if self.marks:
+                engine.close()
+                engine, holder.marks, holder.args = shard(self.path, a, b, n_seq=3), [c for c in cuts if a < c < b], (3,)
+                engine.mark(holder.marks, SUMS)
             holder.engine, holder.info = engine, shard_info(engine, "cpu", "m", "F32", 1.0, 2)
             holder.batcher = Batcher(Timing("cpu"), engine, 2)
             peers.server = await websockets.serve(peers.called, "127.0.0.1", 0, compression=None, logger=links.quiet)
@@ -77,6 +82,7 @@ class Line:
             run = lambda fn, *args: asyncio.get_running_loop().run_in_executor(self.pool, fn, *args)
             self.tasks += [asyncio.create_task(self.router.pump(w)), asyncio.create_task(session(w.ws, holder, run, None, peers))]
             self.machines.append(w)
+            self.holders.append(holder)
             self.peers.append(peers)
         await asyncio.sleep(0)
         return self
@@ -143,7 +149,7 @@ async def same_answers(path: Path) -> str:
         # one that shows something else than what it used
         w, _, _, calls, _ = log[1]
         peers = line.peers[1]
-        peers.states = {p: (x and bytes(len(x)), y and bytes(len(y))) for p, (x, y) in peers.states.items()}
+        peers.states = {p: (x and bytes(len(x)), y and bytes(len(y)), s) for p, (x, y, s) in peers.states.items()}
         try:
             await w.show(calls)
             raise AssertionError("other states pass for the ones it used")
@@ -151,6 +157,56 @@ async def same_answers(path: Path) -> str:
             pass
         auditor.close()
         return f"{len(line.machines)} machines, {sum(after) / 1024:.0f} KB through the validator instead of {sum(before) / 1024:.0f}"
+
+
+async def one_layer(path: Path) -> str:
+    """An audit looks at one layer of a machine: it computes the text again, and shows what it had before and after this layer."""
+    checked, auditor = 0, Auditor(str(path), threads=1)
+    for without in ([], ["direct"]):
+        async with Line(path, without, marks=True) as line:
+            await (line.ask("hello") if without else line.linked())
+            log = []
+            await asyncio.gather(*(line.ask(t, log) for t in ("a line of machines", "that talk to each other")))
+            for w, l0, l1, calls, _ in log[:len(line.machines)]:
+                marks = marks_of(w)
+                at = [l0, *(l for l, _ in marks), l1]
+                for piece in zip(at, at[1:]):
+                    e = auditor.layers(*piece)
+                    ok, why, _ = auditor.replay(*piece, *await w.look(calls, (l0, l1), marks, piece, (e.takes, e.gives)))
+                    assert ok, f"{piece} of [{l0}, {l1}): {why}"
+                    checked += 1
+                assert await line.ask("still there?"), "it goes on serving"
+            # one that says something else than what it had
+            w, l0, l1, _, _ = log[0]
+            holder, log = line.holders[0], []
+            honest = holder.forward
+
+            def invents(frames):
+                y = honest(frames)
+                holder.inside = {p: [np.random.default_rng(p).normal(0, 1, len(one) // 4).astype(np.float32).tobytes() for one in inside]
+                                 for p, inside in holder.inside.items()}
+                return y
+            holder.forward = invents
+            await line.ask("a line of machines", log)
+            calls, marks = next(c for x, _, _, c, _ in log if x is w), marks_of(w)
+            e = auditor.layers(*(piece := (l0, marks[0][0])))
+            try:
+                assert not auditor.replay(*piece, *await w.look(calls, (l0, l1), marks, piece, (e.takes, e.gives)))[0], "it said anything, and passes"
+            except ValueError:  # not even numbers
+                pass
+            # and one that changes it afterwards
+            line.peers[0].states = {p: (x, y, [bytes(len(one)) for one in inside]) for p, (x, y, inside) in line.peers[0].states.items()}
+            try:
+                await w.look(calls, (l0, l1), marks, piece, (e.takes, e.gives))
+                raise AssertionError("something else passes for what it had")
+            except ValueError:
+                pass
+    auditor.close()
+    return f"{checked} layers checked alone"
+
+
+def marks_of(w: Worker) -> list:
+    return [(l, tuple(Part(*p) for p in parts)) for l, parts in w.shard["marks"]]
 
 
 async def troubles(path: Path):
@@ -189,7 +245,7 @@ async def troubles(path: Path):
         # a machine says it received something else: nobody is blamed, their states go through the validator, which will see
         def lies():
             hand = line.peers[2].hand
-            line.peers[2].hand = lambda h, x, y: (lambda told, body: (told | ({"x": "0" * 32} if "x" in told else {}), body))(*hand(h, x, y))
+            line.peers[2].hand = lambda h, x, y, *more: (lambda told, body: (told | ({"x": "0" * 32} if "x" in told else {}), body))(*hand(h, x, y, *more))
         await during(lies)
         assert line.failovers == 1 and not line.failed and not b.way.up
         del line.peers[2].hand
@@ -200,7 +256,7 @@ async def troubles(path: Path):
         hand = line.peers[1].hand
 
         def breaks():
-            line.peers[1].hand = lambda h, x, y: hand(h, x, b"\xff" * len(y) if h.get("to") else y)
+            line.peers[1].hand = lambda h, x, y, *more: hand(h, x, b"\xff" * len(y) if h.get("to") else y, *more)
         try:
             await during(breaks)
             raise AssertionError("no other line could answer")
@@ -273,7 +329,7 @@ async def main():
     if not (TINY / "kimi-k31-moe.gguf").exists():
         sys.exit("no model: scripts/tiny_models.sh makes them")
     for file, name in MODELS.items():
-        print(f"{name:14}{await same_answers(TINY / f'{file}.gguf')}", flush=True)
+        print(f"{name:14}{await same_answers(TINY / f'{file}.gguf')}, {await one_layer(TINY / f'{file}.gguf')}", flush=True)
     await troubles(TINY / "kimi-k31-moe.gguf")
     print("ok")
 

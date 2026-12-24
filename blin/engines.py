@@ -34,6 +34,13 @@ DRAFT_VOCAB = 32768  # drafts are chosen among the first tokens of the vocabular
 HEAD_OUTPUTS = 64  # tokens of a pass whose logits the last shard can give (blin_engine.cpp): sizes its buffer
 
 
+
+def sampled(pos: int, n: int) -> np.ndarray:
+    """The tokens of [pos, pos + n) whose numbers an engine tells at its marks: same as LLAMA_BLIN_TOLD. The first ones, so that lighter
+    weights show in a short text too, then one in 8: they stay in the memory of the machine until the request is audited, or over."""
+    at = np.arange(pos, pos + n)
+    return at[(at < 32) | (at % 8 == 0)]
+
 def experts(layers: list) -> bool:
     """Whether a token goes through a small part of the weights only (a mixture of experts), from the costs of the layers."""
     return 2 * sum(c[2] for c in layers) < sum(c[0] for c in layers)
@@ -147,6 +154,16 @@ class LlamaCppShard:
         parts = self._text("P\n")
         self.takes, self.gives = (tuple(Part(name, width) for name, width, _ in parts[k]) for k in ("in", "out"))
         self.w_in, self.w_out = (sum(p.width for p in some) for some in (self.takes, self.gives))
+        self.marks, self.sums, self.seen = [], 0, []
+
+    def mark(self, layers: list[int], sums=0):
+        """Tells from now on, with each pass, what crosses the cuts before these layers, all inside the ones it computes: its work can
+        then be checked one layer at a time. The texts it holds stay. self.marks: what it makes of it, [(layer, parts)]. self.seen:
+        what crossed them in the last pass, for each job, a row per token, one mark after the other. sums: the sums of so many groups
+        of the numbers of each part, then the numbers themselves, but only for some tokens (sampled)."""
+        n, = self._ask(f"M {sums} {len(layers)} {' '.join(map(str, layers))}\n".encode())
+        made = json.loads(self.p.stdout.read(n))
+        self.marks, self.sums = [(l, tuple(Part(name, width) for name, width, _ in parts)) for l, parts in zip(layers, made, strict=True)], sums
 
     def _ask(self, request: bytes) -> list[int]:
         """Sends a request; returns the sizes announced in the answer, which is still to be read."""
@@ -203,12 +220,18 @@ class LlamaCppShard:
             lines.append(f"{j['seq']} {j['pos']} {len(j['x'])} {kind} {j['out']} {j.get('check', 0)} {j.get('draft', 0)} "
                          f"{j.get('min_p', 0.0)} {j.get('step', 0.0)} {j.get('temperature', 0.0)} {j.get('seed', 0)}\n")
         sizes, results = self._ask("".join(lines).encode() + b"".join(inputs)), []
-        for j, n in zip(jobs, sizes, strict=True):
+        for j, n in zip(jobs, sizes):  # after them, the sizes of what crossed its marks
             if n < 0:
                 results.append(RuntimeError(self.p.stdout.read(-n).decode()))
                 continue
             y = np.frombuffer(self.p.stdout.read(4 * n), dtype=np.float32)
             results.append(y.reshape(-1, self.w_out) if j["out"] == "h" else y.reshape(-1, self.n_vocab) if j["out"] == "a" else y)
+        self.seen = []
+        for j, n in zip(jobs, sizes[len(jobs):]):
+            seen, wide = np.frombuffer(self.p.stdout.read(4 * n), np.float32), sum(p.width for _, some in self.marks for p in some)
+            some = len(sampled(j["pos"], len(j["x"]))) if n and self.sums else 0
+            z, rows = np.split(seen, [n - some * wide])
+            self.seen.append((z.reshape(len(j["x"]) if n else 0, -1), rows.reshape(some, wide)) if n else None)
         return results
 
     def forward(self, seq: int, pos0: int, x: np.ndarray, out: str, **spec) -> np.ndarray:

@@ -78,7 +78,7 @@ def devices() -> dict[str, dict]:
 
 def container(d: Device, hotkey: str) -> dict:
     """The same container as the x-device services of docker/compose.yml."""
-    cmd = ["python", "-m", "blin.miner", "--hotkey", hotkey, "--label", d.name, "--slow", f"{d.slow:g}",
+    cmd = ["python", "-m", "blin.miner", "--port", "8770", "--hotkey", hotkey, "--label", d.name, "--slow", f"{d.slow:g}",
            "--like", d.like]
     return {"Image": "blin:dev", "Cmd": cmd + (["--cheat", "90"] if d.cheat else []),
             "Env": [f"{k}={os.environ[k]}" for k in COPIED_ENV if k in os.environ] + [f"RTT_MS={d.rtt_ms}", f"UP_MBIT={d.up_mbit}"],

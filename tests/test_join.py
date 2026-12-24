@@ -16,7 +16,7 @@ from bittensor.wallet import Keypair
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from blin import devices, validator
+from blin import devices
 from blin.validator import ED25519, JOINS_PER_HOUR, SR25519, Validator
 from blin.wire import vector
 from blin.worker import answer

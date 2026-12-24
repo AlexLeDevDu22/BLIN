@@ -11,6 +11,7 @@
 #include "ggml-backend.h"
 #include "llama.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -36,7 +37,7 @@ bool llama_blin_is_table(const std::string & name);
 // each of the machines that share it than a small one.
 struct llama_blin_plan {
     std::vector<const void *> links;           // every node of the graph: where it is, what it computes, what it reads
-    std::vector<int> keep, in, out;            // in the order of the graph
+    std::vector<int> keep, in, out, marks;     // in the order of the graph, those of each mark after those of the one before
     std::vector<std::pair<int, int>> views;    // nodes that are views of something that comes in: which node, of which part
     std::vector<char> results, fused;          // which results of the graph stay
 };
@@ -45,8 +46,13 @@ struct llama_blin_plan {
 struct llama_blin_io {
     std::vector<llama_blin_part> in, out;
     std::vector<llama_blin_part> before, after;  // all that crosses the cuts on both sides, from here or not
-    int32_t w_in  = 0;  // numbers per token
-    int32_t w_out = 0;
+    std::vector<int> marks;  // the cuts before these layers, inside: what crosses them is told as well
+    std::vector<std::vector<llama_blin_part>> marked, crossed;  // for each of them: what is made here, and all of it
+    int32_t w_in    = 0;  // numbers per token
+    int32_t w_out   = 0;
+    int32_t w_marks = 0;
+    int32_t sums    = 0;  // of a mark, only the sums of so many groups of numbers, for each part (0: the numbers)
+    int32_t wide(int32_t width) const { return sums && width % sums == 0 ? sums : width; }
     bool    learn  = false;  // this is the trial batch: it says what crosses
     bool    known  = false;
 
@@ -54,7 +60,8 @@ struct llama_blin_io {
     size_t used = 0;
 
     const float * x = nullptr;
-    std::vector<float> y;
+    std::vector<float> y, z;  // what goes out, what crosses the marks
+    std::map<int32_t, std::vector<float>> told;  // with sums, the numbers themselves of some tokens of the batch (LLAMA_BLIN_TOLD)
 };
 
 // What a layer costs and what crosses the cut before it (nothing where the model cannot be cut), from the graph of a whole model:
@@ -72,5 +79,5 @@ void llama_blin_cut(const llm_graph_params & params);
 // Throws if a graph reads something that is on another machine
 void llama_blin_check(ggml_cgraph * gf);
 
-// Copies what a micro-batch gives to the next layers into io.y
+// Copies what a micro-batch gives to the next layers into io.y, and what crosses the marks into io.z and io.told
 void llama_blin_read(llama_blin_io & io, const std::vector<ggml_tensor *> & out, const llama_ubatch & ubatch);

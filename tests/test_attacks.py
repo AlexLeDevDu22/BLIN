@@ -162,18 +162,28 @@ async def abort():
 
 async def lie_about_the_shard():
     """Say that it holds something else than what it was given, the output head for instance, which pays for 16 layers."""
-    v = network()
-    good = json.loads(json.dumps(Device("a", 0, 12).shard))  # as it arrives
-    v.check_shard(good, 0, 12, SLOTS)
+    v, w = network(), Device("a", 0, 12)
+    good = json.loads(json.dumps(w.shard))  # as it arrives
+    v.check_shard(w, good, 0, 12, SLOTS)
     old = {k: x for k, x in good.items() if k not in ("in", "out")}
-    v.check_shard(old, 0, 12, SLOTS)
+    v.check_shard(w, old, 0, 12, SLOTS)
     assert old == good, "what an older client does not say is filled in"
     for lie in ({"l1": 24}, {"l0": 4}, {"last": True}, {"quant": "Q4_0"}, {"model": "tiny"}, {"n_seq": 1}, {"out": [["l_out-11", 64]]}, {"in": good["out"]}):
         try:
-            v.check_shard(good | lie, 0, 12, SLOTS)
+            v.check_shard(w, good | lie, 0, 12, SLOTS)
         except ValueError:
             continue
         raise AssertionError(f"{lie} was believed")
+    w.hello["marks"] = True  # it said it could be checked one layer at a time: it cannot take it back once it holds them
+    marks = v.marks(w, 0, 12)
+    assert len(marks) == 11
+    v.check_shard(w, good | {"marks": marks}, 0, 12, SLOTS)
+    for less in (marks[1:], []):
+        try:
+            v.check_shard(w, good | {"marks": less}, 0, 12, SLOTS)
+        except ValueError:
+            continue
+        raise AssertionError("nobody could check a layer that it does not tell of")
 
 
 async def guess_the_draws():
@@ -426,13 +436,13 @@ def every_parameter_is_the_one_of_the_code():
     code, checked = (ROOT / "blin/validator.py").read_text(), 0
     for names, value, _ in table("Parameters"):
         said = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", value))]
-        have = {n: next(getattr(m, n) for m in (blin.validator, blin.router, blin.audit, blin.planner, blin.api) if hasattr(m, n))
+        have = {n: next(getattr(m, n) for m in (blin.validator, blin.router, blin.audit, blin.planner, blin.api, blin.links) if hasattr(m, n))
                 for n in re.findall(r"`([A-Z][A-Z_0-9]+)`", names + value)}
         have |= {n: float(x[1]) for n in re.findall(r"`(--[a-z-]+)`", names) if (x := re.search(f'"{n}".*default=([0-9.]+)', code))}
         for name, x in have.items():
             if callable(x):  # LIGHT_SHARED and LIGHT_SPREAD go with the number of layers
-                many, one, base, more = said if name in names else (0, 0, 0, 0)
-                assert name not in names or np.allclose([x(8), x(1)], [many / 100, one / 100] if name == "LIGHT_SHARED" else [base + 8 * more, base + more]), (name, said)
+                many, one, base, more, last = said if name in names else (0, 0, 0, 0, 0)
+                assert name not in names or np.allclose([x(8), x(1)], [many / 100, one / 100] if name == "LIGHT_SHARED" else [base + 8 * more, last]), (name, said)
             else:
                 assert any(abs(x * unit - y) < 1e-9 for unit in (1, 100, 1 / 1000, 1 / 60, 1 / 3600) for y in said), (name, x, value)
             checked += 1
@@ -472,7 +482,7 @@ async def hide_the_states():
     assert s.pending == 0 and s.work == 0 and s.streak == 0 and not s.banned, "hidden work was paid, or an accident got it banned"
     v.owe(a, 0, 12, [(0, np.zeros(1, np.int32), "h", states, 0)], 1, {"id": 1, "kind": "user"})
     assert s.pending in (0, 12), "honest work brings back the hidden one"
-    assert v.score(honest).work == 120 and heard[0][0][3] == states and asked[0]["what"] == [[5, "y"]]
+    assert v.score(honest).work == 120 and heard[0][0][3] == states and asked == [{"op": "keep", "passes": [5]}, {"op": "show", "what": [[5, "y"]]}]
     auditing.cancel()
 
 

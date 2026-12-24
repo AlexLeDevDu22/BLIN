@@ -2,7 +2,7 @@
 
 **The largest open AIs in the world, run by thousands of machines.**
 
-The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,561 GB. BLIN is
+The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is
 a Bittensor subnet that cuts such a model by layers. Machines that run medium models alone today (GPU workstations, 512 GB
 desktops, AI mini PCs) each hold a part of it, and a few of them answer together over the internet. Any machine can join, large
 or small: it earns for the layers it computes, once the work has been checked. Built for the 2026 Bittensor Global Hackathon
@@ -16,12 +16,12 @@ or small: it earns for the layers it computes, once the work has been checked. B
 
 | Open model | Parameters | Size | Machines that hold it together |
 |---|---|---|---|
-| Kimi K3.1 Pro | 2.78 trillion | 1,561 GB | 4 workstations of 512 GB, or 19 GPUs of 96 GB |
+| Kimi K3.1 Pro | 2.78 trillion | 1,560 GB | 4 workstations of 512 GB, or 19 GPUs of 96 GB |
 | DeepSeek V4 Pro | 1.6 trillion | 865 GB | 2 workstations of 512 GB, or 11 GPUs of 96 GB |
-| GLM 5.3 | 753 billion | 756 GB | 2 workstations of 512 GB, or 9 GPUs of 96 GB |
+| GLM 5.3 | 753 billion | 803 GB | 2 workstations of 512 GB, or 10 GPUs of 96 GB |
 
-With 10,000 machines, the network would keep 1,147 copies of Kimi K3.1 Pro awake, answer 15,400 people at once and write 5.7
-billion tokens a day. This is a calculation, with its formula and its limits: [docs/GIANTS.md](docs/GIANTS.md).
+With 10,000 machines, the network would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
+tokens a day. This is a simulation, with its assumptions and its limits: [docs/GIANTS.md](docs/GIANTS.md).
 
 ## Where it stands
 
@@ -57,11 +57,12 @@ conversation cache and the planner each have their measured gain, and what did n
 
 ## Made for a very large network
 
-![A simulation of a million devices on the Earth](docs/perf/world.jpg)
+![A simulation of a hundred thousand large machines on the Earth](docs/perf/world.jpg)
 
-Nothing in BLIN grows with the size of the network: it is cut into regions of 500 devices at most, each with its relay.
-The validator's own code runs one region of 488 simulated devices (2,946 users at once, 14,900 tokens per second, every
-device checked about once a minute); the Earth is 2,097 of them. The regions are a simulation, the testnet has one relay:
+Nothing in BLIN grows with the size of the network: it is cut into regions of 500 machines at most, each with its relay, and lines are
+made of neighbours. We ran the validator's own code on a virtual clock, with large machines that take the time we measured on layers at their
+true size. A hundred thousand of them, in 281 regions, would keep 20,190 copies of DeepSeek V4 Pro awake for
+403,000 people at once: 76.7 billion tokens a day. This is a simulation, the testnet has one relay:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
 
 ## The documents
@@ -102,7 +103,7 @@ Six simulated machines share a small model that none of them can hold alone, as 
 Needs [Docker](https://www.docker.com/) with about 8 GB of memory, on Linux, macOS or Windows.
 
 ```bash
-scripts/demo.sh up        # local chain + validator + 6 simulated devices (first run: ~10 min)
+scripts/demo.sh up        # local chain + validator + 6 simulated machines (first run: ~10 min)
 ```
 
 Open http://localhost:8765. Devices are measured, then join their lines within a minute or two.
@@ -206,12 +207,15 @@ uv run python tests/test_reference.py   # the split model computes exactly what 
 uv run python tests/test_architectures.py   # every open model, cut everywhere (after scripts/tiny_models.sh)
 uv run python tests/test_links.py       # machines that hand their work straight to each other, and those that lie about it
 uv run python tests/test_audit.py       # honest shards pass the audit, every kind of cheat is caught
+uv run python tests/test_one_layer.py   # an audit looks at one layer of a machine, and lighter weights do not pass
 uv run python tests/test_attacks.py     # one test for each attack of INCENTIVE.md that the others do not cover
 uv run python tests/test_draw.py        # who is audited, on what, and when
 uv run python tests/test_api.py         # the format of OpenAI's API, the limits of each client, clients that leave
 uv run python tests/test_planner.py     # balanced lines, plan and pay of the demo devices, sybil checks
 uv run python tests/test_pipeline.py    # several requests in one line give bit-identical results
 uv run python tests/test_move.py        # an answer goes on elsewhere when its line changes or breaks
+uv run python tests/test_weights.py     # a model unknown to the network, by its name: each machine downloads only its layers
+uv run python tests/test_drafts.py      # guesses only where they bring more than they cost
 uv run python tests/test_join.py        # phones that join, refusals, who may command a validator
 uv run python tests/test_subnet.py      # end to end, on the running Docker demo: correct answers,
                                         # unplugged device, cheater losing its weight on chain

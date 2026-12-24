@@ -42,12 +42,13 @@ Kimi K3.1 has none.
 | Kimi K3.1 Pro | 19 cards of 96 GB | 0.87 | **0.39** | – | 2.80 | 0.11 | 0.06 |
 | Kimi K3.1 Pro | 4 workstations of 512 GB | 0.32 | **0.22** | – | 2.83 | 0.16 | 0.10 |
 | DeepSeek V4 Pro | 11 cards of 96 GB | 0.47 | 0.20 | **0.12** | 1.83 | 0.03 | 0.04 |
-| DeepSeek V4 Pro | 2 workstations of 512 GB | 0.13 | 0.08 | **0.05** | 1.85 | 0.05 | 0.06 |
+| DeepSeek V4 Pro | 2 workstations of 512 GB | 0.13 | 0.08 | **0.07** | 1.85 | 0.05 | 0.06 |
 | GLM 5.3 | 10 cards of 96 GB | 0.43 | 0.18 | **0.11** | 2.34 | 0.04 | 0.05 |
 | DeepSeek V4 Flash | 2 cards of 96 GB | 0.09 | 0.04 | **0.02** | 1.29 | 0.01 | 0.03 |
 
-The model assumes that our engine reaches 70 % of the memory speed that the maker gives, as it does on one layer of DeepSeek V4 Flash
-on an Apple M5. It has not run on these machines.
+The model assumes that the engine reaches 70 % of the memory speed that the maker gives, as engines do on large cards. Ours has not
+run on these machines. A pass that checks two guesses computes 2.6 times what a word alone does (measured on layers of DeepSeek V4
+Flash, [MEASURES.md](MEASURES.md) §12) and waits for the network once.
 
 **What to read in it:**
 1. **Over the internet, layers win by 7 to 34 times.** Slices and experts wait for the network at every layer.
@@ -61,8 +62,8 @@ on an Apple M5. It has not run on these machines.
 
 ## Questions: there, size counts
 
-A question is read in one pass, and the states of all its words travel together. For 2,000 words, that is 13 MB between two machines with
-GLM 5.3, 61 MB with DeepSeek V4 Pro and up to 137 MB with Kimi K3.1 Pro: 0.3, 1.6 and 3.7 seconds at 300 Mbit/s. Two things keep it
+A question is read in one pass, and the states of all its words travel together. For 2,000 words, that is 12 MB between two machines with
+GLM 5.3, 58 MB with DeepSeek V4 Pro and up to 131 MB with Kimi K3.1 Pro: 0.3, 1.5 and 3.5 seconds at 300 Mbit/s. Two things keep it
 bearable, both in the code:
 - **States in 8 bits**, one scale for 32 values: half the bytes, and the same next word as often as with 16 bits
   (measured on our small model, [PERFORMANCE.md](PERFORMANCE.md)).

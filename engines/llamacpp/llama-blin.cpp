@@ -451,6 +451,14 @@ static llama_blin_plan decide(const llm_graph_params & params, ggml_cgraph * gf,
     std::string why;
     const std::vector<int> before = first ? std::vector<int>() : g.cut(l0, why, io.known ? &io.before : nullptr);
     const std::vector<int> after  = last || !why.empty() ? std::vector<int>() : g.cut(l1, why, io.known ? &io.after : nullptr);
+    std::vector<std::vector<int>> inside;
+    for (size_t m = 0; m < io.marks.size() && why.empty(); ++m) {
+        if (io.marks[m] <= l0 || io.marks[m] >= l1) {
+            why = "a mark outside of these layers";
+            break;
+        }
+        inside.push_back(g.cut(io.marks[m], why, io.known ? &io.crossed[m] : nullptr));
+    }
     if (!why.empty()) {
         throw std::runtime_error("BLIN: this model cannot be cut there: " + why);
     }
@@ -467,6 +475,16 @@ static llama_blin_plan decide(const llm_graph_params & params, ggml_cgraph * gf,
             plan.out.push_back(i);
             stack.push_back(i);
         }
+    }
+    std::vector<std::vector<int>> made(inside.size());
+    for (size_t m = 0; m < inside.size(); ++m) {
+        for (int i : inside[m]) {
+            if (!given[i]) {
+                made[m].push_back(i);
+                stack.push_back(i);
+            }
+        }
+        plan.marks.insert(plan.marks.end(), made[m].begin(), made[m].end());
     }
     for (int i = 0; i < n; ++i) {
         const bool writes = root(g.nodes[i])->buffer && !is_view_op(g.nodes[i]->op);
@@ -540,18 +558,33 @@ static llama_blin_plan decide(const llm_graph_params & params, ggml_cgraph * gf,
         return parts;
     };
     const auto in = parts_of(plan.in, before), out = parts_of(plan.out, after);
+    std::vector<std::vector<llama_blin_part>> marked, crossed;
+    for (size_t m = 0; m < inside.size(); ++m) {
+        marked.push_back(parts_of(made[m], inside[m]));
+        crossed.push_back(parts_of(inside[m], inside[m]));
+    }
+    bool as_known = same(io.in, in) && same(io.out, out) && io.marked.size() == marked.size();
+    for (size_t m = 0; m < marked.size() && as_known; ++m) {
+        as_known = same(io.marked[m], marked[m]);
+    }
     if (io.learn) {
         io.in     = in;
         io.out    = out;
         io.before = parts_of(before, before);
         io.after  = parts_of(after,  after);
-        io.w_in  = 0;
-        io.w_out = 0;
+        io.marked  = marked;
+        io.crossed = crossed;
+        io.w_in    = 0;
+        io.w_out   = 0;
+        io.w_marks = 0;
         for (const auto & p : io.in)  { io.w_in  += p.width; }
         for (const auto & p : io.out) { io.w_out += p.width; }
+        for (const auto & m : io.marked) {
+            for (const auto & p : m)  { io.w_marks += io.wide(p.width); }
+        }
         io.learn = false;
         io.known = true;
-    } else if (io.known && (!same(io.in, in) || !same(io.out, out))) {
+    } else if (io.known && !as_known) {
         const auto list = [](const std::vector<llama_blin_part> & parts) {
             std::string s;
             for (const auto & p : parts) {
@@ -611,18 +644,45 @@ void llama_blin_cut(const llm_graph_params & params) {
         memset(t->src, 0, sizeof(t->src));
         memset(t->op_params, 0, sizeof(t->op_params));
     }
-    for (int i : plan.out) {  // a view has no memory of its own: what holds its numbers must stay too
-        nodes[i]->flags |= GGML_TENSOR_FLAG_OUTPUT;
-        if (nodes[i]->view_src) {
-            nodes[i]->view_src->flags |= GGML_TENSOR_FLAG_OUTPUT;
+    const auto stays = [](ggml_tensor * t) {  // a view has no memory of its own: what holds its numbers must stay too
+        t->flags |= GGML_TENSOR_FLAG_OUTPUT;
+        if (t->view_src) {
+            t->view_src->flags |= GGML_TENSOR_FLAG_OUTPUT;
         }
-        res.blin_out.push_back(nodes[i]);
+        return t;
+    };
+    for (int i : plan.out) {
+        res.blin_out.push_back(stays(nodes[i]));
+    }
+    std::map<int, ggml_tensor *> marked, whole;  // what is told of each token, and the numbers that it comes from
+    for (int i : plan.marks) {
+        marked[i] = nullptr;
     }
 
     // the same graph without the rest. The inputs all stay, their values are set whether they serve or not.
     ggml_graph_clear(gf);
     for (int i : plan.keep) {
         ggml_build_forward_order(gf, nodes[i]);
+        const auto it = marked.find(i);
+        if (it == marked.end()) {
+            continue;
+        }
+        ggml_tensor * t = nodes[i];
+        const int64_t n = params.ubatch.n_tokens, w = ggml_nelements(t)/n, sums = io.wide(w);
+        if (io.sums) {
+            t = whole[i] = stays(ggml_is_contiguous(t) ? t : ggml_cont(res.get_ctx(), t));
+        }
+        if (sums != w) {
+            t = ggml_sum_rows(res.get_ctx(), ggml_reshape_3d(res.get_ctx(), t, w/sums, sums, n));
+            ggml_build_forward_expand(gf, t);  // unlike the others, nothing says yet that these are to be computed
+        }
+        it->second = stays(t);
+    }
+    for (int i : plan.marks) {
+        res.blin_out.push_back(marked[i]);
+    }
+    for (int i : io.sums ? plan.marks : std::vector<int>()) {
+        res.blin_out.push_back(whole[i]);
     }
     for (ggml_tensor * t : leafs) {
         if (t->flags & GGML_TENSOR_FLAG_INPUT) {
@@ -659,12 +719,27 @@ void llama_blin_check(ggml_cgraph * gf) {
 void llama_blin_read(llama_blin_io & io, const std::vector<ggml_tensor *> & out, const llama_ubatch & ubatch) {
     std::vector<float> rows;
     size_t off = 0;
-    for (ggml_tensor * t : out) {
+    const size_t n_marks = (out.size() - io.out.size())/(io.sums ? 2 : 1);
+    for (size_t k = 0; k < out.size(); ++k) {
+        const ggml_tensor * t = out[k];
+        const bool marks = k >= io.out.size();
+        off = k == io.out.size() || k == io.out.size() + n_marks ? 0 : off;
         const size_t w = ggml_nelements(t)/ubatch.n_tokens;
+        if (k >= io.out.size() + n_marks) {  // a few rows: the others do not leave the device
+            for (uint32_t i = 0; i < ubatch.n_tokens; ++i) {
+                if (LLAMA_BLIN_TOLD(ubatch.pos[i])) {
+                    std::vector<float> & row = io.told[ubatch.data->batch_idxs[i]];
+                    row.resize(off + w);
+                    ggml_backend_tensor_get(t, row.data() + off, i*w*sizeof(float), w*sizeof(float));
+                }
+            }
+            off += w;
+            continue;
+        }
         rows.resize(w*ubatch.n_tokens);
         ggml_backend_tensor_get(t, rows.data(), 0, ggml_nbytes(t));
         for (uint32_t i = 0; i < ubatch.n_tokens; ++i) {
-            memcpy(io.y.data() + (size_t) ubatch.data->batch_idxs[i]*io.w_out + off, rows.data() + i*w, w*sizeof(float));
+            memcpy((marks ? io.z.data() : io.y.data()) + (size_t) ubatch.data->batch_idxs[i]*(marks ? io.w_marks : io.w_out) + off, rows.data() + i*w, w*sizeof(float));
         }
         off += w;
     }

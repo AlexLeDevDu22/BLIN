@@ -7,7 +7,8 @@
 # slow device. So each device takes the time a real one was measured to take for the same pass: --like cpu (a
 # Raspberry Pi 5) or gpu (a MacBook's), --slow times 0.7 ms per layer. A Pi 5 is 4 (blin/timing.py).
 #
-# Network: each device has its own round trip (RTT_MS) and upload speed (UP_MBIT), as on a fast or a slow connection.
+# Network: each device has its own round trip (RTT_MS) and upload speed (UP_MBIT), as on a fast or a slow connection. They open a
+# port to each other: the states of a line go straight from a device to the next (blin/links.py).
 #
 # No device lends enough memory to run the whole model alone (1.7 GB with eight sequence slots), nor
 # even two thirds of it: every line of the demo is a team.
@@ -81,42 +82,42 @@ services:
   workstation:
     <<: *device
     environment: {<<: *env, RTT_MS: "6", UP_MBIT: "300"}
-    command: [python, -m, blin.miner, --hotkey, m1, --label, workstation, --slow, "1.5", --like, gpu]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m1, --label, workstation, --slow, "1.5", --like, gpu]
     mem_limit: 1024m
     memswap_limit: 1024m
 
   gpu-server:
     <<: *device
     environment: {<<: *env, RTT_MS: "12", UP_MBIT: "100"}
-    command: [python, -m, blin.miner, --hotkey, m2, --label, gpu-server, --slow, "2", --like, gpu]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m2, --label, gpu-server, --slow, "2", --like, gpu]
     mem_limit: 1024m
     memswap_limit: 1024m
 
   cpu-server:
     <<: *device
     environment: {<<: *env, RTT_MS: "2", UP_MBIT: "100"}
-    command: [python, -m, blin.miner, --hotkey, m3, --label, cpu-server, --slow, "4", --like, "${BLIN_CPU:-cpu}"]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m3, --label, cpu-server, --slow, "4", --like, "${BLIN_CPU:-cpu}"]
     mem_limit: 1024m
     memswap_limit: 1024m
 
   mini-pc:
     <<: *device
     environment: {<<: *env, RTT_MS: "35", UP_MBIT: "15"}
-    command: [python, -m, blin.miner, --hotkey, m4, --label, mini-pc, --slow, "3", --like, gpu]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m4, --label, mini-pc, --slow, "3", --like, gpu]
     mem_limit: 832m
     memswap_limit: 832m
 
   old-pc:
     <<: *device
     environment: {<<: *env, RTT_MS: "20", UP_MBIT: "20"}
-    command: [python, -m, blin.miner, --hotkey, m5, --label, old-pc, --slow, "6", --like, gpu]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m5, --label, old-pc, --slow, "6", --like, gpu]
     mem_limit: 768m
     memswap_limit: 768m
 
   old-server:
     <<: *device
     environment: {<<: *env, RTT_MS: "8", UP_MBIT: "20"}
-    command: [python, -m, blin.miner, --hotkey, m6, --label, old-server, --slow, "16", --like, "${BLIN_CPU:-cpu}"]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m6, --label, old-server, --slow, "16", --like, "${BLIN_CPU:-cpu}"]
     mem_limit: 608m
     memswap_limit: 608m
 
@@ -124,7 +125,7 @@ services:
     <<: *device
     profiles: [cheat]
     environment: {<<: *env, RTT_MS: "5"}
-    command: [python, -m, blin.miner, --hotkey, m7, --label, cheater, --cheat, "90"]
+    command: [python, -m, blin.miner, --port, "8770", --hotkey, m7, --label, cheater, --cheat, "90"]
     mem_limit: 768m  # takes part of a line: small, so that the simulation fits in 8 GB
     memswap_limit: 768m
     restart: "no"

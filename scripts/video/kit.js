@@ -3,8 +3,8 @@
 // Everything is drawn from the time alone, so that build.py can render each frame exactly, in any order.
 
 const W = 1920, H = 1080;
-const C = {"gaming-pc": "#4FC3F7", laptop: "#FF9A5A", "raspberry-pi": "#A98BF5", phone: "#6CCB6A", tablet: "#F07FB0", "pi-zero": "#5C82F5",
-  cheater: "#2FC4AE", gold: "#EDBE4F", ivory: "#F4EBDA", grey: "#8FA3BD", red: "#FF6363", white: "#FFFFFF"};  // as on the dashboard
+const C = {workstation: "#FF9A5A", card: "#4FC3F7", "mini-pc": "#A98BF5", server: "#6CCB6A", "old-pc": "#F07FB0", "old-server": "#5C82F5",
+  cheater: "#2FC4AE", gold: "#EDBE4F", ivory: "#F4EBDA", grey: "#8FA3BD", red: "#FF6363", white: "#FFFFFF"};
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const css = (c, a = 1) => `rgba(${c.map((v) => v | 0)},${a})`;
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -65,19 +65,17 @@ class Words {
   }
 }
 
-const GLYPHS = {  // the line drawings of the dashboard
-  laptop: "M-7 -6h14v9h-14z M-9.5 5.5h19",
-  phone: "M-4.5 -8h9a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-9a1.5 1.5 0 0 1-1.5-1.5v-13a1.5 1.5 0 0 1 1.5-1.5z M-1 5.5h2",
-  tablet: "M-6.5 -8h13a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5h-13a1.5 1.5 0 0 1-1.5-1.5v-13a1.5 1.5 0 0 1 1.5-1.5z M-1 5.5h2",
-  "raspberry-pi": "M-8.5 -6h17v12h-17z M-3 -2.5h6v5h-6z M-6.5 -8.5v2.5 M-3.5 -8.5v2.5 M-0.5 -8.5v2.5 M2.5 -8.5v2.5 M5.5 -8.5v2.5",
-  "gaming-pc": "M-8.5 -7h17v11h-17z M0 4v3.5 M-4.5 7.5h9",
+const GLYPHS = {  // the line drawings of the dashboard, and a graphics card
+  workstation: "M-5 -9h10v18h-10z M-2.5 -5.5h5 M-2.5 -2.5h5 M-1 5h2",
+  card: "M-10 -5h20v9.500h-20z M-8 -0.300a2.900 2.900 0 1 0 5.800 0a2.900 2.900 0 1 0 -5.800 0 M2.200 -0.300a2.900 2.900 0 1 0 5.800 0a2.900 2.900 0 1 0 -5.800 0 M-7 4.500v2.500h7v-2.500",
+  server: "M-9 -8h18v5h-18z M-9 -2.5h18v5h-18z M-9 3h18v5h-18z M4.5 -5.5h2 M4.5 0h2 M4.5 5.5h2",
+  "mini-pc": "M-7 -5.500h14v11h-14z M-4.500 -2h9 M-4.500 0.500h9 M4 3.200h.600",
   cheater: "M-6 -6h12v12h-12z M-2.5 -2.5h5v5h-5z M-3 -9v3 M3 -9v3 M-3 6v3 M3 6v3 M-9 -3h3 M-9 3h3 M6 -3h3 M6 3h3",
 };
-GLYPHS["pi-zero"] = GLYPHS["raspberry-pi"];
 class Icon {
-  constructor(parent, name, x, y, size, width = 1.1) {
+  constructor(parent, name, x, y, size, width = 1.1, color = C[name]) {
     Object.assign(this, {x, y, size});
-    this.el = add(parent, "svg", "icon", `<path d="${GLYPHS[name]}" pathLength="100" stroke-width="${width}" stroke-dasharray="100"/>`, {"--c": C[name]});
+    this.el = add(parent, "svg", "icon", `<path d="${GLYPHS[name]}" pathLength="100" stroke-width="${width}" stroke-dasharray="100"/>`, {"--c": color});
     this.el.setAttribute("viewBox", "-12 -12 24 24");
     this.path = this.el.firstChild;
   }
@@ -206,13 +204,6 @@ function show(o, r) {  // the last picture filmed before the moment r
   let a = 0, b = times.length - 1;
   while (a < b) { const m = (a + b + 1) >> 1; times[m] <= r ? a = m : b = m - 1; }
   if (o.shown !== a) { o.shown = a; o.img.src = `${o.src.dir}/${o.src.files[a]}`; loading.push(o.img.decode().catch(() => {})); }
-}
-class Phone {  // the app, filmed on its device, in a phone (or a Mac window: frame "mac")
-  constructor(parent, scene, pins, frame = "") {
-    this.src = FOOTAGE[scene]; this.pins = pins.map(([t, mark, off]) => [t, this.src.marks[mark].t + off]);
-    this.el = add(parent, "div", "shot"); this.body = add(this.el, "div", `handset ${frame}`); this.img = add(this.body, "img"); this.img.decoding = "sync";
-  }
-  draw(t, {x, y, ry = 0, s = 1}) { show(this, keys(this.pins, t, E.lin)); this.body.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotateY(${ry}deg) scale(${s})`; }
 }
 class Shot {
   // pins: [[film time, mark (or a filmed time), seconds after it], ...]: the footage is stretched between them.

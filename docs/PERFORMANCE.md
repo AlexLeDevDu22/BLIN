@@ -150,16 +150,16 @@ of the time against the full-precision model, as many as before (99.0 %).
 | Questions computed together that each guess as far as if alone | 160.0 tok/s; stopping when one more guess is not worth its time for the group: 163.4 | The group decides |
 | Validation that never makes a user wait | a user alone 11 % faster, but its line makes 25 % fewer tokens: its devices would earn less with a user than without | No: serving users must never cost a device its pay |
 | Everything that waits computed together | 17 % fewer tokens than groups chosen from measured times | Chosen groups |
-| Ordering the devices of a line by distance | nothing: every trip goes through the relay | Later, with direct links |
+| Ordering the devices of a line by distance | nothing while every trip went through the relay | Done since, with direct links |
 | Moving layers between devices at work | 1 to 2 % | No |
 | Tensor parallelism over the internet | 5 to 12 times slower (*modeled*) | Only inside a home, later |
 | Accepting guesses that are only plausible | faster, but the answer changes and an audit could no longer tell a cheat | No |
 
 ## A network of any size
 
-Nothing in BLIN grows with the size of the network: it is cut into regions of 500 devices at most, each with its relay.
-One region of 488 devices, run by the validator's own code, serves 2,946 users at once: 14,900 tokens per second, 6.9 for
-each. A million devices would be 2,097 such regions: [ARCHITECTURE.md](ARCHITECTURE.md) §10.
+Nothing in BLIN grows with the size of the network: it is cut into regions of 500 machines at most, each with its relay. What
+regions of large machines would make with a giant, and what a hundred thousand of them would make on the whole Earth, is simulated with
+the validator's own code: [ARCHITECTURE.md](ARCHITECTURE.md) §10, [MEASURES.md](MEASURES.md) §14.
 
 ## On two real devices
 

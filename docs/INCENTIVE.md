@@ -25,14 +25,14 @@ weights      ∝ score
 
 The last device projects hidden states onto the 248k-word vocabulary, checks the drafts of the pass and
 proposes the next ones (speculation, [PERFORMANCE.md](PERFORMANCE.md)). For a pass of three tokens and
-three drafts this costs as much as 15.5 layers of Qwen3.5-0.8B on an M5 and 15.9 on a Raspberry Pi 5
+three drafts this costs as much as 15.5 layers of Qwen3.5-0.8B on a graphics chip and 15.9 on a small processor
 (`blin/timing.py`, measured), so `head_units` is 16 there. **Each model has its own**, computed from what its head and its
 layers read (`blin/engines.py`, `head_units`): the layers of a giant are so heavy that its head costs about one of them, and
 the layer that drafts two or three more. `head_units` is 1 for Kimi K3.1 Pro, which has no such layer in our engine, and 3 for
 DeepSeek V4 Pro and GLM 5.3. Paying 16 would give the last machine of their lines the pay of 17 layers for the work of a few.
-Only tokens kept in the answer are paid: refused drafts are the line's own cost, so nobody gains by proposing bad ones. User tokens and validation tokens pay the same. Prompt
-processing is not paid: its cost depends on prompt length, which the requester controls. The first word of an answer comes
-with the prompt, and is not paid either.
+Only tokens kept in the answer are paid: refused drafts are the line's own cost, so nobody gains by proposing bad ones. User
+tokens and validation tokens pay the same. Prompt processing is not paid: its cost depends on prompt length, which the
+requester controls. The first word of an answer comes with the prompt, and is not paid either.
 
 **A decision is paid for its reading.** Some questions have a choice for an answer: which team, how urgent, yes or no
 (`POST /v1/systemone`). The line reads the text once, the last machine says how likely each choice is, and nothing is
@@ -64,11 +64,17 @@ written would go on paying devices that left.
 A line is one copy of the model spread over a few machines ([ARCHITECTURE.md](ARCHITECTURE.md)). If it served one request at a
 time, every machine would wait while another one computes, and every round trip would be added to every token.
 
-So every shard holds **8 to 128 sequence slots** (llama.cpp `n_seq_max`, 1,024 tokens each): as many as fit in the memory that
+So every shard holds **up to 128 sequence slots** (llama.cpp `n_seq_max`, 1,024 tokens each): as many as fit in the memory that
 the machines of the line have left once they hold their layers, as long as a pass on a full line takes at most twice what it
-takes on an empty one. A request takes one slot on every machine of its line, which then works like an assembly line: while
-one machine computes a pass of request A, the next one computes a pass of request B (a pass: one token and the drafts of the
-next ones). Passes that wait for the same machine are computed together.
+takes on an empty one. A line has at least as many as make 90 % of what 8 requests would: four are enough for two large
+workstations that share DeepSeek V4 Pro, and each user then gets words almost twice as fast as with eight. A request takes one
+slot on every machine of its line, which then works like an assembly line: while one machine computes a pass of request A, the
+next one computes a pass of request B (a pass: one token and the drafts of the next ones). Passes that wait for the same
+machine are computed together.
+
+**A full line of giants does not draft.** In a mixture of experts each word wakes its own experts: three words computed
+together cost 2.4 times one, and bring 2.1. So the planner counts one word per pass on such a line, and the router stops the
+drafts when they take more time from the others than they give. A user who has the line almost for itself keeps them.
 
 What a line makes follows from what the validator measures of each machine: the time of a layer, how many times longer it is
 for a request alone, its round trip, the speed of its upload (of two answers that leave one behind the other, the second
@@ -86,9 +92,9 @@ stage     c    = max (w + 0.8 ms, l)                     the slowest machine set
 When the line makes X passes per second, a machine finds b = X · B(b) requests to compute together each time it comes back to
 its queue. A request stays there for that batch, a quarter of the one under way, and r. The times of all the machines, added
 up and multiplied by X, give the number of requests on the line (Little's law): the planner solves this for X. On 36 lines of
-1 to 20 devices with 1 to 64 requests, run by the real router and the real miner's loop on a virtual clock
-(`scripts/capacity.py`), the formula says 1.24 times what the line makes, within 17 %, whatever the number of requests: a
-factor common to all the lines changes nothing to a choice between them.
+1 to 20 devices with 1 to 128 requests, run by the real router and the real miner's loop on a virtual clock
+(`scripts/capacity.py`), the formula says 1.12 times what the line makes, within 22 %: from 1.24 times with one request to 0.88
+with 128. A factor common to all the lines changes nothing to a choice between them.
 
 Slots are exact: a shard that serves 6 interleaved sequences returns bit-identical logits and hidden states to a shard that
 serves one, on CPU and on Metal, and resetting one slot leaves the others untouched (`tests/test_pipeline.py`: difference 0.0000).
@@ -115,10 +121,10 @@ soon as it holds the model, then changes one or two lines at a time, at random, 
 machines, move one, deal the machines of two lines again. On the demo network the result equals the best of all 203 ways to
 group the devices, and stays the best when any one of them leaves (`tests/test_planner.py`).
 
-**A large network is planned a few lines at a time**, among machines of about the same speed: 100 large machines and a model of
-1.56 TB take 2 seconds. When one leaves, a machine without work takes exactly the layers it held, and nobody else moves; a
-machine without work joins the line it helps the most; and one group of lines, each in its turn, is drawn again when that
-brings 10 %. When 30 devices out of 100 leave and 30 others join, 5 of those that stay load other layers.
+**A large network is planned a few lines at a time**, among machines of about the same speed: the first plan of 100 large
+machines for a model of 1.56 TB takes 4 seconds on a laptop, the next ones 1 at most. When one leaves, a machine without work takes
+exactly the layers it held, and nobody else moves; a machine without work joins the line it helps the most; and one group of
+lines, each in its turn, is drawn again when that brings 10 %. When 30 devices out of 100 leave and 30 others join, 5 of those that stay load other layers.
 
 **Traffic keeps every line full.** Every 0.2 s, a line with fewer than d = min(S − 1, ⌈L / c⌉) requests in
 flight gets one more validation request (64 tokens, random prompt and seed). A user request takes a
@@ -149,12 +155,12 @@ as the planner shares the work out (`tests/test_planner.py` prints it):
 
 | Device | Share of the pay | Share of the computing power |
 |---|---:|---:|
-| workstation | 39.9 % | 35.0 % |
-| gpu-server | 24.9 % | 26.2 % |
-| mini-pc | 17.6 % | 17.5 % |
-| cpu-server | 8.4 % | 10.0 % |
-| old-pc | 7.6 % | 8.7 % |
-| old-server | 1.7 % | 2.5 % |
+| workstation | 39.3 % | 34.8 % |
+| gpu-server | 24.6 % | 26.1 % |
+| mini-pc | 17.3 % | 17.4 % |
+| cpu-server | 8.6 % | 10.3 % |
+| old-pc | 8.6 % | 8.7 % |
+| old-server | 1.6 % | 2.6 % |
 
 The slowest devices earn a little less than their share, because fixed costs weigh more on them. No device is left out.
 
@@ -172,10 +178,10 @@ farmed by a big operator splitting itself:
 | Cap per coldkey | coldkeys are free |
 
 With linear pay and the same planner (`tests/test_planner.py`, demo network): the workstation split
-into two half-speed hotkeys sharing its memory earns 15.0 % instead of 39.9 %; 29.6 % if each of them
-claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 37.5 % split
-into three; announcing itself 2× slower earns 17.4 %; the CPU server announcing itself 2× slower earns 4.8 %
-instead of 8.4 %.
+into two half-speed hotkeys sharing its memory earns 16.5 % instead of 39.3 %; 30.9 % if each of them
+claims all of its memory (weights are memory-mapped, so both can hold the same copy), and 31.9 % split
+into three; announcing itself 2× slower earns 19.8 %; the CPU server announcing itself 2× slower earns 4.9 %
+instead of 8.6 %.
 
 ## 4. Verification (Q6)
 
@@ -184,21 +190,29 @@ the numbers go through it. Between two machines with a direct link ([ARCHITECTUR
 declare a digest of them, and show the numbers themselves when the request is drawn: two digests that disagree close the link, and a
 machine whose numbers do not match its digest, or that does not show them, loses the pay that was waiting and is on probation again.
 
-- **What is replayed.** One miner's shard over a whole request, recomputed on the validator's CPU
-  from the exact inputs the validator sent it. Hidden-state shards: relative error of every call; the request's median
-  and all its calls but a few (2, plus 1 in 32) must be within 8 %, and no call beyond 30 %.
-  Last shard (it returns the top-20 next tokens and their logits): 32 consecutive words of the answer, drawn at
-  random: its top token within 0.5 logit of the best, every logit within 2.0, the median error within 0.6, and no word
-  left out that is better than the last one returned by more than 2.0. What
-  followed a draft that was refused is not judged: nothing came out of it.
-- **What it costs.** The miner computed the text pass by pass; the auditor, which knows all of it, computes it in one go.
-  One copy of the model does for every miner: it switches from a range of layers to another in 0.4 ms. An audit of 8 layers
-  over 284 tokens takes 240 ms on two CPU cores of a MacBook Air (4.2 audits per second; 27 on its GPU), half of what it
-  took pass by pass.
+- **One layer, drawn after the work.** A machine with 30 layers of DeepSeek V4 Pro holds 425 GB: the validator could not compute all
+  of them again for each audit. So while it serves, a machine keeps what it had between its layers: 32 sums of groups of the numbers
+  for every token, and the numbers themselves for the first 32 tokens of a text, then one in 8. It tells one digest of all this with
+  each answer. When one of its requests is drawn, the validator picks one of its layers at random, each with as many chances as it
+  is paid, and only then asks what went into this layer and what came out. The digest was told before anybody knew which layer it
+  would be, so nothing can be arranged afterwards. Whoever skips a share of its layers is caught with that probability at least,
+  for the price of one layer: 14 GB to read instead of 425.
+- **What is compared.** The validator needs what went into the layer for every token. For those whose numbers the machine kept, it takes
+  them as they were told. For the others, the machine computes the text again up to this layer, from what it had received, between two
+  passes of its other requests, and the result must match the sums it told when it served. The validator then computes the layer
+  on its CPU: the numbers told after it are judged one by one, the sums of all the tokens as well. For the last layer it judges the
+  answer itself (the 20 likeliest next tokens and their scores): 32 consecutive words drawn at random, and up to 32 of those whose input it
+  knows exactly. What followed a draft that was refused is not judged: nothing came out of it.
+- **What it costs.** The machine computed the text pass by pass; the auditor, which knows all of it, computes it in one go. One copy of
+  the model does for every machine: it switches from a layer to another in 0.4 ms. An audit of 8 layers of Qwen3.5-0.8B over 284
+  tokens took 240 ms on two CPU cores of a MacBook Air; one of a single layer takes an eighth of it. For the machine, keeping what
+  it had between 15 layers adds about 1 ms to a pass of 8 requests (measured on the small model, not yet on a giant). The memory
+  that this takes, 8 MB for each request and layer of DeepSeek V4 Pro, where a layer weighs 14 GB, is counted by the planner.
+- **A client that cannot do it** (older ones, the phone app) is checked on all its layers at once.
 - **Large errors are a failure.** Different chips give slightly different numbers (Metal GPU vs CPU
   reference), and an honest device is very rarely further off on one call. Over 28,500 calls:
 
-  | Shard | Honest miner, worst case | Threshold |
+  | What is judged | Honest miner, worst case | Threshold |
   |---|---|---|
   | Hidden states (median relative error per request) | 2–3 % | 8 % |
   | Hidden states (one call) | 12 %, about 1 call in 8,000 above 8 % | 8 % but for a few calls, 30 % for any |
@@ -211,15 +225,17 @@ machine whose numbers do not match its digest, or that does not show them, loses
   the error tells them apart. Its shape does: **wrong weights push every token the same way, a chip rounds each token its
   own way.** So the auditor measures the error that all the tokens of a text have in common (tokens that look alike are
   left out: a chip rounds them alike). For a last shard, which returns scores, it measures how much they are scattered around the right
-  ones. On 100 questions of the validator, for 15 cuts of the model (`scripts/calibrate_audit.py`):
+  ones. On 60 questions of the validator, for 15 cuts of the model (`scripts/calibrate_audit.py`), one layer drawn each time:
 
-  | For 99 audits of 100 | Limit | Honest devices, at most | 6 bits, at least | 5 bits, at least | 4 bits, at least |
+  | In 99 audits of 100 | Limit | Honest devices, at most | 6 bits, at least | 5 bits, at least | 4 bits, at least |
   |---|---:|---:|---:|---:|---:|
-  | Error in common, several layers | 0.9 % | 0.59 % | 1.03 % | 1.73 % | by its size |
-  | Error in common, a single layer | 0.25 % | 0.03 % | 0.48 % | 0.75 % | 2.11 % |
-  | Scatter of the scores, last layer alone | 0.048 | 0.030 | 0.059 | 0.077 | 0.171 |
-  | Scatter of the scores, whole model | 0.117 | 0.084 | 0.143 | 0.250 | by its size |
-  | **Audits passed** | | **all 4,500** | **1.1 %** | **0.7 %** | **0.1 %** |
+  | Error in common, on the numbers told | 0.25 % | 0.09 % | 0.33 % | 0.67 % | 1.6 % |
+  | Scatter of the scores, last layer | 0.038 | 0.031 | 0.045 | 0.072 | 0.170 |
+  | **Audits passed** | | **all 1,800** | **3.0 %** | **0.9 %** | **0.1 %** |
+  | The same, with the right weights kept to show its work | | | **0.4 %** | **0.1 %** | **0.1 %** |
+
+  The sums told of every token have their own limit, 0.4 % (honest devices: 0.09 % at most). They are there for a machine that
+  would compute well only the tokens whose numbers it shows (§7.8). Two passes in a row with 6-bit weights: one time in a thousand.
 - **A small error is a doubt, two in a row are a failure.** In doubt, nothing is paid until another audit has passed. The
   second time in a row, it is a failure like the others, but only on a question of the validator: nobody can write a text
   that gets honest devices banned. Those we tried (a word repeated 900 times, words at random, line breaks, emojis,
@@ -280,6 +296,10 @@ brackets are its own tests.
 | Run weights only a little lighter (6-bit, 5-bit) | The error that all the tokens share: a doubt, and a failure the second time in a row (§4) | `tests/test_audit.py`, `tests/test_attacks.py` (`frame`) |
 | Forget the start of a long text, to save memory | Hidden states off by more than 8 % | `tests/test_audit.py` |
 | Compute the scores of the most common words only | A word left out may not beat the last one returned by more than 2 logits: one audit catches every shortlist of 65,000 words, and 73 % of those of 131,000 (of 248,000) | `tests/test_audit.py` |
+| Run lighter weights to answer, and keep the right ones to show its work | What a machine had is told while it serves: what it computes again does not match it | `tests/test_one_layer.py`, `scripts/calibrate_audit.py` |
+| Arrange what it shows, so that it matches the sums it told | The numbers themselves were told for one token in 8: what went into a layer and what came out can no longer be moved | `tests/test_links.py`, `tests/test_one_layer.py` |
+| Take away the shift that lighter weights are known to give | It depends on the text: once a fixed shift was removed, 91 audits of 6-bit weights out of 91 were still in doubt. A heavier correction, learned on 80,000 words, passes one audit in three ([MEASURES.md](MEASURES.md), section 6): not enough, since two doubts in a row are a failure | `tests/test_audit.py` |
+| Refuse to show its work, or say that it lost it | Never paid for anything unchecked, and on probation again | `tests/test_one_layer.py` |
 | Two neighbours help each other: one computes nothing, the other has the right numbers from elsewhere | Each shard is replayed alone, on the inputs the validator itself sent: both are caught | `tests/test_audit.py` |
 | Cheat from the first request, or rotate identities | Unpaid probation, 3 audits in a row; the ban doubles at each failure, and stays after a restart of the validator | `tests/test_attacks.py` (`rotate`, `come_back`) |
 | Behave well, then cheat, or cheat on a fraction of the work | Drawn after the fact among all the work since the last audit: caught with at least the probability of the fraction; one failure wipes score and pending | `tests/test_draw.py`, `tests/test_subnet.py` |
@@ -296,8 +316,8 @@ brackets are its own tests.
 | Read on the public page what other people ask | Only the operator's own computer gets the text of a question and of its answer; everyone else sees that there is one | `tests/test_api.py` |
 | Ask, and leave before the answer | It stops at once; the devices are owed what they made | `tests/test_api.py` |
 | Answers known by heart: identical questions, or our validation questions, whose list is public | A line is never paid for more passes than its devices proved they can compute | `tests/test_attacks.py` (`known_answers`) |
-| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −62 %, −26 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | `tests/test_planner.py` |
-| Look slower than it is | It gets fewer layers and earns less (Pi faking 2× slower: 4.8 % instead of 8.4 %) | `tests/test_planner.py` |
+| Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −58 %, −21 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | `tests/test_planner.py` |
+| Look slower than it is | It gets fewer layers and earns less (a CPU server faking 2× slower: 4.9 % instead of 8.6 %) | `tests/test_planner.py` |
 | Look faster than it is: slow down once in place, report small times, come back to be measured again | The validator's own clock; the speed in service counts, and is remembered for an hour | `tests/test_attacks.py` (`look_fast`), `tests/test_assign.py` |
 | Claim more memory than it has | It fails to load, earns nothing, and waits longer each time | `tests/test_attacks.py` (`lie_about_memory`) |
 | Slow down a line of small devices, to harm them | A line below 0.8 × the speed its plan promised, for 10 s, is cut again | `tests/test_attacks.py` (`slow_a_line`) |
@@ -322,8 +342,10 @@ changed gets around it; the limit on the pay does not care).
 
 | Parameter | Value | Why |
 |---|---|---|
-| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 128 | requests a line carries at once, at least and at most; one is always free for a user |
+| `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 128 | requests a machine always has room for, and the most a line carries; one is always free for a user |
 | `CROWD` | 2 | a pass on a full line takes at most this many times what it takes alone: beyond, more requests only make everybody wait |
+| `ENOUGH` | 0.9 | a short line of large machines carries as few requests as make this share of what 8 make |
+| `DRAFTED`, `REST` | 2.1, 16 passes | words that a pass with drafts brings: they must be worth more than the time they take from the line. A request whose drafts were not goes without for this long |
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |
 | `O_MS`, `WAIT` | 0.8 ms, 0.25 | fixed cost of a hop, and share of the batch under way that a pass waits for: they fit 288 runs of lines (§2) |
 | `VALIDATION_TOKENS` | 64 | long enough to fill a line, short enough to vary prompts |
@@ -334,7 +356,11 @@ changed gets around it; the limit on the pay does not care).
 | `PROBATION` | 3 audits in a row, unpaid | entry price of a new identity |
 | `--ban` | 600 s × 2^(failures − 1) | repeat offenders are excluded for longer and longer |
 | `TOL_HIDDEN`, `TOL_SPIKE`, `TOL_TOP1_GAP`, `TOL_LOGIT`, `TOL_LOGIT_MEDIAN` | 8 %, 30 % for a few calls, 0.5, 2.0, 0.6 | far beyond the honest worst case (§4) |
-| `LIGHT_SHARED`, `LIGHT_SPREAD` | 0.9 % (0.25 % for one layer), 0.045 + 0.003 per layer | between honest devices and 6-bit weights (§4) |
+| `LIGHT_SHARED`, `LIGHT_SPREAD` | 0.9 % (0.25 % for one layer), 0.045 + 0.003 per layer (0.038 for a single one) | between honest devices and 6-bit weights (§4) |
+| `LIGHT_SUMS` | 0.4 % | the same for the sums told of every token |
+| `SUMS` | 32 | sums told of every token between two layers: enough to see lighter weights in them, and 900 times less than the numbers of DeepSeek V4 Pro |
+| `KEPT_S` | 10 s | how long a machine keeps what it had after the end of a request that was not drawn |
+| `AHEAD` | 3 | audits prepared at once: one is computed while machines show their work for the next ones |
 | `SURE` | 2 × `LIGHT_SHARED` | beyond, no doubt is left: a failure at once |
 | `DROPS`, `RETRY_S` | 2 in an hour, 60 s | how often a device may let its line down before it waits, and the first wait, which doubles |
 | `STINT_MS` | 5 s of work | what it takes to measure a device in service: much shorter, and the network's jitter shows |
@@ -363,20 +389,22 @@ changed gets around it; the limit on the pay does not care).
 4. **The validator relays every activation of the machines that cannot be reached** (`--port` opens a machine to its
    neighbours, which then hand it their states directly, [ARCHITECTURE.md](ARCHITECTURE.md)). One process on one core of a MacBook Air relays the hops of
    about 575 devices at full load (measured: 18,400 hops per second, a device makes 32), so a region is 500
-   devices at most, and a million devices need 2,000 such processes. Each token written costs about 11 KB of
-   traffic at the relay: nothing on a server with a flat rate, a lot at the price of cloud egress.
-5. **Big operators earn their verified compute share** (40 % on the demo). This is deliberate: any
+   devices at most, and a hundred thousand machines need 200 such processes at least. Each token of the small model costs about
+   11 KB of traffic at the relay: nothing on a server with a flat rate, a lot at the price of cloud egress.
+5. **Big operators earn their verified compute share** (39 % on the demo). This is deliberate: any
    rule that gives them less is beaten by splitting.
 6. **256 UIDs per subnet.** Until pools exist (one hotkey, several devices, a ledger per device),
    pruning removes the lowest-earning, so the smallest, devices first.
 7. **A user alone lowers the pay of a line by up to 17 %** (§3): the devices wait for the passes of the user, and
    validation cannot fill every gap. Letting validation make users wait longer would give it back, at their expense.
-8. **Two sets of weights.** Our validation questions are drawn from a public list. A device that recognises them could answer
-   those with the right weights, and users with 6-bit ones. It gains little: it needs the memory of both, to read weights a
-   fifth lighter, on users' questions only. Each time one of those is drawn, its pay waits for the next audit. Questions
-   written by the model itself would close this.
+8. **Two sets of weights.** A machine that holds the right weights and lighter ones could use the first only for the tokens whose
+   numbers it tells. Only the sums of the other tokens can betray it: an audit of such a machine ends in a doubt or a failure 43 times
+   of 100 with 6-bit weights, 64 with 5, 72 with 4. It needs the memory of both, which is what lighter weights were meant to save.
+   It could also recognise our validation questions, which are drawn from a public list, answer those with the right weights, and
+   users with the lighter ones. Each time a request of a user is drawn, its pay waits for the next audit. Questions written by
+   the model itself would close this second way.
 9. **Chips we have not measured.** The limits on small errors come from an Apple GPU, an Apple processor, and that
-   processor running the engine as it is built for a Raspberry Pi 5. On an NVIDIA or an AMD card,
+   processor running the engine as it is built for a small Arm computer. On an NVIDIA or an AMD card,
    `scripts/calibrate_audit.py` must say first that an honest one is not taken for a cheater.
    **A decision gives the auditor one word to check**, not 32, on the last machine of a line. Its layers are checked on the
    whole text like the others, and its other work is in the same draw.

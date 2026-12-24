@@ -1,5 +1,5 @@
 // What a word meets in each machine of the line: a small drawing per stop, moved by the time. The figures come from giants.js.
-import {MODELS, fits, read, size} from "./giants.js";
+import {HOP, MODELS, fits, read, size} from "./giants.js";
 import {KIND, clamp, rnd, smooth} from "./world.js";
 
 const css = ([r, g, b], a = 1) => `rgba(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0},${a})`;
@@ -27,7 +27,7 @@ export function drawings(kinds, layers) {
       for (const i of on) { g.beginPath(); g.arc((i % 56 + 0.4) * s, (Math.floor(i / 56) + 0.4) * s, s * (0.6 + age * 1.6), 0, 7); g.stroke(); }
     },
     (g, w, h, t) => {  // the memory: a square is one GB, those that this word needs light up as they are read
-      const n = size(m), need = read(m, 1) / n, round = Math.floor(t / 2.6), head = (t / 2.6 % 1) * 1.25;
+      const n = size(m), need = read(m) / n, round = Math.floor(t / 2.6), head = (t / 2.6 % 1) * 1.25;
       cells(g, w, h, 80, Math.ceil(n / 80), (i) => i >= n ? null : rnd(i + round * 17) < need && i / n < head ? (head - i / n < 0.06 ? TEXT : GOLD) : DIM);
     },
     (g, w, h, t) => {  // the layers, by machine: this one holds a single layer
@@ -40,17 +40,16 @@ export function drawings(kinds, layers) {
       for (const [x, c] of [[x0, KIND.mini], [x1, KIND.studio]]) { g.fillStyle = css(c); g.fillRect(x - 18, y - 18, 36, 36); }
       const p = (f) => [(1 - f) ** 2 * x0 + 2 * f * (1 - f) * w / 2 + f * f * x1, (1 - f) ** 2 * y + 2 * f * (1 - f) * (y - top * 1.5) + f * f * y];
       for (let j = 0; j < 14; j++) { const f = at - j * 0.014; if (f > 0 && at < 1) { const [x, yy] = p(f); g.fillStyle = `rgba(237,190,79,${(1 - j / 14) ** 2})`; g.beginPath(); g.arc(x, yy, 9 - j * 0.45, 0, 7); g.fill(); } }
-      font(g, 21); g.fillStyle = TEXT; g.textAlign = "center"; g.fillText(`${Math.round(18 * at)} ms`, w / 2, y + 8);
+      font(g, 21); g.fillStyle = TEXT; g.textAlign = "center"; g.fillText(`${Math.round(HOP * at)} ms`, w / 2, y + 8);
     },
-    (g, w, h, t) => {  // guesses, checked together
-      const rounds = [["could", "have", "written", "this", "that"], ["written", "this", "answer", "all", "by"], ["this", "alone", "today", "with", "it"]], good = [3, 1, 1], r = Math.floor(t / 2.4) % 3, k = t / 2.4 % 1;
-      const s = (w - 4 * 8) / 5; g.textAlign = "center";
-      rounds[r].forEach((word, i) => {
-        const shown = clamp(k * 9 - i * 0.7), done = k > 0.52, ok = i <= good[r], x = i * (s + 8), y = h / 2 - 27;
-        g.globalAlpha = shown * (done && !ok ? 0.55 : 1); g.fillStyle = i === 0 || done && ok ? GOLD : "#1C3353"; g.beginPath(); g.roundRect(x, y, s, 54, 10); g.fill();
-        font(g, Math.min(21, s / 3.6)); g.fillStyle = i === 0 || done && ok ? "#0B1524" : TEXT; g.fillText(word, x + s / 2, y + 28);
-        if (done && !ok) { g.strokeStyle = RED; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 10, y + 28); g.lineTo(x + 10 + (s - 20) * clamp((k - 0.52) * 9), y + 28); g.stroke(); }
-      }); g.globalAlpha = 1;
+    (g, w, h, t) => {  // the words of other people, spread along the line: every machine works for someone. Yours is gold
+      const n = kinds.length, s = w / n, many = 46;
+      kinds.forEach((kind, k) => { g.fillStyle = css(KIND[kind], 0.24); g.beginPath(); g.roundRect(k * s + 3, h * 0.06, s - 6, h * 0.88, 8); g.fill(); });
+      for (let j = many; j >= 0; j--) {  // a word waits in its machine, then jumps to the next one
+        const at = (rnd(j * 1.7) * n + t * 0.75) % n, i = Math.floor(at), x = (i + 0.2 + 0.6 * rnd(j * 2.9)) * s + smooth(clamp((at - i - 0.7) / 0.3)) * s, y = h * (0.14 + 0.72 * rnd(j * 4.3)), mine = j === 0;
+        if (x > w) continue;
+        g.fillStyle = mine ? GOLD : "#8FA6C4"; g.beginPath(); g.arc(x, mine ? h / 2 : y, mine ? 9 : 3.6, 0, 7); g.fill();
+      }
     },
     (g, w, h, t) => {  // the same work done twice: the machine, then the validator over it
       const head = clamp(t / 3 % 1 * 1.3) * w, wave = (x) => h / 2 + (Math.sin(x * 0.05 + 1) * 0.5 + Math.sin(x * 0.021) * 0.6 + Math.sin(x * 0.13) * 0.25) * h * 0.3;

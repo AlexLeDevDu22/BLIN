@@ -43,6 +43,8 @@ struct blin_engine {
     std::vector<blin_seq> seqs;
     std::vector<std::vector<float>> out;  // results, one per job
     std::vector<std::vector<float>> hid;  // hidden states of the tokens of a job, for the draft head
+    int w_marks = 0, w_told = 0;          // numbers told of each token at the marks, and of some tokens on top of their sums
+    std::vector<std::vector<float>> seen, told;  // what crossed them, one per job; with sums, the numbers themselves of some tokens
 
     std::vector<int32_t> tok;
     std::vector<float> rows;
@@ -141,6 +143,24 @@ static void describe(blin_engine * e, int l0, int l1) {
         const int n = blin_parts(e, gives, parts.data(), (int) parts.size());
         for (int i = 0; i < n; ++i) (gives ? f.w_out : f.w_in) += parts[i].width;
     }
+}
+
+int blin_mark(const blin_engine * e, int i, blin_part * parts, int cap) {
+    std::vector<llama_blin_part> all(llama_blin_marked(e->ctx, i, nullptr, 0));
+    llama_blin_marked(e->ctx, i, all.data(), (int) all.size());
+    return copy_parts(all, parts, cap);
+}
+
+int blin_marks(blin_engine * e, const int * layers, int n, int sums) {
+    e->w_marks = e->w_told = 0;
+    if (!llama_blin_set_marks(e->ctx, layers, n, sums)) return 0;
+    std::vector<blin_part> parts(256);
+    for (int i = 0; i < n; ++i) {
+        const int k = blin_mark(e, i, parts.data(), (int) parts.size());
+        for (int j = 0; j < k; ++j) e->w_marks += sums && parts[j].width % sums == 0 ? sums : parts[j].width;
+        for (int j = 0; j < k && sums; ++j) e->w_told += parts[j].width;
+    }
+    return 1;
 }
 
 blin_engine * blin_open(const char * gguf, int l0, int l1, int n_ctx, int n_gpu_layers, int threads, int n_seq, int use_mmap,
@@ -263,6 +283,7 @@ int blin_layers(blin_engine * e, int l0, int l1) {
     if (l0 >= l1 || l0 < 0 || l1 > f.n_layer || (!plans && (l0 < e->l0 || l1 > e->l1))) return 0;
     for (int s = 0; s < (int) e->seqs.size(); ++s) forget(e, s);
     if (l0 == f.l0 && l1 == f.l1) return 1;
+    e->w_marks = e->w_told = 0;
     if (!llama_blin_set_layers(e->ctx, l0, l1)) return 0;
     describe(e, l0, l1);
     return 1;
@@ -467,6 +488,8 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
     const blin_info & f = e->info;
     e->out.resize(std::max((size_t) n_jobs, e->out.size()));
     e->hid.resize(e->out.size());
+    e->seen.resize(e->out.size());
+    e->told.resize(e->out.size());
     std::vector<char> seen(e->seqs.size(), 0);
     for (int j = 0; j < n_jobs; ++j) {
         blin_job & b = jobs[j];
@@ -475,6 +498,8 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
         b.error = check_job(e, b);
         if (!b.error && seen[b.seq]++) b.error = "a sequence can only be once in a pass";
         if (!b.error) b.error = go_to(e, b.seq, b.pos);
+        e->seen[j].clear();
+        e->told[j].clear();
     }
 
     // Sequences of one length are computed together. llama.cpp would cut the others in several batches, and could then
@@ -538,6 +563,11 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
             };
             if (!f.last)                       copy(llama_blin_get_output(e->ctx), f.w_out, e->out[p.job]);
             else if (b.out == 's' && e->mtp)   copy(llama_get_embeddings_nextn(e->ctx), e->n_state, e->hid[p.job]);
+            if (e->w_marks) copy(llama_blin_get_marks(e->ctx), e->w_marks, e->seen[p.job]);
+            for (int i = 0; i < p.n && e->w_told; ++i) {
+                const float * row = llama_blin_get_told(e->ctx, p.at + i);
+                if (row) e->told[p.job].insert(e->told[p.job].end(), row, row + e->w_told);
+            }
             for (int i = 0; i < p.n; ++i) {
                 if (!e->want[p.at + i]) continue;
                 const float * l = llama_get_logits_ith(e->ctx, p.at + i);
@@ -607,8 +637,11 @@ void blin_run(blin_engine * e, blin_job * jobs, int n_jobs) {
         y.insert(y.end(), t.got.begin(), t.got.end());
     }
     for (int j = 0; j < n_jobs; ++j) {
+        e->seen[j].insert(e->seen[j].end(), e->told[j].begin(), e->told[j].end());
         jobs[j].y   = jobs[j].error ? nullptr : e->out[j].data();
         jobs[j].n_y = jobs[j].error ? 0 : e->out[j].size();
+        jobs[j].marks   = e->seen[j].data();
+        jobs[j].n_marks = jobs[j].error ? 0 : e->seen[j].size();
     }
 }
 

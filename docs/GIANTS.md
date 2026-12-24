@@ -1,84 +1,93 @@
-# The giants: the largest open models on a line of big machines
+# The giants: the largest open models on a line of large machines
 
-BLIN is made for models that no single machine can hold. This page says how large they are, how many machines each one
-needs, and what a network of thousands of machines would give. **These are calculations.** What we have measured so far, on
-small models and small devices, is in [MEASURES.md](MEASURES.md) and [PERFORMANCE.md](PERFORMANCE.md).
-
-The formula is in one file, [`site/public/giants.js`](../site/public/giants.js): the website uses it, and
-`tests/test_site.py` checks that this page and the website say what it gives.
+BLIN is made for models that no single machine can hold. This page says how large they are, how many machines each one needs,
+and what a network of thousands of machines gives. **The sizes are read in the published files. The networks are simulated**: the
+planner is the one that runs in BLIN, the machines are not real. What we have measured so far is in [MEASURES.md](MEASURES.md) and
+[PERFORMANCE.md](PERFORMANCE.md).
 
 ## The models
 
-Sizes of the files published by their authors on Hugging Face, read on 22 December 2026.
+What our engine reads in the header of the files that their makers publish on Hugging Face (`scripts/giants.py`, 23 December 2026):
 
-| Model | Parameters | Used by one token | Files | Layers |
-|---|---|---|---|---|
-| [Kimi K3.1 Pro](https://huggingface.co/moonshotai/Kimi-K3.1-Pro) | 2.78 trillion | 104 billion | 1,561 GB | 93 |
-| [DeepSeek V4 Pro](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | 1.6 trillion | 49 billion | 865 GB | 61 |
-| [GLM 5.3](https://huggingface.co/zai-org/GLM-5.3) | 753 billion | 51 billion | 756 GB | 78 |
+| Model | Parameters | Used by one word | Weighs | Read for one word | Layers |
+|---|---|---|---|---|---|
+| [Kimi K3.1 Pro](https://huggingface.co/moonshotai/Kimi-K3.1-Pro) | 2.78 trillion | 104 billion | 1,560 GB | 135 GB | 93 |
+| [DeepSeek V4 Pro](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | 1.6 trillion | 49 billion | 865 GB | 38 GB | 61 |
+| [GLM 5.3](https://huggingface.co/zai-org/GLM-5.3) | 753 billion | 40 billion | 803 GB | 42 GB | 78 |
 
-They are **mixtures of experts**: a token uses a few percent of the weights. This is what makes them fit for BLIN. Memory
-decides how many machines are needed, and a machine that holds a part of the model has little to compute for each token.
+GLM 5.3 is counted in 8 bits. They are **mixtures of experts**: a word wakes a few percent of the weights. This is what makes them fit
+for BLIN. Memory decides how many machines are needed, and each of these machines has little to compute for a word.
 
 ## How many machines hold them
 
-A machine keeps a tenth of its memory for itself and for the conversations.
+A machine lends nine tenths of its memory. A layer is not cut in two.
 
 | One kind of machine | Memory speed | Kimi K3.1 Pro | DeepSeek V4 Pro | GLM 5.3 |
 |---|---|---|---|---|
 | 512 GB workstation (Mac Studio M5 Ultra) | 1,200 GB/s | 4 | 2 | 2 |
 | 128 GB AI mini PC (DGX Spark) | 273 GB/s | 16 | 8 | 8 |
-| 96 GB GPU workstation (RTX PRO 6000) | 1,792 GB/s | 19 | 11 | 9 |
+| 96 GB GPU workstation (RTX PRO 6000) | 1,792 GB/s | 19 | 11 | 10 |
 | 32 GB gaming PC (RTX 5090) | 1,792 GB/s | 93 | 31 | 39 |
 
 A real line mixes them. The planner gives each machine the layers that it can hold and compute in time.
 
 ## What a network gives
 
-Three machines in ten are 512 GB workstations, four are GPU workstations and three are AI mini PCs (an assumption). They all
-serve the same model.
+Machines spread over the Earth where people live: three in ten are 512 GB workstations, four have a 96 GB card, three are AI mini
+PCs (an assumption). They all serve the same model. BLIN's planner makes the lines of each region, with direct links between neighbours.
 
-| Machines | Model | Copies awake | People answered at once | Tokens a day |
-|---|---|---|---|---|
-| 1,000 | Kimi K3.1 Pro | 114 | 1,630 | 565 million |
-| 10,000 | Kimi K3.1 Pro | 1,147 | 15,400 | 5.7 billion |
-| 10,000 | DeepSeek V4 Pro | 2,238 | 16,200 | 12 billion |
-| 100,000 | Kimi K3.1 Pro | 11,480 | 144,000 | 57 billion |
-| 100,000 | DeepSeek V4 Pro | 22,386 | 151,000 | 123 billion |
+| Machines | Model | Copies awake | People answered at once | Tokens a day | Each person, network full: tokens/s | A person alone: tokens/s |
+|---|---|---|---|---|---|---|
+| 1,000 | Kimi K3.1 Pro | 105 | 2,590 | 165 million | 1.4 | 3.4 |
+| 1,000 | DeepSeek V4 Pro | 203 | 5,820 | 774 million | 2.8 | 13.0 |
+| 1,000 | GLM 5.3 | 213 | 5,700 | 722 million | 2.4 | 12.4 |
+| 10,000 | Kimi K3.1 Pro | 1,025 | 22,500 | 1.67 billion | 1.7 | 3.9 |
+| 10,000 | DeepSeek V4 Pro | 2,037 | 46,300 | 7.74 billion | 3.2 | 17.0 |
+| 10,000 | GLM 5.3 | 2,118 | 40,800 | 7.1 billion | 3.3 | 15.0 |
+| 100,000 | Kimi K3.1 Pro | 10,414 | 228,000 | 17.9 billion | 1.7 | 4.1 |
+| 100,000 | DeepSeek V4 Pro | 20,190 | 403,000 | 76.7 billion | 3.7 | 17.7 |
+| 100,000 | GLM 5.3 | 21,184 | 320,000 | 69.5 billion | 4.7 | 16.6 |
 
-One person then reads about 4 tokens per second from Kimi K3.1 Pro and 9 from DeepSeek V4 Pro; people read at about 5. On a
-line of 512 GB workstations only, it is 6 and 13.
+- **A larger network is faster for everyone**, because neighbours are closer: from one machine to the next, a word of Kimi K3.1 Pro travels
+  28 ms among 1,000 machines and 12 ms among 100,000.
+- **The network is made to serve many people, not one very fast.** While a machine works on the word of one person, the others work for others.
+  People read about 5 tokens per second.
+- **DeepSeek V4 Pro gives the most**: it reads 3.5 times less than Kimi K3.1 Pro for a word.
 
-## The formula
+To make this table: `uv run python scripts/scale.py world --model kimi-k3.1-pro glm-5.3 deepseek-v4-pro --devices 100 1000 10000 100000`.
 
-For each pass, a machine:
+## How it is counted
 
-1. **reads the weights** of its layers that the tokens of the pass need, at 55 % of its memory speed. A token chooses 16
-   experts of 896 in each layer of Kimi K3.1 Pro; the tokens of a pass choose different ones, so a pass of five tokens reads
-   240 GB in all, where one token would read 141;
-2. **computes**, at 55 % of its speed in single precision;
-3. **sends the result to the next machine**: half a round trip in the network, plus 2 ms. The round trip comes from our simulation
-   of the Earth ([ARCHITECTURE.md](ARCHITECTURE.md), section 10): 39 ms with 1,000 machines, 32 ms with 10,000.
+1. **The model.** What each layer weighs, what it reads for a word, and what crosses each cut come from the header of the published file.
+2. **The time of a layer.** We timed layers of DeepSeek V4 Flash at their true size on the chip of an M5 ([MEASURES.md](MEASURES.md) §12).
+   Another machine takes as much more or less time as its memory is slower or faster. We count 70 % of the speed that its maker gives.
+3. **The network.** 0.032 ms of round trip per km up to 1,000 km, then the speed of light in a fibre that makes detours, and 1 to 6 ms for each
+   machine to reach the internet. Uploads of 50 to 1,000 Mbit/s.
+4. **The lines.** BLIN's planner makes them, region by region. The validator's own code then runs one region of 40 machines on a virtual
+   clock, answers included; what it makes of the planner's promise gives the last three columns.
 
-A pass carries five tokens: the current one and four drafts, guessed by a small model. The giant checks them together. We
-count **2.9 tokens kept per pass**, the lowest result among the eight tests published for
-[a draft trained for Kimi K3.1 Pro](https://huggingface.co/Inferact/Kimi-K3.1-Pro-DSpark).
-
-While a machine works on one pass, the others work on the passes of other people: the slowest machine of the line sets how many
-people it serves.
+**Drafts.** DeepSeek V4 Pro and GLM 5.3 have a layer that guesses the next words; Kimi K3.1 Pro has none. A line that waits for the network
+gains from them: the guesses travel together. A full line does not: in a mixture of experts, three words wake three times the experts and cost
+2.4 times one, for 2.1 words kept. So a line guesses when it has time to spare, and stops when it is full.
 
 ## What could make it wrong
 
-- **Not run at full size yet.** The engine cuts these models without changing a bit, checked on tiny models with their exact
-  structure and random weights ([MEASURES.md](MEASURES.md), section 12). The real weights so far: 0.8 billion parameters.
-- **Direct links between machines** are assumed. Today every step goes through the validator, which doubles the wait.
-- **The first word is not counted**: a long question has to cross the line too.
-- **Everyone does not ask at the same time.** The figures are those of a full network.
+- **No giant has run on BLIN yet.** The engine cuts these models without changing a bit, checked on tiny models with their exact structure
+  and random weights. The largest real weights so far: 0.8 billion parameters. This is the next step.
+- **The speed of large cards is an assumption**, as is the share of each kind of machine.
+- **How often the guesses are right** is measured on our small model, not on these.
+- **Direct links** have run between computers of one network, not yet between cities.
+- **Everyone does not ask at the same time.** "People answered at once" is a full network.
 
-A known point of comparison: Kimi K2 Thinking (1 trillion parameters) was
-[measured at 28.3 tokens per second](https://jeffgeerling.com/blog/2025/15-tb-vram-on-mac-studio-rdma-over-thunderbolt-5) on four
-Mac Studios in one room, joined by cables. They compute each layer together, which needs waits a thousand times shorter than the
-internet's. On the internet the machines take turns, and serve many people instead of one very fast.
+## Others have measured
+
+Giants do answer from machines far apart. These projects have shown it, and their figures are real ones:
+
+- [Lampas](https://pluralis.ai/blog/decentralized-serving-of-1t-models/) (Pluralis): DeepSeek V4 Pro on 11 cards of 96 GB in seven countries of Europe,
+  17.8 tokens per second for one person (median), 12.6 ms from a machine to the next.
+- [Shard](https://github.com/leyten/shard): DeepSeek V4 Flash on six RTX 5090, 30 tokens per second for one person.
+- In one room, joined by cables, four Mac Studios wrote [28.3 tokens per second](https://jeffgeerling.com/blog/2025/15-tb-vram-on-mac-studio-rdma-over-thunderbolt-5)
+  with Kimi K2 Thinking (1 trillion parameters). They compute each layer together, which the internet is too slow for.
 
 Machines: [Mac Studio](https://www.apple.com/mac-studio/specs/), [DGX Spark review](https://www.tomshardware.com/pc-components/gpus/nvidia-dgx-spark-review/2),
 [comparison with the RTX PRO 6000](https://www.digitalapplied.com/blog/dgx-spark-vs-m5-max-vs-rtx-6000-blackwell-local-ai-2026).

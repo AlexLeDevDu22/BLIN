@@ -42,6 +42,7 @@ network is most of a token.** Every entry below attacks one term of these equati
 | A2 | **Layer split by water-filling** under memory limits, from **measured** in-service times, for every choice of the devices that hold the token table and the head | max stage time | equals the exact optimum on all 203 groupings of 6 devices (*measured*) | ✅ |
 | A3 | **Output head as its own unit** (a 248k vocabulary and the drafts cost ~16 layers) | Σ Aᵢ/Bᵢ | chain 31 % faster (*measured*) | ✅ |
 | A4 | **Replicated lines** (data parallel): many lines of the same model, requests spread over them | throughput | linear in lines | ✅ |
+| A11 | **As many requests as a line is good for**, from 2 to 128: until a pass takes twice what it takes alone, and at least 90 % of what eight would make | wait of each user, throughput | DeepSeek V4 Pro on two workstations: four requests instead of eight, a pass of 0.33 s instead of 0.61, for 8 % less in all (*simulated*) | ✅ |
 | A5 | **Lines of neighbours, in the shortest order**: each device is placed on a map of the network by its round trips to a few others; the planner counts the links between the devices it puts together | k·w | with A7, for 100 large machines spread over the world: +19 to +52 % passes per second depending on the model (*simulated*) | ✅ |
 | A6 | **Regions**: a relay near its devices, for 50 at least and 500 at most. A device chooses it by pinging the relays | k·w | 1,000 devices on the Earth, 16 relays instead of one: +41 % tokens, and a user's pass takes 340 ms instead of 482 (*simulated*) | 🔬 one relay runs today; the regions are simulated |
 | A7 | **Direct routing**: hidden states go device → device; the validator keeps the session and samples audits | k·w ≈ halved | DeepSeek V4 Pro on 11 cards: 0.47 → 0.20 s per token (*modeled*). A machine whose neighbour cannot be reached goes on through the validator | ✅ between computers of one network; 🔜 between cities |
@@ -65,6 +66,7 @@ DeepSeek V4 Pro on a fast card does not (0.5 ms).
 | B4 | **Continuous pipelined speculation** (FlowSpec, PipeInfer): while pass j is in the line, the draft already prepares j+1; invalidated work is cancelled | +15 % at most with drafts right 61 % of the time, for a user alone on a line, paid in compute that a full network has not (*modeled*). It grows with better drafts: [Shard](https://github.com/leyten/shard) reports much more with a trained drafter | 🧭 to judge again after H7 |
 | B5 | **Model-free drafting** (prompt lookup): copies what followed the same words earlier in the text; the copy extends the drafts of B2, never replaces them (when they differ, MTP is right 65 % of the time, the copy 10 %) | ×2 on a text to edit, +40 % on an extraction, nothing on a story | ✅ |
 | B6 | **Adaptive draft length**: before each pass, the number of drafts that makes the most tokens per second on this line, from its measured times and the confidence of each draft. Requests computed together draft together: they go on only while one more round is worth its time for the whole group | 27.6 tok/s for a user alone and 163 for a full network; the best of 35 fixed settings for a full network gives 26.0 and 163, the best for a user alone 26.8 and 140: no fixed length is good at both (*simulated*) | ✅ |
+| B7 | **No drafts on a full line of a mixture of experts**: three words cost 1.4 times one in a dense model, but 2.4 times in a mixture of experts, where each wakes its own, and bring 2.1. The planner counts one word per pass there, and the router compares what drafts bring with the time they take from the others | DeepSeek V4 Pro on 40 large machines, 2,000 km: 265 → 337 tok/s for a full network; a user alone keeps the drafts, 14.4 tok/s instead of 11.3 (*simulated*) | ✅ |
 | — | **Accepting drafts that are only plausible** (typical acceptance, judge decoding) | changes the answers, so audits could not tell a cheat from luck | ❌ |
 
 Speculation never changes the answer of the big model (the check keeps only what it would have
@@ -132,7 +134,7 @@ The largest open models are all mixtures of experts: a token reads a few of thei
 |---|---|---|
 | G1 | **Resume after a failure**: the request restarts on another line from the tokens already produced | ✅ |
 | G9 | **Silent devices noticed in seconds**: a network that freezes closes nothing, so each side pings the other every 2 s and leaves it after 5 s without an answer. Found on the real Mac + Raspberry Pi line, whose link froze for 45 s: the validator held the answer 38 s. On `tests/test_silent.py`, a device frozen mid-answer is left after 5.2 s instead of 38.4, the answer ends in 7.5 s instead of 40.8, and the device serves again 5 s after it wakes up (*measured*) | ✅ |
-| G2 | **Cheaper audits with activation commitments** (TOPLOC: hash of the top-k of hidden states, 1000× smaller than the states, checked up to 100× faster than recomputing, robust to GPU non-determinism) | 🧭 A7 did without: a machine drawn for an audit shows what it received, and its neighbours' fingerprints say whether it is true |
+| G2 | **Audits of a single layer, thanks to commitments** (the idea of TOPLOC, pushed further): with each pass, a machine tells a digest of what it had between its layers, sums for every token and the numbers of one in 8. The layer to check is drawn afterwards: an audit of a machine with 30 layers of DeepSeek V4 Pro reads 14 GB instead of 425 (*counted*); smaller errors show in one layer than in many (*measured*, [MEASURES.md](MEASURES.md) §6) | ✅ |
 | G3 | **State replication** for long sessions (KevlarFlow: 20× faster recovery, *published*); cheap with hybrid models (F2) | 🧭 |
 | G4 | **Hedged stages**: a slow device's stage is also sent to a spare when it lags beyond its measured time | 🧭 |
 | G5 | **Audits by replay, paid only after the check**, for a network of any size: the device checked the longest ago first, one request drawn among all its work since ([INCENTIVE.md](INCENTIVE.md) §4) | ✅ |
@@ -154,7 +156,7 @@ of an M5 ([MEASURES.md](MEASURES.md) §12).
 | H4 | **The right multiplication for hundreds of experts**: with 256 experts or more, a few dozen words almost never share one, and the matrix kernel of Apple's GPUs, made for words that do, loses to the simple one | 10 to 30 % on passes of 32 words | ✅ |
 | H5 | **The draft layer of the giants**: DeepSeek V4 and GLM 5.3 come with a layer that guesses the next words. The last machine of a line runs it; the others only compute more words per pass | same words with and without it, same guesses whether the model is cut or not. The makers of drafters publish 3.8 to 5.1 words per pass for GLM 5.3; we count 2.1, what we measure on our small model | ✅ on tiny copies of these models; 🔜 real weights |
 | H6 | **Words taken back in models that see through a window** (Gemma, gpt-oss, Ergo): the memory of the window forgot words that a refused guess brings back into sight | was a fault, not a cost: the scores of the next word were off by up to 15 %, now by 0.1 % | ✅ |
-| H7 | **Drafters for the models that have no draft layer** (Kimi K3.1, Ergo): DSpark, published by their makers or others, read the last layers only, so they fit on the last machine | 3.9 words per pass for Kimi (*published*) | 🔜 |
+| H7 | **Drafters for the models that have no draft layer** (Kimi K3.1, Ergo): DSpark, published by their makers or others, read the last layers only, so they fit on the last machine | 3.9 words per pass for Kimi (*published*). But a pass of five words computes four times what one word does: for one person, 0.39 → 0.18 s per word on 19 cards, 0.22 → 0.18 on 4 workstations, and nothing on a full line (*modeled*) | 🔜 |
 
 ## 3. The orchestrator: who does what
 
@@ -186,21 +188,21 @@ experts, on layers of DeepSeek V4 Flash at their true size). Its place on the ne
 5. *If the line breaks or changes*: the answer goes on elsewhere from the words already made (G1).
 
 **Beyond one relay: regions** (A6, simulated). A relay process serves 500 devices at most, near it. Each region runs these
-two loops for itself, so nothing in the network grows with its size: a million devices are 2,097 regions, and a user
-gets the same speed as with a hundred (`scripts/scale.py`, `docs/perf/world.json`).
+two loops for itself, so nothing in the network grows with its size (`scripts/scale.py`, `docs/perf/world.json`,
+[ARCHITECTURE.md](ARCHITECTURE.md) §10).
 
-**What it does not do yet**, in the order we would add it: a small model that drafts for the giants without a draft layer (H7), several
-models at once (F4), several passes of one answer in the line at the same time (B4), the machines of one room as one stage (A8).
+**What it does not do yet**, in the order we would add it: several models at once (F4), a small model that drafts for the giants without
+a draft layer (H7), several passes of one answer in the line at the same time (B4), the machines of one room as one stage (A8).
 
 ## 4. Order of work
 
 Done in December 2026, measured after each step ([PERFORMANCE.md](PERFORMANCE.md)): B2, B5, B6 · D1, C1 · E1, C2, the
-planner · C4 · A9, A10, audits and users at scale · A5, A7 · H1 to H6. Next, by gain for the giants and cost to build:
+planner · C4 · A9, A10, audits and users at scale · A5, A7 · H1 to H6, any model by its name · G2. Next, by gain for the giants and cost to build:
 1. **F1**: a giant with its real weights, on rented cards far from one another.
-2. **H7**: drafters for Kimi K3.1.
-3. **F4**: the model menu.
+2. **F4**: the model menu.
+3. **H7**: drafters for Kimi K3.1.
 4. **A6**: several relays for one validator, each with its region.
-5. **B4, A8, D3, G2 to G4** as the network grows.
+5. **B4, A8, D3, G3, G4** as the network grows.
 
 ## 5. Context
 

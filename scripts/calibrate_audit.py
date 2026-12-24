@@ -1,9 +1,12 @@
 """How often does an audit doubt an honest device, and miss one that runs lighter weights? On the questions that the validator
 itself asks, with the auditor's own code: the limits of blin/audit.py come from here.
 
-    uv run python scripts/calibrate_audit.py [--questions 100] [--weights Q6_K=FILE Q5_K_M=FILE]
+    uv run python scripts/calibrate_audit.py [--questions 100] [--whole] [--only honest] [--weights Q6_K=FILE Q5_K_M=FILE]
 
-Without --weights, the lighter ones are made here, as tests/test_audit.py does.
+An audit replays one of the layers of a device, drawn at random (Validator.piece); with --whole, all of them, as for a device
+that does not keep what it has between its layers. Two cheats keep the right weights as well: "then right" answers with the
+lighter ones, and shows its work with the right ones; "right where told" also has the right ones for the tokens whose numbers
+it tells. Without --weights, the lighter ones are made here, as tests/test_audit.py does.
 """
 
 import argparse
@@ -21,8 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from test_audit import GPU, MODEL, lighter
 
-from blin.audit import LIGHT_SHARED, LIGHT_SPREAD, Auditor
-from blin.engines import MODELS, TOP_K, LlamaCppShard, gguf_path
+from blin.audit import LIGHT_SHARED, LIGHT_SPREAD, LIGHT_SUMS, Auditor, Inside
+from blin.engines import MODELS, TOP_K, LlamaCppShard, gguf_path, sampled
+from blin.links import SUMS
 from blin.validator import PROMPTS, VALIDATION_TOKENS
 from blin.wire import from_bytes, to_bytes
 
@@ -44,11 +48,14 @@ def best(y: np.ndarray) -> np.ndarray:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--questions", type=int, default=100)
+    ap.add_argument("--whole", action="store_true")
+    ap.add_argument("--only", default="", metavar="WORDS", help="the devices whose name has these words")
     ap.add_argument("--weights", nargs="*", default=[], metavar="NAME=FILE")
     a = ap.parse_args()
     right, rng, tmp = gguf_path(MODEL, "Q8_0"), random.Random(1), tempfile.TemporaryDirectory()
     devices = {"honest, GPU": (right, GPU), "honest, CPU": (right, 0)}
-    devices |= {n: (f, GPU) for n, f in (w.split("=") for w in a.weights)} or {f"{b} bits": (lighter(b, tmp.name), GPU) for b in (6, 5, 4)}
+    light = {n: (f, GPU) for n, f in (w.split("=") for w in a.weights)} or {f"{b} bits": (lighter(b, tmp.name), GPU) for b in (6, 5, 4)}
+    devices |= light | ({} if a.whole else {f"{n}, {how}": v for how in ("then right", "right where told") for n, v in light.items()})
 
     # the texts, and what goes in at each cut
     tok, whole, draw = AutoTokenizer.from_pretrained(MODELS[MODEL]["hf"]), LlamaCppShard(right, 0, -1, gpu_layers=GPU), np.random.default_rng(1)
@@ -79,28 +86,66 @@ def main():
     auditor = Auditor(right, threads=4)
     print("| Device | Layers | Passes | In doubt | Caught | What gives it away, 1 % / half / 99 % of the audits | Limit |\n|---|---|---:|---:|---:|---|---:|")
     for name, (path, gpu) in devices.items():
+        if a.only not in name:
+            continue
         t0, shard, total = time.time(), LlamaCppShard(path, 0, -1, gpu_layers=gpu, threads=4), Counter()
+        shows = LlamaCppShard(right, 0, -1, gpu_layers=gpu, threads=4) if "right" in name else shard  # computes the text again
         for l0, l1 in CUTS:
             shard.select(l0, l1)
-            verdicts, found = Counter(), []
+            shows.select(l0, l1)
+            inside = [] if a.whole else list(range(l0 + 1, l1))
+            verdicts, found = Counter(), {"shared": [], "spread": [], "sums": []}
             for start, held in texts:
-                shard.reset(0)
-                x, calls = held[l0], []
+                for e in {shard, shows}:
+                    e.mark(inside, SUMS)
+                    e.reset(0)
+                parts = shard.marks
+                x, calls, seen = held[l0], [], []
                 for at, end in [(0, start)] + [(i, min(i + STEP, len(x))) for i in range(start, len(x), STEP)]:
+                    y = shard.forward(0, at, x[at:end], "h" if l1 < 24 else "a")
+                    seen += shard.seen
+                    if "where told" in name:
+                        z, told = shows.forward(0, at, x[at:end], "h" if l1 < 24 else "a"), sampled(at, end - at) - at
+                        y, seen[-1:] = y.copy(), [(seen[-1][0].copy(), shows.seen[0][1])] if inside else []
+                        y[told] = z[told]
+                        if inside:
+                            seen[-1][0][told] = shows.seen[0][0][told]
                     if l1 < 24:
-                        calls.append((at, x[at:end], "h", wire(shard.forward(0, at, x[at:end], "h")), 0))
+                        calls.append((at, x[at:end], "h", wire(y), 0))
                     else:  # the scores of the first word come with the prompt
-                        rows = best(shard.forward(0, at, x[at:end], "a")[-1 if at == 0 else 0:])
+                        rows = best(y[-1 if at == 0 else 0:])
                         calls += [(0, x[:end], "k", rows[0], 0)] if at == 0 else [(at + i, x[at + i:at + i + 1], "k", y, 0) for i, y in enumerate(rows)]
-                ok, _, seen = auditor.replay(l0, l1, calls)
+                i = rng.randrange(len(inside) + 1)
+                (a0, a1), around = ([l0, *inside][i], [*inside, l1][i]), None
+                if inside:
+                    sums, rows = (np.split(np.concatenate(v), len(inside), axis=1) for v in zip(*seen))
+                    if i:
+                        shows.mark([a0])
+                        shows.reset(0)
+                        shows.forward(0, 0, x, "h" if l1 < 24 else "k")
+                        x = shows.seen[0][0].astype(np.float16).astype(np.float32)
+                        x[sampled(0, len(x))] = rows[i - 1]
+                        calls = [(at, x[at:at + len(v)], *rest) for at, v, *rest in calls]
+                    if a1 < l1:
+                        calls = [(at, v, "h", None, 0) for at, v, *_ in calls]
+                    around = Inside(l1 - l0, parts[i - 1][1] if i else (), sums[i - 1], a1 < l1, *((sums[i], rows[i]) if a1 < l1 else ()))
+                ok, _, seen = auditor.replay(a0, a1, calls, around)
                 verdicts["pass" if ok else "doubt" if seen.get("light") else "caught"] += 1
-                found.append(seen.get("spread" if l1 == 24 else "shared", np.inf))
+                for kind, limit in (("spread", LIGHT_SPREAD(a1 - a0)), ("shared", LIGHT_SHARED(a1 - a0)), ("sums", LIGHT_SUMS)):
+                    if kind in seen:
+                        found[kind].append((seen[kind], limit))
             total += verdicts
-            low, half, high = np.quantile(found, (0.01, 0.5, 0.99), method="nearest")
-            show = (lambda v: f"{v:.3f}") if l1 == 24 else (lambda v: f"{v:.2%}")
-            print(f"| {name} | [{l0}, {l1}) | {verdicts['pass']} | {verdicts['doubt']} | {verdicts['caught']} | {show(low)} / {show(half)} / {show(high)} | "
-                  f"{show(LIGHT_SPREAD(l1 - l0) if l1 == 24 else LIGHT_SHARED(l1 - l0))} |", flush=True)
+            tell = []
+            for kind, some in found.items():
+                if some:
+                    show = (lambda v: f"{v:.3f}") if kind == "spread" else (lambda v: f"{v:.2%}")
+                    low, half, high = np.quantile([v for v, _ in some], (0.01, 0.5, 0.99), method="nearest")
+                    tell.append((f"{show(low)} / {show(half)} / {show(high)}", show(some[0][1])))
+            print(f"| {name} | [{l0}, {l1}) | {verdicts['pass']} | {verdicts['doubt']} | {verdicts['caught']} | {', '.join(t for t, _ in tell)} | "
+                  f"{', '.join(t for _, t in tell)} |", flush=True)
         shard.close()
+        if shows is not shard:
+            shows.close()
         n = sum(total.values())
         print(f"| **{name}** | all | {total['pass'] / n:.1%} | {total['doubt'] / n:.1%} | {total['caught'] / n:.1%} | {time.time() - t0:.0f} s | |", flush=True)
     auditor.close()

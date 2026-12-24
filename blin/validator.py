@@ -47,11 +47,11 @@ from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MAX_DRAFT, crossing, model_profile
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
-from blin.links import NEAR, Remote, knock, locate
+from blin.links import NEAR, knock, locate
 from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
 from blin.timing import Timing
 from blin.weights import gguf_path, pinned, title
-from blin.wire import PING_S, SILENT_S, Packed, pack, unpack
+from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
 PROBATION = 3  # audits a device must pass in a row before it is paid and serves users
@@ -59,6 +59,7 @@ RETRY_S = 60  # a device that failed is measured again after this long
 DROPS = 2  # times in an hour a device may let its line down; then it waits RETRY_S, twice as long each time
 MEASURED_S = 3600  # how long the speed a device had in service is remembered after it left
 LOCATED_S = 600  # where a device is on the network is measured again this often
+AHEAD = 3  # audits prepared at once: while the devices send what they have to show, the auditor computes another one
 IDLE_AUDIT_S = 10  # however few the requests, a paid device is audited this often, so that pay is released steadily
 REOPTIMIZE_S = 300  # replans for a gain alone (no device joined or broke) at most this often: a reload costs
 JOIN_GAIN, REOPTIMIZE_GAIN = 1.10, 1.25  # capacity gain that pays for moving layers: a device joined, or nothing did
@@ -108,6 +109,7 @@ class Score:
     drawn_at: float = 0.0  # time of its last audit
     unseen: float = 0.0  # layers x tokens it has computed since
     sample: tuple | None = None  # one of the requests it was for, drawn at random: what the next audit replays
+    looked: list | None = None  # while its audit is going on: the passes that the device may still have to show
     banned_until: float = 0.0
     drops: list[float] = field(default_factory=list)  # when it let its line down, in the last hour
     wait_until: float = 0.0  # it does it too often
@@ -441,19 +443,30 @@ class Validator:
         if w.role != "gone":
             w.role, w.failed_at = "failed", time.time()
 
-    def assign(self, l0: int | None, l1: int | None, slots: int) -> dict:
+    def assign(self, w: Worker, l0: int | None, l1: int | None, slots: int) -> dict:
         return {"op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
-                "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots}
+                "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots, "marks": [l for l, _ in self.marks(w, l0, l1)]}
+
+    def marks(self, w: Worker, l0: int | None, l1: int | None) -> list:
+        """Between which of its layers a device tells what it has, so that an audit can look at one of them alone: wherever the model
+        can be cut. [[layer, what it makes of what crosses the cut before it]]. A client that cannot is checked on all its layers."""
+        if l0 is None or not w.hello.get("marks"):
+            return []
+        cuts = self.prof["cuts"]
+        came = {p.name for p in cuts[l0] or ()}
+        return [[l, [list(p) for p in cuts[l] if p.name not in came]] for l in range(l0 + 1, l1) if cuts[l]]
 
     def patience(self, l0: int, l1: int) -> float:
         """How long a device may take to load these layers, in s: half an hour, or what 100 Mbit/s take to download them."""
         return max(1800.0, sum(self.prof["layer_mib"][l0:l1]) / 12)
 
-    def check_shard(self, shard: dict, l0: int, l1: int, slots: int):
+    def check_shard(self, w: Worker, shard: dict, l0: int, l1: int, slots: int):
         """What the miner says it loaded must be what it was told to load: its pay is computed from it."""
         n, takes, gives = self.prof["n_layer"], *([list(p) for p in some] for some in crossing(self.a.model, self.a.quant, l0, l1))
         want = {"model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1, "n_layer": n, "in": takes, "out": gives,
                 "n_embd": self.prof["n_embd"], "first": l0 == 0, "last": l1 == n, "n_seq": slots}
+        if marks := self.marks(w, l0, l1):
+            want["marks"] = marks
         # shortcut: a client older than 0.4 says nothing of what it takes and gives, and only knows models where one vector
         # crosses the cuts. To remove once nobody runs one.
         if "in" not in shard and all(len(some) <= 1 for some in (takes, gives)):
@@ -497,9 +510,9 @@ class Validator:
             j, k, t = few[1] - few[0], many[1] - many[0], {}
             for l0, l1 in (few, many):
                 t0 = time.perf_counter()
-                h, _ = await w.call(self.assign(l0, l1, self.a.slots), timeout=self.patience(l0, l1))
+                h, _ = await w.call(self.assign(w, l0, l1, self.a.slots), timeout=self.patience(l0, l1))
                 w.load_ms = (time.perf_counter() - t0) * 1000 / sum(self.prof["layer_mib"][l0:l1])
-                self.check_shard(h["shard"], l0, l1, self.a.slots)
+                self.check_shard(w, h["shard"], l0, l1, self.a.slots)
                 w.set_shard(h["shard"], role="probing")
                 async with self.probes:
                     *t[l1 - l0], calls = await self.measure(w)
@@ -708,7 +721,7 @@ class Validator:
         # a machine downloads only the layers it will hold: before anything moves, while the lines go on working. Those of a line where
         # nobody works yet have nothing to wait for
         moving = {d.id for c in chains if any(d.id in current for d, _, _ in c) for d, _, _ in c}
-        fetch = [by[hk].call({**self.assign(*want), "op": "fetch"}, timeout=self.patience(*want[:2])) for hk, want in target.items()
+        fetch = [by[hk].call({**self.assign(by[hk], *want), "op": "fetch"}, timeout=self.patience(*want[:2])) for hk, want in target.items()
                  if hk in moving and by[hk].hello.get("partial") and current.get(hk, ())[:2] != want[:2]]
         if fetch:
             fetching = asyncio.gather(*fetch, return_exceptions=True)
@@ -780,14 +793,17 @@ class Validator:
         w.role = "loading"  # leaves the lines now
         if not self.paused:  # users' answers go on on another line; network stopped: none left, they finish here
             w.interrupt()
-        while w.seqs:
+        while w.seqs or w.showing.locked():
             await asyncio.sleep(0.05)
         try:
+            if (s := self.score(w)).sample and w.kept(s.sample[3]):  # it will have nothing to show once it has other layers
+                _, l0, l1, calls, entry = s.sample
+                s.sample = w, l0, l1, await self.shown(w, s, l0, l1, calls), entry
             t0 = time.perf_counter()
-            h, _ = await w.call(self.assign(*(want or (None, None, self.a.slots))), timeout=self.patience(*want[:2]) if want else 60)
+            h, _ = await w.call(self.assign(w, *(want or (None, None, self.a.slots))), timeout=self.patience(*want[:2]) if want else 60)
             if h["shard"]:
                 w.load_ms = (time.perf_counter() - t0) * 1000 / sum(self.prof["layer_mib"][want[0]:want[1]])
-                self.check_shard(h["shard"], *want)
+                self.check_shard(w, h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
                 self.event(f"{w.name} serves layers [{want[0]},{want[1]})"
                            + (" + output head" if want[1] == self.prof["n_layer"] else ""), "assign", uid=w.uid)
@@ -902,23 +918,36 @@ class Validator:
         s, work = self.score(w), units(l0, l1, self.prof["n_layer"], self.prof["head_units"]) * made
         if s.banned:
             return
-        share = w.credit(max(sum(y is not None for _, _, _, y, _ in calls), made / (MAX_DRAFT + 1)))  # what a pass can make at most
+        share = w.credit(max(sum(c[3] is not None for c in calls), made / (MAX_DRAFT + 1)))  # what a pass can make at most
         if self.router.trusted(w):
             s.earned += work * share
             if share < 1:
                 self.event(f"{w.name} answers faster than its line proved it can: {1 - share:.0%} of this work is not paid", "warn", uid=w.uid)
         s.unseen += work
         if RNG.random() * s.unseen < work:
-            if any(isinstance(v, Remote) for _, x, _, y, _ in calls for v in (x, y)):
-                calls = asyncio.ensure_future(self.shown(w, s, calls))  # at once: the device does not keep them for long
-                calls.add_done_callback(lambda t: t.cancelled() or t.exception())
             s.sample = w, l0, l1, calls, entry
+            if passes := w.kept(calls):
+                task = asyncio.ensure_future(w.call({"op": "keep", "passes": passes + (s.looked or [])}, timeout=60))
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())  # if it did not, it will have nothing to show
 
-    async def shown(self, w: Worker, s: Score, calls: list) -> list:
-        """The states of a request that did not go through us, as the device kept them. One that does not show them is not paid
-        for anything we have not checked, and has to prove itself again: hiding a request is never worth more than being caught."""
+    def piece(self, l0: int, l1: int) -> tuple[int, int]:
+        """What an audit replays of the layers of a device: one of them, or as few as the model can be cut in, drawn now that it has told
+        the digest of the sums of all that went through them. A layer has as many chances as it is paid: whoever skips a share of its
+        work is caught with that probability at least, for the price of one layer."""
+        at = [l0, *(l for l in range(l0 + 1, l1) if self.prof["cuts"][l]), l1]
+        pieces = list(zip(at, at[1:]))
+        return RNG.choices(pieces, [units(a, b, self.prof["n_layer"], self.prof["head_units"]) for a, b in pieces])[0]
+
+    async def shown(self, w: Worker, s: Score, l0: int, l1: int, calls: list) -> tuple:
+        """What an audit looks at (Auditor.replay), with what the device alone has seen, and kept. One that
+        does not show it is not paid for anything we have not checked, and has to prove itself again: hiding a request is never
+        worth more than being caught."""
         try:
-            return await w.show(calls)
+            async with w.showing:
+                if (piece := self.piece(l0, l1) if all(len(c) > 5 and c[5] for c in calls) else (l0, l1)) == (l0, l1):
+                    return l0, l1, await w.show(calls)
+                marks = [(l, tuple(Part(*p) for p in parts)) for l, parts in self.marks(w, l0, l1)]
+                return *piece, *await w.look(calls, (l0, l1), marks, piece, crossing(self.a.model, self.a.quant, *piece))
         except Exception as e:
             s.released, s.streak, s.sample, s.unseen = s.earned, 0, None, 0.0
             self.event(f"{w.name} does not show the states of a request drawn for an audit ({e}): its unchecked work is not paid", "warn", uid=w.uid)
@@ -929,8 +958,8 @@ class Validator:
         on the line that is the closest to serving users. In turn if there are both: newcomers never keep the others waiting."""
         now, left = time.time(), lambda w: max(PROBATION - self.score(w).streak, 0)
         new = next((self.score(w) for line in sorted(self.router.chains(), key=lambda line: sum(map(left, line)))
-                    for w in line if left(w) and self.score(w).sample), None)
-        paid = [s for s in self.scores.values() if s.sample and s.pending > 0]
+                    for w in line if left(w) and self.score(w).sample and self.score(w).looked is None), None)
+        paid = [s for s in self.scores.values() if s.sample and s.pending > 0 and s.looked is None]
         if paid and not (new and self.paid_turn) and (self.credit >= 1 or now - self.paid_draw > IDLE_AUDIT_S):
             self.credit, self.paid_draw, self.paid_turn = max(self.credit - 1, 0.0), now, True
             return min(paid, key=lambda s: s.drawn_at)
@@ -942,13 +971,11 @@ class Validator:
         nothing else changes: no request is refused, and no work escapes the draw."""
         while True:
             if s := self.draw():
-                (w, l0, l1, calls, entry), s.sample, s.unseen, s.drawn_at = s.sample, None, 0.0, time.time()
-                if asyncio.isfuture(calls):
-                    try:
-                        calls = await calls
-                    except Exception:  # dealt with in `shown`
-                        continue
-                await self.audit(s, w, l0, l1, calls, entry)
+                work, s.sample, s.unseen, s.drawn_at, s.looked = s.sample, None, 0.0, time.time(), s.sample[0].kept(s.sample[3])
+                try:
+                    await self.audit(s, *work)
+                finally:
+                    s.looked = None
                 continue
             self.unseen.clear()
             try:
@@ -960,15 +987,22 @@ class Validator:
         async with self.ref_lock:
             return await asyncio.get_running_loop().run_in_executor(self.audit_pool, self.auditor.replay, *work)
 
-    async def audit(self, s: Score, w: Worker, l0: int, l1: int, calls: list, entry: dict):
-        """Replays one device's part of a request. A pass releases what the device earned up to the draw; a failure wipes
-        what it is owed and its score, and bans it, longer each time."""
-        mark, self.auditing = s.earned, True
+    async def audit(self, s: Score, w: Worker, l0: int, l1: int, calls: list | tuple, entry: dict):
+        """Replays one layer of a device for a whole request, or all of them if it cannot be checked on one. A pass releases what the
+        device earned up to the draw; a failure wipes what it is owed and its score, and bans it, longer each time."""
+        mark, work = s.earned, (l0, l1, calls)
+        if isinstance(calls, tuple) or w.kept(calls):
+            try:
+                work = calls if isinstance(calls, tuple) else await self.shown(w, s, l0, l1, calls)
+            except Exception:  # dealt with in `shown`
+                return
+            l0, l1 = work[:2]
+        self.auditing = True
         entry["audit"] = {"uid": w.uid, "status": "running"}
         self.publish("audit", {"uid": w.uid, "l0": l0, "l1": l1, "status": "running", "req": entry["id"]})
         self.publish("request", dict(entry))
         try:
-            ok, why, seen = await self.replay(l0, l1, calls)
+            ok, why, seen = await self.replay(*work)
         except Exception as e:  # our reference failed, not the miner: no verdict
             entry["audit"] = {"uid": w.uid, "status": "error", "why": str(e)}
             self.publish("audit", {"uid": w.uid, "l0": l0, "l1": l1, "status": "error", "req": entry["id"]})
@@ -1352,7 +1386,7 @@ class Validator:
         if self.a.public_url:
             ok = await self.chain(lambda c: common.publish_url(c, self.wallet, self.a.public_url))
             self.event(f"public address {self.a.public_url} {'is' if ok else 'could NOT be written'} on chain")
-        for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.audit_loop(), self.locate_loop()):
+        for coro in (self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(), *(self.audit_loop() for _ in range(AHEAD))):
             asyncio.create_task(coro)
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
         config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,

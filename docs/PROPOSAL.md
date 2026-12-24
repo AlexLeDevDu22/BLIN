@@ -5,7 +5,7 @@ checkpoint had closed: it therefore says what already works, and what is still t
 
 ## 1. The problem and the solution
 
-The best open models have outgrown the machines that people own. Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,561 GB; a
+The best open models have outgrown the machines that people own. Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB; a
 powerful graphics card holds 96. Everybody may download these models, and almost no owner can run them alone at a useful speed. So
 they answer from data centers, which set the price and choose when a model goes: Together AI
 [removed](https://docs.together.ai/docs/deprecations) DeepSeek V4 Pro twice this year. Meanwhile thousands of powerful machines
@@ -21,8 +21,8 @@ loads only the layers its memory allows; a few of them form a *line* that holds 
 internet: 4 workstations of 512 GB for Kimi K3.1 Pro, or 19 GPUs of 96 GB. Thousands of machines make thousands of lines. Miners are
 paid for the work a validator has checked, not for the hardware they declare.
 
-With 10,000 machines, BLIN would keep 1,147 copies of Kimi K3.1 Pro awake, answer 15,400 people at once and write 5.7 billion tokens
-a day. This is a calculation: [GIANTS.md](GIANTS.md) gives the formula and its limits. What runs today is the method, on a small
+With 10,000 machines, BLIN would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
+tokens a day. This is a simulation: [GIANTS.md](GIANTS.md) gives its assumptions and its limits. What runs today is the method, on a small
 model.
 
 The commodity is verified inference of the largest open models. It suits work where cost and throughput matter more than the last
@@ -37,8 +37,9 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Validator, relay | Every hop goes through it: it times the devices, keeps what goes in and out, and sends a request to another line when a device disappears | works |
 | Planner | Gives each device the layers it computes in the same time as the others, from measured speeds and memory | works |
 | Speculation | The model's own draft layer (Qwen3.5, DeepSeek V4 and GLM 5.3 have one) and prompt lookup propose several tokens, the line checks them in one pass | works |
+| Lines | Two to twenty machines, neighbours first, cut so that each takes the same time; up to 128 conversations on a line | works; at the size of the giants, simulated |
 | Direct links | The machines of a line hand their work straight to each other, encrypted; the validator still checks it | works between computers of one network; not tried between cities |
-| Regions | One relay per region of 500 devices at most | one region runs, many are simulated |
+| Regions | One relay per region of 500 machines at most, near them | one relay runs, the Earth is simulated |
 | Giant models | The engine cuts any open model: 149 of the 156 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
 
 ### The path of a token
@@ -77,7 +78,7 @@ Research and projects we learned from. We use their ideas, not their code:
 | [Sarathi-Serve](https://arxiv.org/abs/2403.02310) | Long prompts read in pieces, so that they do not block the other answers |
 | [SpecExec](https://arxiv.org/abs/2406.02532) | Speculation with trees of drafts: measured on our model, and not kept |
 | [IOTA, subnet 9](https://arxiv.org/abs/2507.17766) | Layers split across Bittensor miners, for training. BLIN does inference |
-| [TOPLOC](https://arxiv.org/abs/2501.16007) | Cheaper audits from fingerprints of the activations: planned, not built |
+| [TOPLOC](https://arxiv.org/abs/2501.16007) | Fingerprints of the activations. Ours let the validator check one layer of a machine, drawn after the work |
 
 ### What it gives
 
@@ -100,12 +101,12 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   different networks, serve one model together there.
 - **Miners** are hotkeys that hold layers. The test clients make their own key, and the validator registers it.
 - **Validators** publish their address on chain, signed by their hotkey. They send requests, record every activation, and
-  recompute on their own CPU a request drawn at random among each miner's work.
+  compute again on their own CPU one layer of each miner, drawn at random once the work is done, for one of its requests.
 - **Score.** `work = (layers held, + 16 for the output head) × tokens kept in the answer`, counted only once an audit has
   passed, and never beyond the speed that the devices proved. Scores become weights on chain through commit-reveal.
 - **Against cheating.** Three audits in a row, unpaid, before serving users; a failed audit wipes the score and bans the
   miner; pay is linear, so splitting one machine into several identities brings nothing. In our Docker simulation the
-  cheating miner is caught and its weight falls to 0. We list 35 attacks: 34 have a defence with an automatic test, and one
+  cheating miner is caught and its weight falls to 0. We list 39 attacks: 38 have a defence with an automatic test, and one
   (copying the weights of another validator) is an accepted limit.
 - **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers
   for work that can be verified, which is what a subnet is. And emissions pay a line from its first day: the validator keeps it

@@ -14,8 +14,8 @@ pass of request B (a pass: a token and a few drafts of the next ones).
 Capacity X(S), passes per second with S requests: what arrives while a machine computes is computed together next, so
 at X passes per second it finds b = max(1, X * B(b)) requests each time, and a request stays B(b) + r + a part of the
 batch under way (WAIT). By Little's law S = X * (sum of all the times of a pass), solved for X (curve). On 36 lines of
-1 to 20 machines with 1 to 64 requests, run by the real router and worker loop on a virtual clock (scripts/capacity.py),
-X is 1.24 times what the line makes, within 17 %, whatever the number of requests.
+1 to 20 machines with 1 to 128 requests, run by the real router and worker loop on a virtual clock (scripts/capacity.py),
+X is 1.12 times what the line makes, within 22 %: from 1.24 times with one request to 0.88 with 128.
 
 Cutting (fill): every machine of a line should take the same time per pass, so each gets as many layers as it computes
 in c ms, among those that fit in its memory, and c is the smallest that holds the whole model. Then a machine is busy
@@ -42,21 +42,25 @@ import math
 import random
 from bisect import bisect_right
 from dataclasses import dataclass
+from functools import cache
 from itertools import accumulate
 
 import numpy as np
 
+from blin.engines import sampled
 from blin.wire import row_bytes
 
 HEAD_UNITS = 16  # pay for the output head and the drafts of Qwen3.5-0.8B, in layers: what they cost (14 to 18 layers, on a GPU or a
 # CPU). Another model has its own (blin/engines.py, head_units): 1 for a giant, 3 if it drafts
-SLOTS, MAX_SLOTS = 8, 128  # requests a line carries at once, at least and at most: one is always left for a user
+SLOTS, MAX_SLOTS = 8, 128  # requests a machine always has room for, and the most a line carries at once: one is left for a user
 CTX_PER_SEQ = 1024  # tokens per request, prompt and answer: what each slot's memory is sized for
 CROWD = 2.0  # a pass on a full line takes at most this many times what it takes alone, if the line has more than SLOTS requests
+ENOUGH = 0.9  # and at least as many requests as make this share of what SLOTS of them make
 WAIT = 0.25  # share of a batch that a pass waits for before its own, on a machine that never stops
 O_MS = 0.8  # fixed device cost of a hop (framing, Python), part of every stage
 STARTS = 12  # shuffled plans the search also starts from
-ROWS = 6, 2.4  # rows that cross a cut for each pass: a token, two drafts if the model makes them, and its share of the question
+ROWS = 6, 2.4  # rows that cross a cut for each pass of a full line: a token, two drafts if it makes them (blin/timing.py, usual), and
+# its share of the question
 TRIES = 60  # changes tried for each machine of a plan
 DEAL, SWAP = .15, .6  # share of the tries that deal two lines again; below SWAP, the others swap two machines, above they move one
 SEARCH_MAX = 16  # devices up to which the plan is searched as a whole, from several starts
@@ -94,10 +98,13 @@ class Shape:
     """A model as the planner sees it, for lines of `slots` requests: sums over its layers, and where it can be cut."""
 
     def __init__(self, prof: dict, slots: int):
-        n, each = prof["n_layer"], slots / prof["n_seq"]
+        n, each = prof["n_layer"], (slots + 1) / prof["n_seq"]  # one more text: the one that an audit has it compute again (Holder.again)
         self.n, self.slots, self.overhead = n, slots, prof["overhead_mib"]
-        self.mem = [0.0, *accumulate(w + c * each for w, c in zip(prof["layer_mib"], prof["ctx_mib"]))]
+        # and the numbers that it keeps between its layers, for the audits (blin/links.py, Told)
+        told = [len(sampled(0, CTX_PER_SEQ)) * row_bytes("float16", cut or ()) / 2**20 for cut in prof["cuts"]]
+        self.mem = [0.0, *accumulate(w + c * each + t * slots for w, c, t in zip(prof["layer_mib"], prof["ctx_mib"], told))]
         self.embed, self.head = prof["embed_mib"], prof["head_mib"] + prof["head_ctx_mib"] * each
+        self.whole = self.mem[-1] + self.embed + self.head
         self.ends = [l for l in range(1, n) if prof["cuts"][l] is not None] + [n]  # where a shard may end
         self.down = [0] * (n + 1)  # the last of them up to each layer
         for a, b in zip(self.ends, [*self.ends[1:], n + 1]):
@@ -111,9 +118,14 @@ def shape(prof: dict, slots: int) -> Shape:
     return known[slots]
 
 
+@cache
+def row_kb(parts: tuple) -> float:
+    return row_bytes("int8", parts) / 1024
+
+
 def link_ms(d: Device, l1: int, prof: dict) -> float:
     """What a pass takes of its connection: the rows it sends on."""
-    return d.kb_ms * ROWS[not prof["head_ctx_mib"]] * row_bytes("int8", prof["cuts"][l1]) / 1024 if d.kb_ms and l1 < prof["n_layer"] else 0.0
+    return d.kb_ms * ROWS[bool(prof["moe"] or not prof["head_ctx_mib"])] * row_kb(tuple(prof["cuts"][l1])) if d.kb_ms and l1 < prof["n_layer"] else 0.0
 
 
 def shortcut_ms(a: Device, b: Device) -> float:
@@ -174,10 +186,13 @@ def shard_mib(prof: dict, l0: int, l1: int, slots: int) -> float:
 
 
 def places(chain, prof: dict, slots: int = SLOTS) -> int:
-    """Requests that a line had better carry: more keep its machines busy, too many make everyone wait."""
-    many = np.arange(slots, MAX_SLOTS + 1)
-    good = pass_ms(chain, prof, many) <= CROWD * chain_ms(chain, prof)
-    return int(many[good][-1]) if good.any() else slots
+    """Requests that a line had better carry: more keep its machines busy, too many make everyone wait. The memory of a machine
+    leaves room for `slots` of them; a short line of large machines is at its best with fewer."""
+    many = np.arange(1, MAX_SLOTS + 1)
+    each = pass_ms(chain, prof, many)
+    good = each <= CROWD * chain_ms(chain, prof)
+    few = max(int(many[many / each >= ENOUGH * slots / each[slots - 1]][0]), 2)
+    return max(int(many[good][-1]) if good.any() else 0, few)
 
 
 def line_slots(chain, prof: dict, slots: int = SLOTS) -> int:
@@ -185,7 +200,8 @@ def line_slots(chain, prof: dict, slots: int = SLOTS) -> int:
     if slots <= 1:
         return 1
     fits = lambda s: all(shard_mib(prof, a, b, s) + prof["overhead_mib"] <= d.mem_mib for d, a, b in chain)
-    lo, hi = slots, places(chain, prof, slots)
+    hi = places(chain, prof, slots)
+    lo = min(slots, hi)
     while lo < hi:  # memory grows with every request
         mid = (lo + hi + 1) // 2
         lo, hi = (mid, hi) if fits(mid) else (lo, mid - 1)
@@ -285,9 +301,9 @@ def ends(group: list[Device], m: Shape, tries: int = 4) -> tuple[float, list] | 
         found = fill(group, m)
         return found and (found[0], [(group[0], 0, m.n)])
     each, best, c = m.mem[-1] / m.n, None, math.inf
-    unit = {d: d.unit_ms * (1 + d.read) for d in group}
-    sand = (m.n + min(d.head for d in group)) / sum(1 / u for u in unit.values())  # the stage if layers were as fine as sand
-    spare = lambda d: d.mem_mib - min(sand / unit[d], m.n) * each  # memory left once it holds the layers of its speed
+    unit = lambda d: d.unit_ms * (1 + d.read)
+    sand = (m.n + min(d.head for d in group)) / sum(1 / unit(d) for d in group)  # the stage if layers were as fine as sand
+    spare = lambda d: d.mem_mib - min(sand / unit(d), m.n) * each  # memory left once it holds the layers of its speed
     for last in sorted(group, key=lambda d: d.head * d.unit_ms)[:tries]:
         for first in sorted((d for d in group if d is not last), key=spare, reverse=True)[:tries]:
             order = [first, *(d for d in group if d is not first and d is not last), last]
@@ -319,8 +335,8 @@ def nearest(line: list[Device]) -> list[Device]:
 def balance(group: list[Device], prof: dict, slots: int = SLOTS):
     """Splits the model over one group so that every stage takes about the same time. Returns the chain with the best
     capacity, or None if the group cannot hold the model."""
-    m = shape(prof, slots)
-    if sum(d.mem_mib - m.overhead for d in group) < m.mem[-1] + m.embed + m.head or not (found := ends(group, m)):
+    m, room = shape(prof, slots), sum(d.mem_mib - prof["overhead_mib"] for d in group)
+    if room < m.whole or not (found := ends(group, m)):
         return None
     c, line = found
     near = len(group) > 2 and any(d.port and d.at for d in group)  # they can hand their states to each other: the order counts
@@ -335,7 +351,7 @@ def balance(group: list[Device], prof: dict, slots: int = SLOTS):
             found = fill(order, shape(prof, s))
             found = found and (found[0], [(d, a, b) for d, a, b in zip(order, found[1], found[1][1:])])
         else:
-            found = ends(group, shape(prof, s))
+            found = room >= shape(prof, s).whole and ends(group, shape(prof, s))
         if found:
             lines.append(found[1])
             if found[0] <= 1.01 * c:
@@ -348,7 +364,7 @@ def gather(devices: list[Device], prof: dict, slots: int = SLOTS):
     """Lines made of the devices in the order given, each closed as soon as it holds the model: by the smallest of the next
     ones that completes it, so that the larger ones start another line."""
     m, pool, chains, group = shape(prof, slots), list(devices), [], []
-    need = m.mem[-1] + m.embed + m.head
+    need = m.whole
     have = 0.0
     while pool:
         room = lambda d: d.mem_mib - m.overhead

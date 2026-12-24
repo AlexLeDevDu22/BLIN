@@ -27,9 +27,10 @@ import websockets
 from Crypto.Cipher import ChaCha20_Poly1305
 from websockets.protocol import State
 
+from blin.engines import sampled
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
 
-KEPT_S = 30  # a machine keeps the states of a request this long after its end: the validator asks for them at once, or never
+KEPT_S = 10  # a machine keeps the states of a request this long after its end, and longer if it is drawn for an audit (Peers.keep)
 # After a pause, TCP sends 14 KB, then waits for a round trip, and so on: the states of one word of a giant would take two or three
 # instead of one. A few bytes this often keep a connection as fast as it was, for a while after its last states (docs/MEASURES.md)
 BEAT_S, WARM_S = 0.1, 10
@@ -37,6 +38,14 @@ NEAR = 16  # machines to which one measures its round trip, to know where it is
 MOST = 2**26  # bytes of a message between two machines
 quiet = logging.getLogger("blin.links")  # a port opened only to measure the way to it is no error
 quiet.setLevel(logging.CRITICAL)
+
+
+SUMS = 32  # of each part of what a machine has between two of its layers
+
+
+def summed(parts) -> tuple[Part, ...]:
+    """What a machine tells of these parts for every token: the sums of SUMS groups of their numbers, or the numbers of a part too small."""
+    return tuple(Part(p.name, SUMS if p.width % SUMS == 0 else p.width) for p in parts)
 
 
 def digest(data: bytes) -> str:
@@ -113,6 +122,40 @@ class Remote(NamedTuple):
         return Packed(data, self.dtype, self.parts).check(self.n).pick(self.of)
 
 
+class Told(NamedTuple):
+    """What a machine had between its layers for a pass: it keeps, for each of these places, the sums of all the tokens and the numbers
+    of some, and has told one digest of all of it. The numbers are in 16 bits: from 8, a layer now and then chooses other experts."""
+    at: int  # the pass
+    digest: str  # of those of the places
+    pos: int
+    n: int
+    marks: tuple[tuple[Part, ...], ...]  # what it makes of what crosses each place
+    side: int = 0  # the place that this is about
+
+    @property
+    def sizes(self) -> tuple[int, int, int]:
+        parts = self.marks[self.side]
+        return 16 * len(self.marks), 4 * self.n * sum(p.width for p in summed(parts)), len(sampled(self.pos, self.n)) * row_bytes("float16", parts)
+
+    @property
+    def size(self) -> int:
+        return sum(self.sizes)
+
+    def opened(self, data: bytes) -> tuple[np.ndarray, np.ndarray]:
+        """The sums, a row per token, and the numbers of some of them (sampled)."""
+        (a, b, _), some = self.sizes, self.marks[self.side]
+        if digest(data[:a]) != self.digest or digest(data[a:]) != data[16 * self.side:16 * self.side + 16].hex():
+            raise ValueError("this is not what it had")
+        return np.frombuffer(data[a:a + b], np.float32).reshape(self.n, -1), Packed(data[a + b:], "float16", some).check(len(sampled(self.pos, self.n))).read()
+
+    @staticmethod
+    def kept(seen: tuple[np.ndarray, np.ndarray], marks) -> list[bytes]:
+        """What a machine keeps of a pass, for each place, from what its engine tells (LlamaCppShard.seen)."""
+        cut = lambda rows, widths: np.split(rows, np.cumsum(widths)[:-1], axis=1)
+        return [z.astype(np.float32).tobytes() + Packed.of(rows, "float16", some).data for z, rows, some in zip(
+            cut(seen[0], [sum(p.width for p in summed(some)) for some in marks]), cut(seen[1], [sum(p.width for p in some) for some in marks]), marks)]
+
+
 class BadStates(ValueError):
     """What the machine before sent cannot be read."""
 
@@ -126,7 +169,8 @@ class Peers:
         self.way = None  # (link, connection, what waits to leave) to the next machine
         self.pump = None
         self.parked: dict[int, list] = {}  # pass -> [what the validator asks, the states, since when]: whichever comes first waits
-        self.states: dict[int, tuple] = {}  # pass -> (what it received, what it sent), if the validator has not seen them
+        self.drawn: dict[int, tuple] = {}  # those of the request drawn for the next audit
+        self.states: dict[int, tuple] = {}  # pass -> (what it received; what it sent, if the validator has not seen it; what it had inside)
         self.texts: dict[int, list[int]] = {}  # sequence -> its passes
         self.over: deque[tuple[float, int]] = deque()  # passes to forget, and when
         self.deliver = lambda frame: None  # where a pass goes once it is complete
@@ -236,11 +280,13 @@ class Peers:
         while self.over and self.over[0][0] < now:
             self.states.pop(self.over.popleft()[1], None)
 
-    def hand(self, h: dict, payload: bytes, y: bytes | Exception) -> tuple[dict, bytes]:
-        """A pass is computed: what the validator is told of it, once the states are on their way to the next machine."""
+    def hand(self, h: dict, payload: bytes, y: bytes | Exception, inside=(), first=False) -> tuple[dict, bytes]:
+        """A pass is computed: what the validator is told of it, once the states are on their way to the next machine. inside: what
+        this machine keeps of what it had between its own layers, place by place. first: it holds the first layers, and gets tokens only."""
         told, x, failed = {}, None, isinstance(y, Exception)
+        if h.get("from") or inside:  # what it may have to compute again, or to show
+            x = payload[:-4 * h["n"]] if h["out"] == "s" and not first else payload
         if h.get("from"):
-            x = payload[:-4 * h["n"]] if h["out"] == "s" else payload
             told["x"] = digest(x)
         if failed:
             return told | {"bad": isinstance(y, BadStates)}, b""
@@ -249,11 +295,19 @@ class Peers:
         if h["pos"] == 0:
             self.end(h["seq"])  # another text begins there
         gone = told.get("sent", False)
+        if inside:
+            each = b"".join(bytes.fromhex(digest(one)) for one in inside)
+            told["inside"] = digest(each)
         if gone or x is not None:
-            self.states[h["pass"]] = x, y if gone else None
+            self.states[h["pass"]] = x, y if gone else None, [each + one for one in inside]
             self.texts.setdefault(h["seq"], []).append(h["pass"])
         return told, b"" if gone else y
 
+    def keep(self, passes: list[int]):
+        """The request that the next audit may look at: its states stay here until another one is drawn, or other layers come."""
+        self.drawn = {p: self.drawn.get(p) or self.states[p] for p in passes}
+
     def show(self, what: list) -> bytes:
-        """The states that the validator asks for: [[pass, side]]."""
-        return b"".join(self.states[p][side == "y"] for p, side in what)
+        """What the validator asks for: [[pass, side]] (Remote, Told)."""
+        some = [(self.drawn.get(p) or self.states[p], side) for p, side in what]
+        return b"".join(kept[2][side] if isinstance(side, int) else kept["xy".index(side)] for kept, side in some)

@@ -144,6 +144,17 @@ def main():
     judge("a long text, of which the device holds the last 256 tokens", "caught", 8, 16, [(0, x, "h", wire(np.concatenate(short)), 0)])
     b.reset(0)
 
+    # a device that has measured on another text the shift that its lighter weights give, and takes it away
+    other = np.array(tok((Path(__file__).parent.parent / "docs/ARCHITECTURE.md").read_text())["input_ids"][:900], np.int32)
+    a.reset(0)
+    seen, right, light = wire(a.forward(0, 0, other, "h")), shard(8, 9), shard(8, 9, path=six)
+    size = lambda v: np.linalg.norm(v, axis=1, keepdims=True)
+    y = right.forward(0, 0, seen, "h")
+    shift = ((light.forward(0, 0, seen, "h") - y) / size(y)).mean(0)
+    light.reset(0)
+    y = light.forward(0, 0, x, "h")
+    judge("6-bit weights, less the shift they are known to give", "doubt or caught", 8, 9, [(0, x, "h", wire(y - shift * size(y)), 0)])
+
     rng = np.random.default_rng(0)
 
     def off_by(log, which, size):  # the same work, with some calls off by `size`

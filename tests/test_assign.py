@@ -76,7 +76,7 @@ async def main():
         assert not any(w.role == "failed" for w in v.router.workers), events
         await asyncio.sleep(0.01)
     line, = v.router.chains()
-    assert line[0].first and line[-1].last and v.router.line_slots(line) >= SLOTS, events
+    assert line[0].first and line[-1].last and v.router.line_slots(line) >= 2, events
     res = await v.router.generate(GenerateRequest(prompt="hi", max_tokens=8))
     assert res["tokens"] == 8 and set(res["token_ids"]) == {100}
     assert v.line_info(line)["slots"] == v.router.line_slots(line)

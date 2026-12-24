@@ -50,7 +50,7 @@ class Projector:
 
     async def __aenter__(self):
         await self.c.__aenter__()
-        await self.c.send("Page.addScriptToEvaluateOnNewDocument", source=f"const FOOTAGE = {json.dumps(self.shots)}, MODELS = {(ROOT / 'blin/static/models.json').read_text()}, REGION = {(ROOT / 'demo-video/raw/world/region.json').read_text()}, STEPS = {json.dumps(steps())}, RACE = {json.dumps(race())};")
+        await self.c.send("Page.addScriptToEvaluateOnNewDocument", source=f"const FOOTAGE = {json.dumps(self.shots)}, REGION = {(ROOT / 'demo-video/raw/world/region.json').read_text()}, STEPS = {json.dumps(steps())}, RACE = {json.dumps(race())};")
         await self.c.goto((HERE / "film.html").as_uri(), settle=1)
         self.film = await self.c.js("document.fonts.ready.then(() => load())")
         return self

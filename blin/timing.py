@@ -15,6 +15,7 @@ import numpy as np
 
 CALIBRATIONS = Path(__file__).parent / "calibration"
 SLOW_MS = 0.7  # a device of speed factor 1 takes this long for one token through one layer; a Raspberry Pi 5 is 4
+DRAFTED = 2.1  # words that a pass with drafts makes, on our questions (docs/MEASURES.md)
 READ = 3, 1.4  # tokens of the question for each pass of the answer, with drafts and without: in scripts/bench.py, 156 tokens for 60 passes
 
 
@@ -34,7 +35,7 @@ def _grid(points: dict[int, float], v: float) -> float:
 class Timing:
     def __init__(self, like: str, slow: float | None = None):
         """like: a file of blin/calibration. slow: the device's speed factor (None: as fast as the real one)."""
-        c = json.loads((CALIBRATIONS / f"{like}.json").read_text())
+        self.like, c = like, json.loads((CALIBRATIONS / f"{like}.json").read_text())
         points = lambda d: {int(k): v for k, v in d.items()}
         self.unit_ms = c["layer_ms"]["1"]
         self.scale = 1.0 if slow is None else slow * SLOW_MS / c["unit_ms"]
@@ -54,6 +55,13 @@ class Timing:
             layers, [tokens] * b, b * tokens * last, [drafts] * b * last) / b
         layer, lone = per(b, 100, 0) / 100, per(1, 100, 0) / 100
         return layer, lone / layer, (per(b, 1, 1) - per(b, 1, 0)) / layer, READ[not drafts] * self.layer_ms(128) / 128 / layer
+
+    def usual(self, drafts: bool, together: int) -> tuple[float, float, float, float]:
+        """The typical pass of a full line. drafts: its model can draft. It does so only if the words this brings are worth the
+        time it takes from the others: three words cost 1.4 times one in a model that reads all its weights for each, 2.4 times
+        in a mixture of experts, where each word wakes its own."""
+        plain, more = self.typical(1, 0, together), self.typical(3, 3, together)
+        return more if drafts and more[0] < DRAFTED * plain[0] else plain
 
     def layer_ms(self, n: int, b: int = 1) -> float:
         """One layer, for b sequences of n tokens each."""

@@ -31,12 +31,13 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field, model_validator
 
-from blin.engines import MAX_DRAFT, TOP_K, Spec
-from blin.links import Remote, digest
+from blin.audit import Inside, held
+from blin.engines import MAX_DRAFT, TOP_K, Spec, sampled
+from blin.links import Remote, Told, digest, summed
 from blin.planner import MAX_SLOTS, Device, chain_ms, pass_ms, stage_ms, units
-from blin.timing import Timing
+from blin.timing import DRAFTED, Timing
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, row_bytes, unpack
-from blin.worker import forward_frame, rounds
+from blin.worker import AGAIN, forward_frame, rounds
 from blin.words import words
 
 ALPHA = 0.2  # weight of a new sample in the moving averages of hop times
@@ -63,6 +64,7 @@ KEEP_S = 600  # a conversation is kept this long after its last answer, if no ot
 GAP = "a gap"  # what an engine says when it no longer holds the text a pass goes on from (blin_engine.cpp)
 SAMPLE, SHORT = 64, 4  # lines looked at for a request, and weighed in full: the best of 64 is almost the best of a thousand
 MIN_COPY = 3  # tokens that must match for the text after them to be proposed
+REST = 16  # passes without drafts, once those of a request have taken more time from its line than their words are worth
 LONG_COPY = 9  # after a match of this many tokens, the copy goes on by itself: the last device drafts nothing
 COPY_P = [0, .20, .48, .57, .62, .66, .71, .74, .77, .80, .82, .84, .86, .88, .90, .92, .95]  # chance that a copied token
 # is right after a match of this many (measured on 40 answers of Qwen3.5-0.8B, scripts/bench_prompts.json not included)
@@ -143,6 +145,7 @@ class Worker:
         self.trips, self.located = {None: 0.0}, 0.0  # round trips to other devices, None being the validator, and when they were measured
         self.load_ms = 0.0  # per MiB of the layers it loaded last, its download included if it did not have them
         self.addr = None  # (host, port) where the device before it may call it, if it opened a port
+        self.showing = asyncio.Lock()  # held while it shows its work for an audit: its layers must stay until then
         self.way: Way | None = None  # its link to the device after it
         self.way_ms = None  # network time of a hop to it on a direct link, from the device before: seen on its present line
         self.failed_at = 0.0
@@ -156,8 +159,9 @@ class Worker:
         super().__setattr__(name, value)
 
     def set_shard(self, shard: dict | None, role: str | None = None):
-        self.shard, self.holds, self.takes, self.gives, self.way_ms = shard, {}, (), (), None
+        self.shard, self.holds, self.takes, self.gives, self.way_ms, self.marks = shard, {}, (), (), None, ()
         if shard:
+            self.marks = tuple(tuple(Part(*p) for p in parts) for _, parts in shard.get("marks") or ())  # what it keeps inside (Told)
             self.takes, self.gives = (tuple(Part(*p) for p in shard[k]) for k in ("in", "out"))  # from the devices before, to those after
             if self.unit_ms is None:  # nothing measured yet: the worker's own benchmark, plus 1 ms of network
                 self.unit_ms = (shard["ms_per_token"] + 1.0) / self.units
@@ -260,10 +264,14 @@ class Worker:
             finally:
                 timer.cancel()
 
-    async def show(self, calls: list) -> list:
-        """The calls of a request with the states that went straight from a device to the next: this one kept them, and
-        their digests say that they are the ones it used."""
-        want, found = list({v: None for _, x, _, y, _ in calls for v in (x, y) if isinstance(v, Remote)}), {}
+    @staticmethod
+    def kept(calls: list | tuple) -> list[int]:
+        """The passes of a request of which only the device has all the states."""
+        return sorted({v.at for c in calls for v in c if isinstance(v, (Remote, Told))}) if isinstance(calls, list) else []
+
+    async def shown(self, want: list) -> dict:
+        """What this device kept (Remote, Told): its digests say that it is what it used."""
+        want, found = list(dict.fromkeys(want)), {}
         while want:
             some = [want.pop(0)]
             while want and sum(r.size for r in some) + want[0].size <= SHOWN:
@@ -273,8 +281,51 @@ class Worker:
             for r in some:
                 found[r] = r.opened(body[at:at + r.size])
                 at += r.size
+        return found
+
+    async def show(self, calls: list) -> list:
+        """The calls of a request with the states that went straight from a device to the next."""
+        found = await self.shown([v for _, x, _, y, *_ in calls for v in (x, y) if isinstance(v, Remote)])
         seen = lambda v: found[v] if isinstance(v, Remote) else v
-        return [(pos, seen(x), out, seen(y), check) for pos, x, out, y, check in calls]
+        return [(pos, seen(x), out, seen(y), check) for pos, x, out, y, check, *_ in calls]
+
+    async def look(self, calls: list, ends: tuple[int, int], places: list, piece: tuple[int, int], cut: tuple) -> tuple[list, Inside]:
+        """The work of some of its layers only (piece), among those it held (ends), for a request. places: [(layer, parts)], what it makes
+        of what crosses each place where it kept what it had. cut: what these layers take and give. What went into them is what it
+        kept, for some of the tokens; for the others, it computes the text again. Returns the calls of a device that would hold these
+        layers alone, and what this one said it had before and after them, for Auditor.replay."""
+        (l0, l1), (a, b), (takes, gives) = ends, piece, cut
+        made, total = dict(places), calls[-1][0] + calls[-1][5].n
+        mine = tuple(p for p in takes if a != l0 and p.name in {q.name for q in made[a]})  # what its layers before these ones made of it
+        came = tuple(p for p in takes if p not in mine)
+        want = {l: [c[5]._replace(side=k) for c in calls] for k, l in enumerate(made) if l in piece}
+        found = await self.shown([*itertools.chain(*want.values()), *(v for c in calls for v in (c[1],) * bool(came or a == l0) + (c[3],) * (b == l1)
+                                                                      if isinstance(v, Remote))])
+
+        def said(l, parts):  # the sums of these parts for every token, and the numbers of some
+            sums = held([(c[0], found[t][0]) for c, t in zip(calls, want[l])], total)
+            rows = held([(len(sampled(0, c[0])), found[t][1]) for c, t in zip(calls, want[l])], len(sampled(0, total)))
+            return [np.hstack([by_name(v, some)[p.name] for p in parts]) for v, some in ((sums, summed(made[l])), (rows, made[l]))]
+
+        def edge(v, parts):  # what came in or went out of all its layers: tokens and scores are as they are
+            v = found[v] if isinstance(v, Remote) else v
+            return v.pick(parts) if isinstance(v, Packed) else v
+        x, sums = [edge(c[1], came) if came or a == l0 else None for c in calls], None
+        if mine:
+            again, first = [], next((c[1] for c in calls if not isinstance(c[1], np.ndarray)), None)
+            for i in range(0, total, AGAIN):  # piece by piece, so that the passes of the others go in between
+                n = min(AGAIN, total - i)
+                _, body = await self.call({"op": "again", "at": a, "pos": i, "n": n, "dtype": first and first.dtype, "passes": [
+                    [c[5].at, c[0], c[5].n, [] if first is None else c[1].parts] for c in calls if c[0] < i + n and c[0] + c[5].n > i]}, timeout=120)
+                again.append(Packed(body, "float16", made[a]).check(n).pick(mine).read())
+            again = np.concatenate(again)
+            sums, again[sampled(0, total)] = said(a, mine)
+            for i, c in enumerate(calls):
+                rows = again[c[0]:c[0] + c[5].n]
+                rows = by_name(np.pad(rows, ((0, c[5].n - len(rows)), (0, 0))), mine) | (by_name(x[i].read(), came) if came else {})  # refused drafts: nothing
+                x[i] = np.hstack([rows[p.name] for p in takes])
+        return [(c[0], v, c[2] if b == l1 else "h", edge(c[3], gives) if b == l1 else None, c[4]) for c, v in zip(calls, x)], Inside(
+            l1 - l0, mine, sums, b != l1, *(said(b, gives) if b != l1 else ()))
 
     def credit(self, passes: int) -> float:
         """The share of these passes that it had the time to compute since the last ones, at the speed its line proved. An
@@ -287,11 +338,12 @@ class Worker:
         self.unpaid -= paid
         return paid / passes
 
-    def compute_ms(self, n: int, check: int = 0, draft: int = 0) -> float:
-        """Compute time expected for a pass of n tokens, `check` of them drafts, that proposes `draft` more."""
-        s = self.shard
-        return self.engine_ms + self.unit_ms / self.timing.unit_ms * self.timing.pass_ms(
-            s["l1"] - s["l0"], [n], check + 1 if self.last else 0, [draft] if draft and self.last else [])
+    def compute_ms(self, n: int, check: int = 0, draft: int = 0, together: int = 1) -> float:
+        """Compute time expected for a pass of n tokens, `check` of them drafts, that proposes `draft` more. together: the share
+        of each of so many requests that are computed at once."""
+        s, b = self.shard, together
+        return (self.engine_ms + self.unit_ms / self.timing.unit_ms * self.timing.pass_ms(
+            s["l1"] - s["l0"], [n] * b, (check + 1) * b if self.last else 0, [draft] * b if draft and self.last else [])) / b
 
     def record(self, hop_ms: float, compute_ms: float, n: int = 1, check: int = 0, draft: int = 0, kb: float = 0.0,
                sending_ms: float | None = None):
@@ -447,6 +499,11 @@ def shortest_chain(workers: list[Worker]) -> list[Worker] | None:
                 if w.shard["l1"] not in best or cost < best[w.shard["l1"]][0]:
                     best[w.shard["l1"]] = (cost, best[a][1] + [w])
     return best.get(n_layer, (0, None))[1]
+
+
+def by_name(rows: np.ndarray, parts) -> dict[str, np.ndarray]:
+    ends = np.cumsum([0, *(p.width for p in parts)]).tolist()
+    return {p.name: rows[:, a:b] for p, a, b in zip(parts, ends, ends[1:])}
 
 
 def crossings(chain: list[Worker]) -> list[tuple[Part, ...]]:
@@ -623,8 +680,7 @@ class Router:
 
     def device(self, w: Worker, proved: bool = False) -> Device:
         """A device as the planner sees it: what the passes of this network cost it, now or in its speed test."""
-        spec, together = "mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1
-        layer, *rest = w.timing.typical(3 if spec else 1, 3 if spec else 0, together)
+        layer, *rest = w.timing.usual("mtp" in self.on, 3 if "batching" in self.on and self.slots > 1 else 1)
         return Device(w.hotkey or w.name, w.hello.get("mem_mib") or 0,
                       (w.floor_ms if proved else w.unit_ms * w.slow) * layer / w.timing.unit_ms, w.base_ms, *rest, kb_ms=w.up_ms,
                       at=w.at, mib_ms=w.load_ms, port="direct" in self.on and w.addr is not None)
@@ -681,7 +737,8 @@ class Router:
         key, now = tuple((id(w), w.shard["l0"]) for w in chain), time.perf_counter()
         until, times = self.paces.get(key, (-1e9, None))
         if now > until:  # measured times move slowly, and a choice among hundreds of lines asks for all of them
-            line, prof = self.line(chain), {"n_layer": chain[0].shard["n_layer"], "cuts": {w.shard["l1"]: w.gives for w in chain}, "head_ctx_mib": "mtp" in self.on}
+            line, prof = self.line(chain), {"n_layer": chain[0].shard["n_layer"], "cuts": {w.shard["l1"]: w.gives for w in chain}, "head_ctx_mib": "mtp" in self.on,
+                                             "moe": chain[0].timing.like == "moe"}
             times = stage_ms(line, prof), chain_ms(line, prof), pass_ms(line, prof, np.arange(1, MAX_SLOTS + 1))
             self.paces[key] = now + random.uniform(2, 6), times
         return times
@@ -699,21 +756,23 @@ class Router:
         """How hidden states travel to and from a device."""
         return "int8" if "int8" in self.on and w.shard.get("int8") else self.wire
 
-    def pass_cost(self, chain: list[Worker], user: bool = False) -> tuple[np.ndarray, float]:
-        """(ms of a pass of 1, 2... tokens, ms of one more round of drafts) for a request on this line. Alone, it waits
-        for the whole line; with others, for its turn on the slowest device, the last one drafting as well. All of them
-        wait for a round."""
+    def pass_cost(self, chain: list[Worker], user: bool = False) -> tuple[np.ndarray, float, np.ndarray]:
+        """(ms of a pass of 1, 2... tokens, ms of one more round of drafts, ms of a pass by its number of tokens and of rounds) for
+        a request on this line. Alone, it waits for the whole line; with others, for its turn on the slowest device, which computes
+        together those that wait there. All of them wait for a round."""
         busy, now = max(len(w.users if user else w.seqs) for w in chain) or 1, time.perf_counter()
+        b = min(max(busy // len(chain), 1), 8) if "batching" in self.on else 1
         key = busy, *map(id, chain)
         at, cost = self.costs.get(key, (-1e9, None))
         if now - at > 2:
             kb = [w.kb(self.dtype(w)) for w in chain]
-            compute = np.array([[w.compute_ms(n, n - 1) for n in range(1, MAX_DRAFT + 2)] for w in chain])
+            alone, shared = (np.array([[w.compute_ms(n, n - 1, 0, k) for n in range(1, MAX_DRAFT + 2)] for w in chain]) for k in (1, b))
             rest = np.array([[w.net_ms + n * size * (w.up_ms or w.kb_ms) for n in range(1, MAX_DRAFT + 2)]
                              for w, size in zip(chain, kb)])
-            draft_ms, line = chain[-1].compute_ms(1, 0, 1) - chain[-1].compute_ms(1), (compute + rest).sum(0)
-            compute[-1] += draft_ms * np.arange(MAX_DRAFT + 1).clip(max=2 * self.draft)
-            cost = np.maximum(line, busy * compute.max(0)), busy * draft_ms
+            one, each = (chain[-1].compute_ms(1, 0, 1, k) - chain[-1].compute_ms(1, 0, 0, k) for k in (1, b))
+            line, rounds, sizes = (alone + rest).sum(0), np.arange(2 * self.draft + 1), np.arange(MAX_DRAFT + 1)
+            turn = busy * np.maximum(shared[:-1].max(0, initial=0)[:, None], shared[-1][:, None] + each * rounds)
+            cost = np.maximum(line, turn[sizes, sizes.clip(max=rounds[-1])]), busy * each, np.maximum(line[:, None] + one * rounds, turn)
             self.costs[key] = now, cost
         return cost
 
@@ -843,7 +902,7 @@ class Router:
         except TimeoutError:
             if given():  # at the last moment
                 return turn.result()
-            raise HTTPException(503, "no complete chain of miners is available") from None
+            raise HTTPException(503, "every line is busy: ask again in a minute" if self.chains() else "no complete chain of miners is available") from None
         except asyncio.CancelledError:
             if given():
                 self.release(*turn.result()[:2])
@@ -888,7 +947,7 @@ class Router:
                        chain: list[Worker] | None = None, want: list[int] | None = None) -> dict:
         """Runs one generation. emit(kind, **data) streams progress; `audit`, if given, receives the work of every
         device on the lines that wrote the answer: (worker, l0, l1, calls, tokens the line made after the first),
-        each call being (pos, input, out, output, drafts to check)."""
+        each call being (pos, input, out, output, drafts to check, what it had between its layers: Told, or None)."""
         emit = emit or (lambda kind, **data: None)
         text = self.text(req)
         if len(text) > CHARS * self.max_ctx:  # before anything reads it
@@ -998,11 +1057,13 @@ class Router:
         x, pos, drafts, text = np.array(ids + out, np.int32), 0, [], Copy()
         text.add(ids + out)
         copying, per_pass, prompt = False, 2.0, True
+        # its passes with drafts: their words, and their time in passes without any. It starts as if 8 had brought a fifth more
+        words, spent, rest, drafted = 9.6, 8.0, 0, False
         seen, told = shown(self.tok.decode(out), req.stop)[0], len(out)
         if kept:
             x, pos = x[kept.held:], kept.held
             if log is not None:  # an audit starts from what the devices held; their answers were open to one back then
-                log.update({w: [(*call[:3], None, -1) for call in kept.log[w]] for w in chain})
+                log.update({w: [(*call[:3], None, -1, call[5]) for call in kept.log[w]] for w in chain})
         timing["cached"] = pos
         away: dict[Worker, float] = {}  # s between two passes of a user on a device: validation may use it
         left: dict[Worker, float] = {}
@@ -1025,6 +1086,8 @@ class Router:
                 if direct[i] or direct[i + 1]:
                     h |= {"pass": at, "from": direct[i], "to": direct[i + 1]}
                     h |= ({"got": cuts[i]} if cuts[i] != w.takes else {}) | ({"send": cuts[i + 1]} if cuts[i + 1] != w.gives else {})
+                elif w.marks:
+                    h["pass"] = at
                 if w.last:
                     h |= {"out": "s", **asked, "temperature": req.temperature, "seed": seed} if room else {"out": "k"}
                 return h, tokens.tobytes() if w.first or w.last and room else b""
@@ -1084,7 +1147,8 @@ class Router:
                         w.let_in()
                     w.work.append((time.time(), min(dt, float(h.get("ms") or dt)) / h.get("b", 1)))
                     if log is not None:
-                        log.setdefault(w, []).append((pos, x, header["out"], y, check))
+                        inside = Told(at, str(h["inside"]), pos, n, w.marks) if w.marks and "inside" in h else None
+                        log.setdefault(w, []).append((pos, x, header["out"], y, check, inside))
                     if not queued and alone and (check >= 0 or n > MAX_DRAFT + 1):  # a small piece of prompt has no scores
                         sending = n * row_bytes(header["dtype"], cuts[i]) / 1024 * chain[i - 1].up_ms if before else None
                         w.record(dt, h["ms"], n, max(check, 0), drafted, 0 if w.last else len(body) / 1024, sending)
@@ -1100,11 +1164,16 @@ class Router:
             if stop and stop():
                 return False
             n, t_step = len(x), time.perf_counter()
-            draft, min_p, step = self.draft if last.shard.get("drafts") and not copying else 0, self.min_p, 0.0
+            draft, min_p, step = self.draft if last.shard.get("drafts") and not copying and not rest else 0, self.min_p, 0.0
+            rest = max(rest - 1, 0)
             if "adaptive" in self.on:
                 # one more draft is worth its time, to make it and to check it, if its chance to count beats what that
                 # time makes elsewhere
-                cost, draft_ms = self.pass_cost(chain, user)
+                cost, draft_ms, whole = self.pass_cost(chain, user)
+                # passes of the same length are computed together, so a line drafts for everyone or for no one: on a full line
+                # of a mixture of experts, three words take longer than the 2.1 they bring are worth
+                if draft and DRAFTED * whole[0, 0] < whole[2, 3]:
+                    draft = 0
                 worth = per_pass / cost[2]
                 draft, min_p, step = 2 * draft, float(np.clip((cost[7] - cost[0]) / 7 * worth, 0.03, 0.9)), float(draft_ms * worth)
             draft = max(0, min(draft, room, req.max_tokens - len(out) - 2))
@@ -1153,6 +1222,10 @@ class Router:
                 timing["decoded"] += len(made) + end
                 timing["passes"] += 1
                 per_pass = ema(per_pass, len(made) + end)
+                if drafted and "adaptive" in self.on:
+                    words, spent = words + len(made) + end, spent + whole[n - 1, min(len(spec.drafts) + 1, draft)] / whole[0, 0]
+                    rest = REST * (words < spent)
+            drafted = draft > 0
             prompt = False
             out += made
             text.add(made)

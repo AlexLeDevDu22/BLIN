@@ -136,7 +136,7 @@ async def join(f: Film):
 async def flow(f: Film):
     """Full speed, then one word in slow motion through every device of its line."""
     await f.open()
-    async with f.scene("flow") as facts:
+    async with f.scene("flow"):
         await f.mark("stage", "#stage")
         await f.mark("speed", "#speed")
         await asyncio.sleep(9)

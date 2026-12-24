@@ -29,8 +29,8 @@ GIANTS = {"deepseek4-moe": "DeepSeek V4", "kimi-k31-moe": "Kimi K3.1", "glm-dsa-
 TALK = [[(0, 13)], [(0, 1)], [(1, 5)], [(0, 3), (1, 3)], [(1, 1)], [(0, 1), (1, 1)], [(0, 32)], [(0, 1)]]
 
 
-def shard(path: str, l0: int, l1: int, draft_vocab: int = -1) -> LlamaCppShard:
-    return LlamaCppShard(path, l0, l1, n_ctx=256, gpu_layers=0, threads=1, n_seq=2, draft_vocab=draft_vocab)
+def shard(path: str, l0: int, l1: int, draft_vocab: int = -1, n_seq: int = 2) -> LlamaCppShard:
+    return LlamaCppShard(path, l0, l1, n_ctx=128 * n_seq, gpu_layers=0, threads=1, n_seq=n_seq, draft_vocab=draft_vocab)
 
 
 def talk(line: list[LlamaCppShard]) -> bytes:
@@ -133,7 +133,7 @@ async def serve(path: str, router: Router) -> tuple[bool, str]:
                                           chain=[LocalWorker(e, shard_info(e, "cpu", "m", "F32", 1.0, 2), pool) for e in line]))["token_ids"]
 
         words = await answer(log)
-        drafts = sum(max(check_, 0) for *_, check_ in log[-1][3])
+        drafts = sum(max(c[4], 0) for c in log[-1][3])
         line[-1].close()
         line[-1] = shard(path, ends[-2], n)
         if words != await answer():
@@ -145,7 +145,7 @@ async def serve(path: str, router: Router) -> tuple[bool, str]:
                 return False, f"honest layers {l0} to {l1}: {why}"
             for i, part in enumerate(w.gives):  # the rest of its work is right
                 fake = []
-                for pos, x, out, y, check_ in calls:
+                for pos, x, out, y, check_, _ in calls:
                     rows = y.split()
                     noise = rng.normal(0, 1, (y.tokens, part.width)) * np.abs(rows[i].read()).mean()
                     rows[i] = Packed.of(noise.astype(np.float32), y.dtype, (part,))
