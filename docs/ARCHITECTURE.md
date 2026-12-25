@@ -397,6 +397,7 @@ as the links of a line, instead of one after the other as in a single machine: 5
 | `scripts/bench_network.py` | measures a running network: speed for one user, for a full network, first word |
 | `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
 | `scripts/scale.py`, `scripts/cities.txt` | a region of machines that serve a giant on the virtual clock, and the whole Earth |
+| `scripts/earns.py` | what a machine that serves a giant writes in a day, next to its electricity |
 | `scripts/giants.py`, `scripts/giants.json` | the giants at their true size, from the header of their files: what each layer weighs, reads and passes on |
 | `site/` | the website: `giants.js` is the cost model of the giant models ([GIANTS.md](GIANTS.md)), `world.js` the 3D world, `site.js` the page |
 | `scripts/localnet_setup.sh`, `scripts/pow_register.py` | local chain, subnet and neurons |

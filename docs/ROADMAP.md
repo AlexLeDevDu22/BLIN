@@ -344,7 +344,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] Site de présentation avec simulateur — *Extra* → **https://blin.garinio.com** *(22 déc. : refait de zéro selon la nouvelle directive : un monde en 3D à parcourir et à toucher, les géants, presque pas de texte ; chiffres vérifiés par `tests/test_site.py`, mise à jour par `site/deploy.sh`. Le film y reviendra quand il sera refait)*
 - [x] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra* → *(24 déc. : le mécanisme en cinq étapes et une image de la ligne, dont les couches sont celles que le planificateur donne vraiment (`tests/test_planner.py`) ; vu en ligne sur GitHub. À relire quand le géant aura tourné)*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max* → *(25 déc. : une page de résumé en tête, avec ce que gagne chaque façon de tricher. Reste : les seuils mesurés sur une carte NVIDIA, puis une relecture)*
-- [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*
+- [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*. *25 déc. : 18 pages faites et relues (privées, lien chez toi) ; restent les chiffres du premier géant, pages 6 et 17.*
 
 **✅ Pour valider l'étape 5**
 - [ ] Une personne extérieure installe et lance BLIN à partir du README seul.
@@ -453,6 +453,7 @@ Ce qui sépare un projet de hackathon d'un réseau où des inconnus branchent le
 | 14 déc. | 0 | Test de charge pendant une lecture sur le serveur musique du Pi | Décision d'Alex : le Pi n'est qu'un appareil de test parmi d'autres, BLIN doit marcher sur n'importe quel appareil. Les plafonds CPU/mémoire sont déjà prouvés. | Seulement si on fait la démo vidéo avec le Pi en usage réel. |
 
 | 22 déc. | 3 | Les gains de l'optimisation mesurés sur les vrais appareils (Mac, Pi, iPhone) | Le Pi est éteint, et Alex demande de faire l'étape 4 sans l'attendre. Les gains sont mesurés sur la simulation ; rien dans l'étape 4 n'en dépend. | Dès que le Pi est rallumé, et avant les supports de présentation (étape 5) : le jury doit voir des chiffres réels. |
+| 25 déc. | 4 et 4 bis | Les 24 h d'affilée sur le testnet (étape 4) ; l'essai sur de vraies cartes NVIDIA, puis le vrai géant (étape 4 bis) | Le Pi ne répond plus, et Alex préfère ne pas louer de cartes maintenant. Alex décide de commencer la présentation (étape 5) sans attendre : elle n'a besoin que des chiffres déjà mesurés, et la place du géant y reste annoncée comme « à venir ». Les cases des étapes 4 et 4 bis restent ouvertes. | Avant la vidéo (étape 6) : la présentation reçoit alors les chiffres du géant, ou dit qu'il n'a pas tourné. |
 
 ### 6.8 Journal des décisions
 | Date | Question | Décision | Alternatives écartées et pourquoi |

@@ -135,3 +135,42 @@ cards; sharing what a key earns between several owners is not written yet. Price
 | After | Trillion-parameter models in service, several validators, one relay per region, keys shared by several owners, privacy of the prompts, external review, then mainnet |
 
 The detailed plan, with its decisions, is in [ROADMAP.md](ROADMAP.md) (in French).
+
+## 5. Market and go-to-market
+
+Written on 25 December 2026, from public pages read that day. There is no paying customer yet, and the steps below are targets.
+
+**People pay for open giants, and for work that can wait.**
+
+- On [OpenRouter](https://openrouter.ai/moonshotai/kimi-k3.1-pro), Kimi K3.1 Pro read 4.97 trillion tokens and wrote 64.6 billion from 18 to 24 December, at average
+  prices of $0.31 and $8.70 a million: about **$2 million in a week**, 73 % of it for reading (our calculation).
+- Its [batch requests](https://openrouter.ai/blog/announcements/batch-api-update/), answered later for less, went from 22.5 million in their first week to 187.1 million in the week of
+  30 November: **8.3 times more**.
+- Together AI [removed 29 models](https://docs.together.ai/docs/deprecations) that it served on demand between 4 June and 9 December, DeepSeek V4 Pro on 27 August
+  and its next version on 9 December among them. Whoever builds on an open model needs a place where it stays.
+
+**What we sell first** is the answers of the largest open models for work that can wait: extracting, classifying, correcting, agents in the
+background. The API is OpenAI's, so a program changes one address. We do not sell speed to one person, nor privacy: the machines that compute a prompt can read it.
+
+**What a machine makes.** One day of a machine that serves DeepSeek V4 Pro, every place taken, simulated around Paris (`scripts/earns.py`):
+
+| Machine | Written | Sold at the lowest price of the day ($1.51 a million) | Electricity |
+|---|---:|---:|---:|
+| 512 GB workstation | 0.87 million tokens | $1.31 | $1.72 |
+| 96 GB graphics card and its computer | 1.18 million tokens | $1.79 | $3.13 |
+| 128 GB mini PC | 0.19 million tokens | $0.29 | $0.89 |
+
+So **the tokens written do not pay the electricity alone**: 57 to 76 % of it on the two larger machines, 33 % on a mini PC, at full power and at the
+[price of a home in the United States](https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a) (18.64 cents per kWh, October 2026). The hardware is not counted. With Kimi K3.1 Pro it is 28 to 63 %. Three things can close the gap:
+
+1. **Reading is sold too.** It is most of what customers pay, and we have counted neither what it brings nor what it costs. To measure with the first real giant.
+2. **Emissions pay a line from its first day**, while customers come. They cannot be the only income for ever.
+3. **Miners use what they make**: two tokens computed and checked give one to spend on the model ([INCENTIVE.md](INCENTIVE.md) §1). A machine that is on anyway costs its owner less.
+
+**Three steps**
+
+| Step | Who, and where we find them | It works if |
+|---|---|---|
+| 20 machines | One line of eleven 96 GB cards for DeepSeek V4 Pro and nine spares: owners who already rent such cards out, miners of GPU subnets, people who run models at home | 95 % of requests end well for seven days, with eight owners in the line |
+| 200 machines | Workstations and cards in their idle hours, ten lines, several giants; miners are the first users | Lines are busy half of the time, and no owner takes more than 20 % of the pay |
+| 3 customers | Subnets and data teams with work that can wait until tomorrow, paid in dollars or on chain | Two of the three come back the second month |
