@@ -291,6 +291,30 @@ the scores. On 60 questions of the validator and the 15 cuts of the table above,
 
   A pass needs luck each time, and two doubts in a row are a failure. We have not tried to learn it from more words.
 
+**What cheating earns** (25 December). `scripts/strategies.py` plays a day of each strategy on the validator's own code: what is owed, the draw,
+the audits, the doubts, the bans, the scores. The clock is simulated, and each verdict is drawn with the chances of the tables above. The cheater gets the benefit of
+what we do not know: reading the weights is all its work (6 bits are read 1.3 times faster than 8), all the time it saves becomes paid work,
+keys are free, and a new one gets its layers at once. Pay next to an honest machine, mean of four days; the first figure if it waits for
+the end of its bans, the second if it comes back at once with a new key:
+
+| What a machine does | Audit every 14 s | Audit every 2 min |
+|---|---:|---:|
+| 6 bits, 4 bits, or everything made up | 0 / 0 % | 0 / 0 % |
+| 6 bits, then right | 0 / 0 % | 0 / 0 % |
+| 6 bits, right where told | 0 / 1 % | 1 / 7 % |
+| The same, for users only | 0 / 5 % | 4 / 29 % |
+| Leaves out one layer in ten | 0 / 3 % | 1 / 20 % |
+| Makes up one answer in ten | 0 / 3 % | 3 / 23 % |
+| Makes up one answer in a hundred | 4 / 31 % | 62 / 74 % |
+| 6 bits for users only, with a client that cannot show one layer | **57 / 56 %** | 55 / 55 % |
+
+- **The last line used to pay.** A device checked on all its layers at once is only ever in doubt with 6 bits (table above), and a doubt on the question of
+  a user delayed its pay without taking any. Whoever told our questions from the others earned 113 %. Now what a doubt was drawn from is lost: it earns 57 % when
+  users ask half of the questions, 92 % when they ask a tenth.
+- **Honest devices lose nothing to it.** On 34 texts, whole and cut at 46 tokens (questions, documents, code, words at random, one word 400 times, line breaks, emojis,
+  Chinese characters at random, Arabic, base64, zeros), the 2,040 audits of an honest GPU and of an honest processor all pass. The error in common stays under 0.20 % for
+  99 of 100 audits (limit 0.25 %), the scatter of the scores under 0.034 (limit 0.038). Not measured on an NVIDIA or an AMD card.
+
 What it costs a machine to keep what it had between its layers, for 16 layers of Qwen3.5-0.8B (15 places between them):
 
 | | Before | Now |
@@ -614,6 +638,8 @@ Before, the whole network waited for the downloads of a line under repair, and b
 uv run python tests/test_reference.py          # sections 2 and 4 (add --gpu-layers 0 for CPU)
 uv run python tests/test_audit.py              # section 6
 uv run python scripts/calibrate_audit.py       # section 6, lighter weights
+uv run python scripts/calibrate_audit.py --odd --only honest   # section 6, strange texts (15 minutes)
+uv run python scripts/strategies.py            # section 6, what cheating earns (20 seconds; --every 120, --users 0.1)
 uv run python tests/test_move.py               # section 7, an answer changes lines
 uv run python tests/test_pipeline.py           # section 7 (add --gpu-layers 99 for Metal)
 uv run python tests/test_planner.py            # section 7, plan and pay of the demo devices, today's planner

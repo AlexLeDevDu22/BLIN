@@ -384,6 +384,7 @@ as the links of a line, instead of one after the other as in a single machine: 5
 | `blin/planner.py` | measured speed model, plans the lines |
 | `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a processor, on a GPU, and on layers of a giant at their true size |
 | `blin/audit.py`, `scripts/calibrate_audit.py` | audit of one layer on the validator's CPU, and what its thresholds let pass |
+| `scripts/strategies.py` | what each way of cheating earns, next to honest work |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
 | `blin/relays.py` | several models, each on its relay: which machine works for which, one set of weights for all |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |

@@ -401,7 +401,7 @@ async def frame():
     s = v.score(w)
     for _ in range(20):
         await audited(v, w, LIGHT, kind="user")
-        assert not s.banned and s.work == 0 and s.pending > 0, "in doubt: not banned, and not paid"
+        assert not s.banned and s.work == s.pending == 0, "in doubt: not banned, and not paid"
     await audited(v, w)
     assert s.work > 0 and s.pending == 0 and not s.doubt
     await audited(v, w, LIGHT)
@@ -411,6 +411,26 @@ async def frame():
     v = network(w := Device("a", 0, 12))
     await audited(v, w, (False, "made up", {}), kind="user")
     assert v.score(w).banned, "large errors are a fault whoever asks"
+
+
+async def tell_ours_apart():
+    """Know our questions, whose list is public, and keep lighter weights for the ones of the users: 6 bits instead of 8 are read 1.3
+    times faster, and leave a doubt at each audit. What a doubt was drawn from is lost: whatever the share of the users, it earns less."""
+    for users in (0.1, 0.5, 0.9):
+        made = {}
+        for gain in (1.0, 1.3):
+            v = network(w := Device("a", 0, 12))
+            s = v.score(w)
+            for i in range(20_000):
+                user = random.random() < users
+                v.owe(w, 0, 12, [(0, None, "h", b"", 0)], 100 * gain if user else 100, {"id": i, "kind": "user" if user else "validation"})
+                if i % 5 == 4:
+                    work, s.sample, s.unseen = s.sample, None, 0.0
+                    v.replay = lambda *_, light=work[-1]["kind"] == "user" and gain > 1: asyncio.sleep(0, LIGHT if light else (True, "", {}))
+                    await v.audit(s, *work)
+            assert not s.banned
+            made[gain] = s.work
+        assert made[1.3] < 0.97 * made[1.0], (users, made)
 
 
 async def old_weights():
@@ -511,7 +531,7 @@ async def hide_the_states():
 
 
 ATTACKS = {f.__name__: f for f in (rotate, abort, lie_about_the_shard, guess_the_draws, look_fast, slow_a_line, lie_about_memory, churn, steer, known_answers,
-                                   impostor, come_back, frame, old_weights, hide_the_states)}
+                                   impostor, come_back, frame, tell_ours_apart, old_weights, hide_the_states)}
 
 if __name__ == "__main__":
     for name, test in ATTACKS.items():

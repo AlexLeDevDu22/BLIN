@@ -107,7 +107,7 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   passed, and never beyond the speed that the devices proved. Scores become weights on chain through commit-reveal.
 - **Against cheating.** Three audits in a row, unpaid, before serving users; a failed audit wipes the score and bans the
   miner; pay is linear, so splitting one machine into several identities brings nothing. In our Docker simulation the
-  cheating miner is caught and its weight falls to 0. We list 42 attacks: 41 have a defence with an automatic test, and one
+  cheating miner is caught and its weight falls to 0. We list 43 attacks: 42 have a defence with an automatic test, and one
   (copying the weights of another validator) is an accepted limit.
 - **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers
   for work that can be verified, which is what a subnet is. And emissions pay a line from its first day: the validator keeps it

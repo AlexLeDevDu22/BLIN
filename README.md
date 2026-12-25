@@ -38,7 +38,9 @@ workstations of 512 GB and a graphics card of 96 GB:
 5. **Paid.** `layers held × words written`, once a check has passed. The machine that ends the model also gets the price of that end.
    Every 30 seconds or more, the validator turns this work into weights on chain, and Bittensor pays by them.
 
-The details, and each attack that we know with its defence: [docs/INCENTIVE.md](docs/INCENTIVE.md).
+**Honest work pays best.** We played each way of cheating for a day on the validator's own code. Lighter weights everywhere, or one answer
+made up in ten: about nothing. The best cheat we know still earns less than honest work, 57 % of it when users ask half of the questions.
+The table, and each attack that we know with its defence: [docs/INCENTIVE.md](docs/INCENTIVE.md).
 
 ## Where it stands
 
@@ -49,7 +51,7 @@ The details, and each attack that we know with its defence: [docs/INCENTIVE.md](
 - several answers cross a line at once, and an answer goes on when a machine disappears;
 - the machines of a line hand their work straight to each other, encrypted, and a line is made of neighbours;
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
-- each of the 41 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
+- each of the 42 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
 - programs use it through an API compatible with OpenAI's.
 
 **The engine is ready for the giants.** It cuts 149 of the 156 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and

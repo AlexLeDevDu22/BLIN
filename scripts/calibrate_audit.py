@@ -1,15 +1,18 @@
 """How often does an audit doubt an honest device, and miss one that runs lighter weights? On the questions that the validator
 itself asks, with the auditor's own code: the limits of blin/audit.py come from here.
 
-    uv run python scripts/calibrate_audit.py [--questions 100] [--whole] [--only honest] [--weights Q6_K=FILE Q5_K_M=FILE]
+    uv run python scripts/calibrate_audit.py [--questions 100] [--odd] [--whole] [--only honest] [--weights Q6_K=FILE Q5_K_M=FILE]
 
 An audit replays one of the layers of a device, drawn at random (Validator.piece); with --whole, all of them, as for a device
 that does not keep what it has between its layers. Two cheats keep the right weights as well: "then right" answers with the
 lighter ones, and shows its work with the right ones; "right where told" also has the right ones for the tokens whose numbers
-it tells. Without --weights, the lighter ones are made here, as tests/test_audit.py does.
+it tells. Without --weights, the lighter ones are made here, as tests/test_audit.py does. --odd: texts that a user may send
+instead, ordinary ones and some that suit no chip, whole and cut short. A doubt costs an honest device its pay.
 """
 
 import argparse
+import base64
+import json
 import random
 import sys
 import tempfile
@@ -45,9 +48,20 @@ def best(y: np.ndarray) -> np.ndarray:
     return np.concatenate([ids, np.take_along_axis(y, ids, 1)], 1).astype(np.float32)
 
 
+def odd(tok, rng: random.Random) -> list[str]:
+    """What a user may send: real questions and documents, and what somebody would try to make the chips disagree."""
+    words = lambda n: tok.decode([rng.randrange(1000, 200_000) for _ in range(n)])
+    pages = [(ROOT / f).read_text() for f in ("README.md", "docs/ROADMAP.md", "blin/planner.py", "blin/static/app.js", "docs/perf/world.json")]
+    return [*json.loads((ROOT / "scripts/bench_prompts.json").read_text()).values(), *(p[len(p) // 2:][:2000] for p in pages),
+            "the " * 400, "yes no " * 200, "\n" * 400, " " * 800, "a" * 800, "0" * 500, "1 2 3 4 5 6 7 8 9 " * 25, "🙂" * 150, "🙂🚀🌋🎲" * 40,
+            "".join(chr(rng.randrange(0x4E00, 0x9FA5)) for _ in range(250)), "مرحبا بالعالم " * 40, words(400), words(400), words(60) * 6,
+            base64.b64encode(rng.randbytes(600)).decode(), rng.randbytes(500).hex(), json.dumps([[0.0] * 8] * 20), "{" * 300, "\ufffd" * 200]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--questions", type=int, default=100)
+    ap.add_argument("--odd", action="store_true")
     ap.add_argument("--whole", action="store_true")
     ap.add_argument("--only", default="", metavar="WORDS", help="the devices whose name has these words")
     ap.add_argument("--weights", nargs="*", default=[], metavar="NAME=FILE")
@@ -60,7 +74,10 @@ def main():
     # the texts, and what goes in at each cut
     tok, whole, draw = AutoTokenizer.from_pretrained(MODELS[MODEL]["hf"]), LlamaCppShard(right, 0, -1, gpu_layers=GPU), np.random.default_rng(1)
     texts = []
-    for _ in range(a.questions):
+    for text in odd(tok, rng) if a.odd else []:
+        ids = tok(tok.apply_chat_template([{"role": "user", "content": text}], tokenize=False, add_generation_prompt=True, enable_thinking=False))["input_ids"]
+        texts += [(len(some) // 2, {0: np.array(some, np.int32)}) for some in (ids[:500], ids[:46])]
+    for _ in range(0 if a.odd else a.questions):
         tasks, topics = PROMPTS[rng.choices(["en", "fr", "es"], weights=[6, 1, 1])[0]]
         chat = [{"role": "user", "content": rng.choice(tasks).format(rng.choice(topics))}]
         ids = tok(tok.apply_chat_template(chat, tokenize=False, add_generation_prompt=True, enable_thinking=False))["input_ids"]

@@ -6,13 +6,44 @@ A machine that holds a tenth of a giant model earns what it computes, no more an
 `blin/validator.py`, `blin/router.py`, `blin/audit.py` and `blin/planner.py`, and each attack we know of has an
 automatic test (§5).
 
-This is version 3, `SPEC_VERSION` 4. Version 0 paid the same price but served one request per line, so a line's fast
+## In one page
+
+**What is bought.** The words of a model too large for any one machine of its line. The machines of a line hold it together, and each is
+paid for what it computes: the layers it holds × the words kept in the answers (§1). Faster machines get more layers, so they earn more.
+
+**How it is checked.** A machine tells a digest of what crosses its layers while it answers. The validator then draws one of its requests and one of
+its layers, and computes that layer again. Nobody knew which one it would be, and nothing is paid before (§4).
+
+**Why honest work pays best.** One day of each strategy, played on the validator's own code (`scripts/strategies.py`), next to an honest machine
+of the same speed:
+
+| What a machine does | It waits for the end of its bans | It comes back at once with a new key |
+|---|---:|---:|
+| **Honest** | **100 %** | **100 %** |
+| Lighter weights than asked, 6 bits or 4 | 0 % | 0 % |
+| The same, with the right ones kept to show its work | 0 % | 0 % |
+| Leaves out one layer in ten | 0 % | 3 % |
+| Makes up one answer in ten | 0 % | 3 % |
+| Makes up one answer in a hundred | 4 % | 31 % |
+| Knows our questions, and uses 6-bit weights for users only | 57 % | 56 % |
+
+Only the clock and the verdicts are simulated, with the chances that we measured on real weights ([MEASURES.md](MEASURES.md), section 6). What we do not
+know counts for the cheater: all the time it saves becomes paid work, a new key is free and gets its layers at once. A machine is audited
+every 14 s here, as in a region of 100, and users ask half of the questions. With an audit every 2 minutes, no strategy earns more than 74 %. The last line
+goes a little faster and loses all that users bring: when they ask a tenth of the questions, it earns 92 %.
+
+**Lying about itself does not pay either.** On the demo network, a machine that says it is twice as slow loses about half of its pay, one split into two keys
+loses 21 to 58 % (§3), and one that claims memory it does not have earns nothing.
+
+We know of 43 attacks: 42 have a defence with an automatic test, and one is an accepted limit, the copy of weights (§5). The limits are in §7.
+
+**Versions.** This is version 3, `SPEC_VERSION` 4. Version 0 paid the same price but served one request per line, so a line's fast
 devices did nearly all the work and every device waited most of the time: on the six-device demo, the
 two smallest had no work at all and the fastest was busy 40 % of the time. Version 1 changed who gets to
 work and when work counts as verified, not the price. Version 2 closes what our red team had found: weights lighter than
 the ones assigned, answers known by heart, devices that slow down or leave again and again, users who flood the network.
-Version 3 pays the reading of a question whose answer is a choice, where nothing is written, and lets miners use the model
-they serve.
+Version 3 pays the reading of a question whose answer is a choice, where nothing is written, lets miners use the model
+they serve, and no longer pays what an audit left in doubt.
 
 ## 1. Price
 
@@ -154,7 +185,8 @@ included (validation alone has that line make 48):
 | 3, read 6 s between two questions | 15.0 | **24.4** | 59 | 47 |
 
 A user alone would have 29.2 without any validation. One who wanted to lower the pay of a line could take 17 % from it at
-most, by asking all the time. Miners are not told which passes are validation.
+most, by asking all the time. A machine may guess which passes are validation, since the public page shows our questions as they
+run: it gains nothing by it (§4).
 
 **Pay follows the computing that a device brings.** The six very different devices of the demo network (`docker/compose.yml`),
 as the planner shares the work out (`tests/test_planner.py` prints it):
@@ -242,10 +274,12 @@ machine whose numbers do not match its digest, or that does not show them, loses
 
   The sums told of every token have their own limit, 0.4 % (honest devices: 0.09 % at most). They are there for a machine that
   would compute well only the tokens whose numbers it shows (§7.8). Two passes in a row with 6-bit weights: one time in a thousand.
-- **A small error is a doubt, two in a row are a failure.** In doubt, nothing is paid until another audit has passed. The
-  second time in a row, it is a failure like the others, but only on a question of the validator: nobody can write a text
-  that gets honest devices banned. Those we tried (a word repeated 900 times, words at random, line breaks, emojis,
-  base64) do not even bring a doubt.
+- **A small error is a doubt, two in a row are a failure.** A doubt is never paid: the device loses what it earned since its last
+  audit, whoever asked the question. Until 25 December its pay only waited for the next audit, so a device that knew our questions
+  could use lighter weights for users alone, and earn 13 % more than an honest one. The second time in a row, it is a failure like the
+  others, but only on a question of the validator: nobody can write a text that gets honest devices banned. Nor one that costs them their pay, as far
+  as we know: ordinary texts, words at random, one word 400 times, line breaks, emojis, base64... 2,040 audits of an honest
+  GPU and of an honest processor on 34 such texts, and not one doubt (`scripts/calibrate_audit.py --odd`).
 - **Who is drawn, and when.** The auditor takes its work itself, one audit after the other: the paid miner whose last
   audit is the oldest, so that a small device is checked, and paid, as often as a big one. What it replays is **one
   request drawn at random among all those the miner worked on since its last audit**, with a chance proportional to what
@@ -330,7 +364,8 @@ brackets are its own tests.
 | Claim more memory than it has | It fails to load, earns nothing, and waits longer each time | `tests/test_attacks.py` (`lie_about_memory`) |
 | Slow down a line of small devices, to harm them | A line below 0.8 × the speed its plan promised, for 10 s, is cut again | `tests/test_attacks.py` (`slow_a_line`) |
 | Churn: join and leave to have the others move their layers | When a device leaves, only its line is made again, unless more is worth a lot; nobody moves for a newcomer that no line wants; leaving counts even while it loads its layers. A line waits for a machine that vanished no longer than its layers take to load, and the third time in an hour it does not wait | `tests/test_attacks.py` (`churn`, `abort`), `tests/test_assign.py` |
-| Get an honest device banned, with texts that suit no chip | A small error counts on our own questions only; tokens that look alike are left out of the measure | `tests/test_attacks.py` (`frame`), `tests/test_audit.py` |
+| Get an honest device banned, with texts that suit no chip | Two small errors in a row are a failure on our own questions only; tokens that look alike are left out of the measure | `tests/test_attacks.py` (`frame`), `tests/test_audit.py` |
+| Tell our questions from those of users, and use lighter weights for users only | A doubt is never paid, whoever asked: it loses the share of its pay that users bring | `tests/test_attacks.py` (`tell_ours_apart`), `scripts/strategies.py` |
 | Serve an impostor validator | Both sides prove their hotkey; a device obeys nobody before that, and serves only a validator with a permit. The phone app checks the https address that its validator wrote on chain | `tests/test_attacks.py` (`impostor`) |
 | Go offline mid-generation | Failover to another line from the tokens already made. A device that goes silent without leaving is left after 5 s without a pong | `tests/test_subnet.py`, `tests/test_silent.py` |
 | Hide what went straight from one device to the next, or show something else when an audit asks | Both ends of a direct link tell the digest of the states for each pass. States that are not shown, or that do not match, are never paid, nor anything unchecked before them, and the device goes back on probation | `tests/test_attacks.py` (`hide_the_states`), `tests/test_links.py` |
@@ -417,9 +452,8 @@ changed gets around it; the limit on the pay does not care).
 8. **Two sets of weights.** A machine that holds the right weights and lighter ones could use the first only for the tokens whose
    numbers it tells. Only the sums of the other tokens can betray it: an audit of such a machine ends in a doubt or a failure 43 times
    of 100 with 6-bit weights, 64 with 5, 72 with 4. It needs the memory of both, which is what lighter weights were meant to save.
-   It could also recognise our validation questions, which are drawn from a public list, answer those with the right weights, and
-   users with the lighter ones. Each time a request of a user is drawn, its pay waits for the next audit. Questions written by
-   the model itself would close this second way.
+   It could also recognise our questions, which are drawn from a public list, and use the lighter weights for users only. It then loses
+   more pay than it saves time, but it is not banned as long as its errors stay small: whoever wants to do harm at a loss still can.
 9. **Chips we have not measured.** The limits on small errors come from an Apple GPU, an Apple processor, and that
    processor running the engine as it is built for a small Arm computer. On an NVIDIA or an AMD card,
    `scripts/calibrate_audit.py` must say first that an honest one is not taken for a cheater.

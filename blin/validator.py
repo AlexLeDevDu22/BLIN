@@ -142,7 +142,8 @@ class Score:
 
     def doubtful(self, ok: bool, seen: dict, own: bool) -> bool:
         """Whether this audit says neither yes nor no: small errors everywhere are lighter weights, or a text that suits no
-        chip. They count the second time in a row, on a question of the validator (own): nobody can write one that gets honest
+        chip. What it was drawn from is not paid, whoever asked: a device may know our questions, and work well on these only.
+        It is a failure the second time in a row, on a question of the validator (own): nobody can write one that gets honest
         devices banned."""
         again, self.doubt = self.doubt, not ok
         return not ok and seen.get("light", False) and not (again and own)
@@ -1223,7 +1224,7 @@ class Validator:
 
     async def audit(self, s: Score, w: Worker, l0: int, l1: int, calls: list | tuple, entry: dict):
         """Replays one layer of a device for a whole request, or all of them if it cannot be checked on one. A pass releases what the
-        device earned up to the draw; a failure wipes what it is owed and its score, and bans it, longer each time."""
+        device earned up to the draw, a doubt loses it; a failure wipes its score as well, and bans it, longer each time."""
         mark, work = s.earned, (l0, l1, calls)
         if isinstance(calls, tuple) or w.kept(calls):
             try:
@@ -1251,7 +1252,8 @@ class Validator:
                  "why": why, "req": entry["id"], "t": time.time(), **seen}
         self.publish("audit", found)
         if doubt:
-            self.event(f"audit in doubt: {w.name} layers [{l0},{l1}): {why}. It is paid once another one has passed", "warn", uid=w.uid)
+            s.released = max(s.released, mark)
+            self.event(f"audit in doubt: {w.name} layers [{l0},{l1}): {why}. Its work since the last one is not paid", "warn", uid=w.uid)
             return
         self.last_audit = found
         self.totals["audits"] += 1
@@ -1342,8 +1344,7 @@ class Validator:
                 tasks, topics = PROMPTS[random.choices(["en", "fr", "es"], weights=[6, 1, 1])[0]]
                 size = PROBATION_TOKENS if not all(map(self.router.trusted, line)) else VALIDATION_TOKENS
                 req = GenerateRequest(prompt=random.choice(tasks).format(random.choice(topics)),
-                                      max_tokens=size,
-                                      temperature=0.8, seed=random.getrandbits(32))
+                                      max_tokens=size, temperature=0.8)
                 asyncio.create_task(self.quiet(self.run_request(req, organic=False, want=[w.uid for w in line])))
 
     @staticmethod
