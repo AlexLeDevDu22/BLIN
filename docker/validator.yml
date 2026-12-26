@@ -45,6 +45,17 @@ services:
     <<: *machine
     command: [python, -m, blin.client, --plain, --cpu, --threads, "1", --memory, "1000", --name, Small server 2]
     volumes: ["./machine-2:/key", "./models:/hf"]
+  # a line a minute in state/history.jsonl: what the validator says, and what the chain holds
+  history:
+    image: blin:server
+    pull_policy: never
+    restart: unless-stopped
+    command: [python, scripts/testnet_log.py, "http://blin-validator:8766", /app/.localnet/history.jsonl]
+    volumes: ["./state:/app/.localnet"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    networks: [front]
 
 networks:
   front:
