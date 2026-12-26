@@ -1,0 +1,52 @@
+# The validator of the testnet, always on, on a rented server: scripts/deploy_validator.sh puts it there.
+# No port of its own: the website's Caddy (site/Caddyfile) hands it what comes for the network, on the same https address.
+name: blin-validator
+services:
+  validator:
+    image: blin:server
+    pull_policy: never  # built on the server, for its processor
+    container_name: blin-validator
+    restart: unless-stopped
+    command: [python, -m, blin.validator, --wallet, blin-owner, --port, "8766", --sponsor, blin-devices, --public-url, "${PUBLIC_URL:?}"]
+    environment:
+      BLIN_NETWORK: test
+      BLIN_NETUID: "733"
+      BT_WALLET_PATH: /wallets
+      FORWARDED_ALLOW_IPS: 172.16.0.0/12  # uvicorn: Docker's networks, whose Caddy says where a connection comes from
+    volumes: ["./wallets:/wallets:ro", "./state:/app/.localnet", "./models:/hf"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The other services of the server go first. No cap on the processor: a validator that is held back stalls while it times the machines
+    cpu_shares: 256
+    mem_limit: 1600m
+    memswap_limit: 2000m
+    logging: {options: {max-size: 10m, max-file: "3"}}
+    networks: [front]
+
+  # Two small machines, so that the network always has a line and answers when nobody else is there. Neither can hold the model alone.
+  # They join like anyone: a key made here, no wallet. Together, at most one of the server's processors
+  machine-1: &machine
+    image: blin:server
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: [validator]
+    command: [python, -m, blin.client, --plain, --cpu, --threads, "1", --memory, "1000", --name, Small server 1]
+    environment: {BLIN_NETWORK: test, BLIN_NETUID: "733", BLIN_HOME: /key}
+    volumes: ["./machine-1:/key", "./models:/hf"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpu_shares: 128
+    cpus: 0.5
+    mem_limit: 900m
+    memswap_limit: 1200m
+    logging: {options: {max-size: 10m, max-file: "3"}}
+    networks: [front]
+  machine-2:
+    <<: *machine
+    command: [python, -m, blin.client, --plain, --cpu, --threads, "1", --memory, "1000", --name, Small server 2]
+    volumes: ["./machine-2:/key", "./models:/hf"]
+
+networks:
+  front:
+    external: true
+    name: ${FRONT_NETWORK:?the Docker network of the Caddy in front}

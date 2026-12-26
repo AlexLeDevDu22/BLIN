@@ -2,9 +2,12 @@
 {
 	admin off
 	auto_https off
+	servers {
+		trusted_proxies static private_ranges  # the Caddy in front says who is asking
+	}
 }
 
-:80 {
+(site) {
 	root * /srv
 	header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://test.finney.opentensor.ai:443; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
 	@media path *.mp4 *.webp *.jpg
@@ -12,7 +15,19 @@
 	@page not path *.mp4 *.webp *.jpg
 	header @page Cache-Control "no-cache"
 	file_server
+}
+
+:80 {
+	# the network itself: the validator, in its own container (docker/validator.yml)
+	@network path /ws /api/* /v1/* /static/* /network
+	handle @network {
+		rewrite /network /
+		reverse_proxy blin-validator:8766
+	}
+	handle {
+		import site
+	}
 	handle_errors {
-		respond "Not found" 404
+		respond "{err.status_text}" {err.status_code}
 	}
 }
