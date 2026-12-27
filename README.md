@@ -5,8 +5,9 @@
 The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is
 a Bittensor subnet that cuts such a model by layers. Machines that run medium models alone today (GPU workstations, 512 GB
 desktops, AI mini PCs) each hold a part of it, and a few of them answer together over the internet. Any machine can join, large
-or small: it earns for the layers it computes, once the work has been checked. Built for the 2026 Bittensor Global Hackathon
-(Track 1: Build a Subnet).
+or small: it earns for the layers it computes, once the work has been checked.
+
+This project is part of the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon), **Track 1**.
 
 [![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
 
@@ -14,11 +15,11 @@ or small: it earns for the layers it computes, once the work has been checked. B
 
 ## The goal
 
-| Open model | Parameters | Size | Machines that hold it together |
-|---|---|---|---|
-| Kimi K3.1 Pro | 2.78 trillion | 1,560 GB | 4 workstations of 512 GB, or 19 GPUs of 96 GB |
-| DeepSeek V4 Pro | 1.6 trillion | 865 GB | 2 workstations of 512 GB, or 11 GPUs of 96 GB |
-| GLM 5.3 | 753 billion | 803 GB | 2 workstations of 512 GB, or 10 GPUs of 96 GB |
+| Open model      | Parameters    | Size     | Machines that hold it together                |
+| --------------- | ------------- | -------- | --------------------------------------------- |
+| Kimi K3.1 Pro   | 2.78 trillion | 1,560 GB | 4 workstations of 512 GB, or 19 GPUs of 96 GB |
+| DeepSeek V4 Pro | 1.6 trillion  | 865 GB   | 2 workstations of 512 GB, or 11 GPUs of 96 GB |
+| GLM 5.3         | 753 billion   | 803 GB   | 2 workstations of 512 GB, or 10 GPUs of 96 GB |
 
 With 10,000 machines, the network would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
 tokens a day. This is a simulation, with its assumptions and its limits: [docs/GIANTS.md](docs/GIANTS.md).
@@ -86,18 +87,18 @@ A validator can already run several, one for each model it serves: [docs/ARCHITE
 
 ## The documents
 
-| | |
-|---|---|
-| [PROPOSAL.md](docs/PROPOSAL.md) | the project in short: solution, architecture, what we build on, Bittensor, roadmap |
-| [GIANTS.md](docs/GIANTS.md) | the largest open models: machines needed, what a network gives, the formula |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | how it works, and why |
-| [INCENTIVE.md](docs/INCENTIVE.md) | what is paid, every attack we know, and its defence |
-| [PERFORMANCE.md](docs/PERFORMANCE.md) | what each optimization brings, measured one by one |
-| [OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md) | the whole catalogue: done, rejected, later, with the equations |
-| [MEASURES.md](docs/MEASURES.md) | engines, devices, precision, audits: every other measure |
-| [IDEAS.md](docs/IDEAS.md) | five ideas we studied (choices in one pass, credits for miners, secrecy, training, Android), and the verdict on each |
-| [SPLITTING.md](docs/SPLITTING.md) | the ways to split a giant between machines, compared |
-| [ROADMAP.md](docs/ROADMAP.md) | the plan and the decisions (in French) |
+|                                           |                                                                                                                      |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| [PROPOSAL.md](docs/PROPOSAL.md)           | the project in short: solution, architecture, what we build on, Bittensor, roadmap                                   |
+| [GIANTS.md](docs/GIANTS.md)               | the largest open models: machines needed, what a network gives, the formula                                          |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md)   | how it works, and why                                                                                                |
+| [INCENTIVE.md](docs/INCENTIVE.md)         | what is paid, every attack we know, and its defence                                                                  |
+| [PERFORMANCE.md](docs/PERFORMANCE.md)     | what each optimization brings, measured one by one                                                                   |
+| [OPTIMIZATIONS.md](docs/OPTIMIZATIONS.md) | the whole catalogue: done, rejected, later, with the equations                                                       |
+| [MEASURES.md](docs/MEASURES.md)           | engines, devices, precision, audits: every other measure                                                             |
+| [IDEAS.md](docs/IDEAS.md)                 | five ideas we studied (choices in one pass, credits for miners, secrecy, training, Android), and the verdict on each |
+| [SPLITTING.md](docs/SPLITTING.md)         | the ways to split a giant between machines, compared                                                                 |
+| [ROADMAP.md](docs/ROADMAP.md)             | the plan and the decisions (in French)                                                                               |
 
 ## Join the test network
 
@@ -113,6 +114,7 @@ its own key and the validator registers it on the subnet. **Test version: the po
   ```
 
   It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB). `blin` updates itself.
+
 - **With a screen**: the BLIN app, native on Mac (scheme `BLINMac`) and iPhone, in [ios/](ios/). Join, then watch your machine take its layers and answer.
 
 ## Try it: a scale model of the network, on one computer
@@ -240,14 +242,6 @@ uv run python tests/test_drafts.py      # guesses only where they bring more tha
 uv run python tests/test_join.py        # phones that join, refusals, who may command a validator
 uv run python tests/test_subnet.py      # end to end, on the running Docker demo: correct answers,
                                         # unplugged device, cheater losing its weight on chain
-```
-
-## The video
-
-```bash
-uv run python scripts/video/record.py   # films the dashboard of the running demo, scene by scene
-uv run python scripts/video/region.py   # draws the simulated Earth and one of its regions, once
-uv run python scripts/video/build.py    # edits it, with titles, transitions and a synthesised soundtrack
 ```
 
 ## Hackathon disclosure

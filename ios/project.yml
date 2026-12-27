@@ -56,7 +56,7 @@ targets:
     type: application
     platform: macOS
     sources:
-      - BLIN
+      - {path: BLIN, excludes: [Info.plist]}  # the iPhone's: Xcode would copy it as a resource, and the App Store refuses that
       - {path: ../blin/static/models.json, buildPhase: resources}
       - {path: ../blin/calibration/gpu.json, buildPhase: resources}
     dependencies:
@@ -74,7 +74,7 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_ENTITLEMENTS: Mac/BLIN.entitlements
         ENABLE_HARDENED_RUNTIME: YES
-        ARCHS: arm64  # Apple chips only: the engine computes on their GPU
+        EXCLUDED_ARCHS: x86_64  # Apple chips only: the engine computes on their GPU. Xcode's recommended settings reset ARCHS
         SWIFT_EMIT_LOC_STRINGS: YES
     entitlements:
       path: Mac/BLIN.entitlements
