@@ -115,7 +115,7 @@ its own key and the validator registers it on the subnet. **Test version: the po
 
   It needs git, cmake and a C++ compiler. `blin --memory 2048` lends more memory (default 1024 MiB). `blin` updates itself.
 
-- **With a screen**: the BLIN app, native on Mac (scheme `BLINMac`) and iPhone, in [ios/](ios/). Join, then watch your machine take its layers and answer.
+- **With a screen**: the [BLIN app for iPhone](https://apps.apple.com/fr/app/blin-miner/id6849986822), native on Mac (scheme `BLINMac`) too. Sources are in [ios/](ios/). Join, then watch your machine take its layers and answer.
 
 ## Try it: a scale model of the network, on one computer
 
@@ -214,7 +214,7 @@ scripts/testnet.sh local                  # three clients on this computer, when
 PI=user@host scripts/testnet.sh pi        # a small Linux machine joins over SSH, from any network
 ```
 
-The app ([ios/](ios/)) turns a device into a miner of the same subnet: it finds the validator on chain,
+The [BLIN app for iPhone](https://apps.apple.com/fr/app/blin-miner/id6849986822) ([source](ios/)) turns a device into a miner of the same subnet: it finds the validator on chain,
 downloads only the layers it is given, computes them on its own GPU, and shows the network live. It holds
 no wallet and no money: the points it earns are for the test. To build it, with Xcode and
 [XcodeGen](https://github.com/yonaskolb/XcodeGen):
