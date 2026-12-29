@@ -60,15 +60,21 @@ jobs:
         run: |
           curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
           mkdir door mission-out
-          door() {  # a new address takes seconds or minutes to be known, and some never are: after four minutes we ask for another
+          door() {  # a new address takes seconds or minutes to be known, and some never are: we ask for two, keep the first that answers, and start again after four minutes
             for try in 1 2 3; do
-              nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$2" > "$1.log" 2>&1 & me=$!
+              pids=()
+              for i in 1 2; do nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$2" > "$1.$i.log" 2>&1 & pids+=($!); done
               for _ in $(seq 48); do
-                sleep 5; at=$(grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "$1.log") || continue
-                code=$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/") || true
-                if [ "$code" = 502 ]; then echo "$at" > "door/$1"; echo "$1: $at after $SECONDS s"; return; fi  # it is there, and nothing runs behind it yet
+                sleep 5
+                for i in 1 2; do
+                  at=$(grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "$1.$i.log") || continue
+                  code=$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/") || true
+                  if [ "$code" = 502 ]; then  # it is there, and nothing runs behind it yet
+                    echo "$at" > "door/$1"; echo "$1: $at after $SECONDS s"; kill "${pids[2 - i]}"; return
+                  fi
+                done
               done
-              echo "$1, try $try: $code from ${at:-no address}"; tail -n 5 "$1.log"; kill $me
+              echo "$1, try $try: $code from ${at:-no address}"; tail -n 5 "$1".*.log; kill "${pids[@]}"
             done
           }
           door pilot 8790 & door chief 8791 & wait %1 %2 || true
@@ -90,7 +96,7 @@ jobs:
           assert all(a["right"] for a in m["answers"]) and not m["audits"]["failed"], (m["answers"], m["audits"])
           EOF
       - if: always()
-        run: tail -n 15 pilot.log chief.log validator.log
+        run: tail -n 15 pilot.*.log chief.*.log validator.log
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: results, path: "mission-out/20*", if-no-files-found: ignore, retention-days: 14}
