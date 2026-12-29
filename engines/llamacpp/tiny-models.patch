@@ -1,5 +1,17 @@
+diff --git a/src/llama-arch.cpp b/src/llama-arch.cpp
+index 4123bfe..bf6a8d0 100644
+--- a/src/llama-arch.cpp
++++ b/src/llama-arch.cpp
+@@ -1681,7 +1681,6 @@ bool llama_arch_supports_save(llm_arch arch) {
+         case LLM_ARCH_CLEF: // the head tensors are not saved
+         case LLM_ARCH_CLEF_OMNI:
+         case LLM_ARCH_CLEF2:
+-        case LLM_ARCH_NEMOCHONK:
+         case LLM_ARCH_INKLING2_LOOP: // the loop tensors are not saved and the cache slots are expanded at load
+         case LLM_ARCH_VLLM_DECISION2:
+             return false;
 diff --git a/src/llama-model-saver.cpp b/src/llama-model-saver.cpp
-index c39acf1..3365b04 100644
+index c39acf1..360930b 100644
 --- a/src/llama-model-saver.cpp
 +++ b/src/llama-model-saver.cpp
 @@ -196,7 +196,7 @@ void llama_model_saver::add_kv_from_model() {
@@ -11,8 +23,27 @@ index c39acf1..3365b04 100644
          add_kv(LLM_KV_EMBEDDING_LENGTH_PER_LAYER,    hparams.n_embd_per_layer);
      }
      add_kv(LLM_KV_BLOCK_COUNT,                       hparams.n_layer_all);
+@@ -442,6 +442,10 @@ void llama_model_saver::add_kv_from_model() {
+     add_kv(LLM_KV_SSM_TIME_STEP_RANK,                hparams.ssm_dt_rank);
+     add_kv(LLM_KV_SSM_GROUP_COUNT,                   hparams.ssm_n_group);
+     add_kv(LLM_KV_SSM_DT_B_C_RMS,                    hparams.ssm_dt_b_c_rms);
++    if (model->arch == LLM_ARCH_NEMOCHONK) {  // BLIN: Mistral 5 has them
++        add_kv(LLM_KV_ROUTER_BIAS_SPACE, std::string(hparams.router_bias_on_logits ? "logit" : "score"));
++        add_kv(LLM_KV_SSM_DECAY_MIN,             hparams.ssm_decay_min);
++    }
+     add_kv(LLM_KV_SSM_NORM_EPS,                      hparams.ssm_norm_eps);
+ 
+     add_kv(LLM_KV_KDA_HEAD_DIM,                      hparams.n_embd_head_kda);
+@@ -571,6 +575,7 @@ void llama_model_saver::add_tensors_from_model() {
+     add_tensor(model->cont_hidden_b);
+     add_tensor(model->cont_output);
+     add_tensor(model->cont_output_b);
++    add_tensor(model->hc_head_read);
+     add_tensor(model->hc_head_fn);
+     add_tensor(model->hc_head_base);
+     add_tensor(model->hc_head_scale);
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index f2a21cd..7d310e6 100644
+index 8228cbb..e314b6b 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
 @@ -4305,7 +4305,7 @@ llama_model_base::nextn_flags_t llama_model_base::nextn_flags(llama_model_loader
@@ -38,7 +69,7 @@ index 00cb596..7d1acaa 100644
          const std::string mtp_probe = "blk." + std::to_string(n_layer_main) + ".nextn.eh_proj.weight";
          if (ml.get_weight(mtp_probe.c_str()) == nullptr) {
 diff --git a/tests/test-llama-archs.cpp b/tests/test-llama-archs.cpp
-index 2cb8eea..46aeb8e 100644
+index 47085ea..afbdb9e 100644
 --- a/tests/test-llama-archs.cpp
 +++ b/tests/test-llama-archs.cpp
 @@ -7,6 +7,7 @@
@@ -98,7 +129,7 @@ index 2cb8eea..46aeb8e 100644
      //ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(8));
 -    ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(131072));
 +    // BLIN: four layers in a row look at the same words, as in GLM 5.3. Few words, or it would not matter which
-+    ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(arch == LLM_ARCH_GLM_DSA ? 4 : 131072));
++    ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K,        uint32_t(arch == LLM_ARCH_GLM_DSA ? 4 : arch == LLM_ARCH_NEMOCHONK ? 16 : 131072));
 +    if (arch == LLM_ARCH_GLM_DSA) {
 +        std::vector<uint32_t> indexer_types;
 +        for (uint32_t il = 0; il < n_layer - draft; il++) {
@@ -138,7 +169,21 @@ index 2cb8eea..46aeb8e 100644
          ms.add_kv(LLM_KV_ATTENTION_INDEXER_CANDIDATE_SOURCE_LAYER, int32_t(4));
          ms.add_kv(LLM_KV_ATTENTION_INDEXER_CANDIDATE_TOP_K_BLOCKS, uint32_t(4096));
          ms.add_kv(LLM_KV_ATTENTION_INDEXER_CANDIDATE_BLOCK_SIZE,   uint32_t(4));
-@@ -980,6 +1001,7 @@ static llama_model_ptr get_model(
+@@ -927,8 +948,11 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+     ms.add_kv(LLM_KV_SSM_GROUP_COUNT,           arch == LLM_ARCH_PLAMO2 ? 0 : uint32_t(2));
+     if (arch == LLM_ARCH_NEMOCHONK) {
+         std::vector<uint32_t> kv(n_layer), ff(n_layer), ff_exp(n_layer);
+-        kv[1] = 1;
+-        ff[0] = ff_exp[1] = n_ff;
++        // BLIN: in the order of the real one: no experts at both ends, a layer that only remembers before each one that looks back
++        for (uint32_t i = 0; i < n_layer; i++) {
++            kv[i] = i % 3 == 2;
++            (i == 0 || i == n_layer - 1 ? ff : ff_exp)[i] = i % 3 == 1 && n_layer > 4 ? 0 : n_ff;
++        }
+         ms.add_kv(LLM_KV_ATTENTION_HEAD_COUNT_KV, kv);
+         ms.add_kv(LLM_KV_FEED_FORWARD_LENGTH, ff);
+         ms.add_kv(LLM_KV_EXPERT_FEED_FORWARD_LENGTH, ff_exp);
+@@ -994,6 +1018,7 @@ static llama_model_ptr get_model(
      GGML_ASSERT((gguf_ctx == nullptr) != (file == nullptr));
      llama_model_params model_params = llama_model_default_params();
      model_params.progress_callback = silent_model_load_progress;
@@ -146,7 +191,7 @@ index 2cb8eea..46aeb8e 100644
      std::vector<ggml_backend_dev_t> devs_copy = devs;
      devs_copy.push_back(nullptr);
      model_params.devices = devs_copy.data();
-@@ -1394,8 +1416,23 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
+@@ -1409,8 +1434,23 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
                  LOG_INF("%s: %s model (%s) is unsupported, skipping\n", __func__, llama_arch_name(arch), moe ? "MoE" : "dense");
                  continue;
              }
@@ -172,12 +217,12 @@ index 2cb8eea..46aeb8e 100644
              const std::string path = dir + "/" + llama_arch_name(arch) + (moe ? "-moe.gguf" : "-dense.gguf");
              LOG_INF("%s: '%s %s' -> %s ...", __func__, llama_arch_name(arch), moe ? "MoE" : "dense", path.c_str());
              llama_model_save_to_file(model.get(), path.c_str());
-@@ -1407,6 +1444,179 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
+@@ -1422,6 +1462,211 @@ static int save_models(const std::string & arch_filter, const size_t seed, const
      return 0;
  }
  
 +// BLIN: the headers of the largest open models at their true size, from the config.json files that their makers publish
-+// (Hugging Face, 23 December 2026), without a weight: the file ends where the weights would, and takes no room on the disk
++// (Hugging Face, 23 and 29 December 2026), without a weight: the file ends where the weights would, and takes no room on the disk
 +static int save_giants(const std::string & dir) {
 +    struct giant { const char * name; llm_arch arch; uint32_t n_layer; ggml_type experts, rest; };
 +    const giant giants[] = {
@@ -186,9 +231,10 @@ index 2cb8eea..46aeb8e 100644
 +        { "deepseek-v4-flash", LLM_ARCH_DEEPSEEK4, 43, GGML_TYPE_MXFP4, GGML_TYPE_Q8_0 },
 +        { "glm-5.3",           LLM_ARCH_GLM_DSA,   78, GGML_TYPE_Q8_0,  GGML_TYPE_Q8_0 },
 +        { "deepseek-v4.1-flash", LLM_ARCH_DEEPSEEK41, 40, GGML_TYPE_MXFP4, GGML_TYPE_Q8_0 },
++        { "mistral-5-flash",   LLM_ARCH_NEMOCHONK, 52, GGML_TYPE_MXFP4, GGML_TYPE_Q8_0 },
 +    };
 +    for (const giant & g : giants) {
-+        const uint32_t draft = g.arch != LLM_ARCH_KIMI_K31 && g.arch != LLM_ARCH_DEEPSEEK41; // the layer that drafts the next words
++        const uint32_t draft = g.arch != LLM_ARCH_KIMI_K31 && g.arch != LLM_ARCH_DEEPSEEK41 && g.arch != LLM_ARCH_NEMOCHONK; // the layer that drafts the next words
 +        gguf_context_ptr ctx = get_gguf_ctx(g.arch, true, g.n_layer, draft);
 +        kv_writer ms(g.arch, ctx.get());
 +        std::vector<uint32_t> each(g.n_layer + draft);
@@ -219,6 +265,37 @@ index 2cb8eea..46aeb8e 100644
 +            ms.add_kv(LLM_KV_EXPERT_LATENT_LENGTH, uint32_t(3584));
 +            ms.add_kv(LLM_KV_LEADING_DENSE_BLOCK_COUNT, uint32_t(1));
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_HEAD_COUNT, uint32_t(32));
++            ms.add_kv(LLM_KV_ATTENTION_INDEXER_KEY_LENGTH, uint32_t(128));
++            ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K, uint32_t(2048));
++        } else if (g.arch == LLM_ARCH_NEMOCHONK) {
++            // its maker's own words for its layers: M remembers, * looks back; - reads without experts, E with them
++            const std::string pattern = "M-M-M*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEM-M-";
++            std::vector<uint32_t> kv, ff, ff_exp;
++            for (const char c : pattern) {
++                if (c == 'M' || c == '*') {
++                    kv.push_back(c == '*');
++                    ff.push_back(0);
++                    ff_exp.push_back(0);
++                } else {
++                    (c == 'E' ? ff_exp : ff).back() = c == 'E' ? 7168 : 22528;
++                }
++            }
++            GGML_ASSERT(kv.size() == g.n_layer);
++            ms.add_kv(LLM_KV_EMBEDDING_LENGTH, uint32_t(5632));
++            ms.add_kv(LLM_KV_ATTENTION_HEAD_COUNT, uint32_t(32));
++            ms.add_kv(LLM_KV_ATTENTION_HEAD_COUNT_KV, kv);
++            ms.add_kv(LLM_KV_ATTENTION_KEY_LENGTH, uint32_t(256));
++            ms.add_kv(LLM_KV_ATTENTION_VALUE_LENGTH, uint32_t(256));
++            ms.add_kv(LLM_KV_FEED_FORWARD_LENGTH, ff);
++            ms.add_kv(LLM_KV_EXPERT_FEED_FORWARD_LENGTH, ff_exp);
++            ms.add_kv(LLM_KV_EXPERT_COUNT, uint32_t(512));
++            ms.add_kv(LLM_KV_EXPERT_USED_COUNT, uint32_t(10));
++            ms.add_kv(LLM_KV_EXPERT_SHARED_COUNT, uint32_t(1));
++            ms.add_kv(LLM_KV_MOE_LATENT_SIZE, uint32_t(1536));
++            ms.add_kv(LLM_KV_SSM_GROUP_COUNT, uint32_t(40));
++            ms.add_kv(LLM_KV_SSM_TIME_STEP_RANK, uint32_t(40));
++            ms.add_kv(LLM_KV_SSM_INNER_SIZE, uint32_t(2560));
++            ms.add_kv(LLM_KV_ATTENTION_INDEXER_HEAD_COUNT, uint32_t(8));
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_KEY_LENGTH, uint32_t(128));
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_TOP_K, uint32_t(2048));
 +        } else if (g.arch == LLM_ARCH_DEEPSEEK41) {
@@ -312,7 +389,7 @@ index 2cb8eea..46aeb8e 100644
 +            layers([&](uint32_t i) { return i < 3 || i % 4 == 2; });
 +            ms.add_kv(LLM_KV_ATTENTION_INDEXER_TYPES, std::vector<uint32_t>(each.begin(), each.end() - draft));
 +        }
-+        const uint32_t n_vocab = g.arch == LLM_ARCH_KIMI_K31 ? 163840 : g.arch == LLM_ARCH_GLM_DSA ? 154880 : 129280;
++        const uint32_t n_vocab = g.arch == LLM_ARCH_KIMI_K31 ? 163840 : g.arch == LLM_ARCH_GLM_DSA ? 154880 : g.arch == LLM_ARCH_NEMOCHONK ? 262144 : 129280;
 +        std::vector<std::string> words;
 +        for (uint32_t i = 0; i < n_vocab; i++) {
 +            words.push_back("t" + std::to_string(i));
@@ -352,7 +429,7 @@ index 2cb8eea..46aeb8e 100644
  // the CPU and the GPU of an Apple SoC carry the same description, the name tells them apart (CPU, MTL0)
  static std::string get_device_label(ggml_backend_dev_t dev) {
      const char * desc = ggml_backend_dev_description(dev);
-@@ -2191,6 +2401,8 @@ int main(int argc, char ** argv) {
+@@ -2208,6 +2453,8 @@ int main(int argc, char ** argv) {
                  usage(argv);
                  return 1;
              }

@@ -23,7 +23,8 @@ from blin.wire import Packed  # noqa: E402
 from blin.worker import shard_info  # noqa: E402
 
 GIANTS = {"deepseek4-moe": "DeepSeek V4", "kimi-k31-moe": "Kimi K3.1", "glm-dsa-moe": "GLM 5.3", "ergo-moe": "Amazon Ergo",
-          "deepseek41-moe": "DeepSeek V4.1", "mistral-large4-moe": "Mistral Large 4", "qwen35moe-moe": "Qwen 3.5"}
+          "deepseek41-moe": "DeepSeek V4.1", "mistral-large4-moe": "Mistral Large 4", "qwen35moe-moe": "Qwen 3.5", "nemochonk-moe": "Mistral 5"}
+SPARSE = ("glm-dsa-moe", "nemochonk-moe")
 
 # two conversations, alone then in the same pass, long passes and short ones: (sequence, words) for each job of each pass
 TALK = [[(0, 13)], [(0, 1)], [(1, 5)], [(0, 3), (1, 3)], [(1, 1)], [(0, 1), (1, 1)], [(0, 32)], [(0, 1)]]
@@ -81,18 +82,22 @@ def check(path: str) -> tuple[str, str]:
         [s.close() for s in line]
 
 
-def crowd(path: str, places: int = 8, words: int = 300) -> tuple[bool, str]:
+def crowd(path: str, words: int = 300) -> tuple[bool, str]:
     """A busy line: long conversations, whichever are ready computed together, with wrong drafts that are taken back. Each one
-    gets the scores that it gets alone. (GLM 5.3 is left out: its tiny model looks at 4 words only, and a hair changes which.)"""
+    gets the scores that it gets alone. GLM 5.3 and Mistral 5 look at the few words that count most: with random weights a hair
+    changes which: a pass of 32 words rounds otherwise than a small one, and so does a memory where drafts left holes. Theirs
+    stay small, without drafts, and must then agree to the last bit."""
+    sparse = Path(path).stem in SPARSE
+    places, longest = (3, 6) if sparse else (8, 80)
     rng, at, got = np.random.default_rng(0), [0] * places, [[] for _ in range(places)]
     e = LlamaCppShard(path, 0, -1, n_ctx=512 * places, gpu_layers=0, threads=1, n_seq=places)
     alone = LlamaCppShard(path, 0, -1, n_ctx=512, gpu_layers=0, threads=1)
     try:
-        texts, most, back = rng.integers(1, 100, (places, words)).astype(np.int32), min(e.max_draft, 8), 0
+        texts, most, back = rng.integers(1, 100, (places, words)).astype(np.int32), 0 if sparse else min(e.max_draft, 8), 0
         while min(at) < words:
             jobs = []
             for s in rng.permutation(places)[:rng.integers(1, places + 1)].tolist():
-                right = min(int(rng.integers(1, 6) if rng.random() < 0.8 else rng.integers(20, 80)), words - at[s])
+                right = min(int(rng.integers(1, 6) if rng.random() < 0.8 else rng.integers(20, 80)), longest, words - at[s])
                 wrong = rng.integers(1, 100, max(int(rng.integers(0, most + 2)) - right, 0))
                 if right:
                     jobs.append((right, {"seq": s, "pos": at[s], "out": "a", "x": np.append(texts[s, at[s]:at[s] + right], wrong).astype(np.int32)}))
@@ -107,7 +112,7 @@ def crowd(path: str, places: int = 8, words: int = 300) -> tuple[bool, str]:
             alone.reset(0)
             want = np.concatenate([alone.run([{"seq": 0, "pos": p, "x": text[p:p + 7], "out": "a"}])[0].reshape(-1, e.n_vocab) for p in range(0, words, 7)])
             worst = max(worst, float((((np.concatenate(y) - want) ** 2).sum(1) / (want ** 2).sum(1)).max()))
-        return worst < 1e-5, f"{places} conversations of {words} words together, {back} drafts taken back, error {worst:.0e}"
+        return worst < (1e-12 if sparse else 1e-5), f"{places} conversations of {words} words together, {back} drafts taken back, error {worst:.0e}"
     finally:
         e.close(), alone.close()
 
@@ -180,7 +185,7 @@ def main():
             failed += not ok
             print(f"{'served' if ok else 'WRONG':8}{name:32}{why}")
     names = GIANTS | {"gemma4-dense": "Gemma 4", "gpt-oss-moe": "gpt-oss"}  # they look at the last words only, through a window
-    busy = [f for f in files if Path(f).stem in names and "glm-dsa" not in f]
+    busy = [f for f in files if Path(f).stem in names]
     with ThreadPoolExecutor(4) as pool:
         for f, (ok, why) in zip(busy, pool.map(crowd, busy)):
             failed += not ok

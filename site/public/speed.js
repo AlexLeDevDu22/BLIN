@@ -130,3 +130,16 @@ export function network(ai, crew, people) {
   const lines = Math.ceil(people / most), one = line(ai, crew, PLACES.city, people / lines);
   return {...one, most, lines, machines: lines * crew.length, total: one.each * people};
 }
+
+const DESK = 100;  // GB/s: the ordinary memory of a computer, around its card. Two bars of DDR5 give 90, a card's share of a large server 130
+/** The same crowd without BLIN: each machine alone with the whole AI, and what its card cannot hold in the ordinary memory of its computer.
+ * We suppose the best for it: that memory is large enough, its processor computes as fast as the card, and nothing crosses a network. */
+export function apart(ai, m, people) {
+  const over = Math.max(0, ai.experts + ai.rest + ai.state * people - m.lends), far = Math.min(1, over / ai.experts), stays = Math.max(0, over - ai.experts);  // the experts leave first: a word wakes few of them
+  const slow = 1 / (DESK * READS) - 1 / (m.gbs * READS), ms = (words) => takes(ai, m, words) + ((reads(ai, words) - ai.rest) * far + stays) * slow * 1000;
+  const total = ([sent, kept]) => {  // b answers in each pass, as in a line of one machine
+    const b = Math.max(1, people), pass = ms(b * sent) + b * kept * ms(QUESTION) / QUESTION + FIXED;
+    return 1000 * kept * people / pass;
+  };
+  return Math.max(...[[1, 1], ...(ai.drafts ? [DRAFT] : [])].map(total));
+}

@@ -12,7 +12,8 @@ cd "$(dirname "$0")/.."
 SRC=.localnet/tiny-src
 [ -d vendor/llama.cpp/.git ] || bash scripts/build_engine.sh
 [ -d "$SRC" ] || git -C vendor/llama.cpp worktree add -q --detach "$PWD/$SRC" HEAD
-git -C "$SRC" checkout -q .
+git -C "$SRC" reset -q --hard
+git -C "$SRC" apply --index "$PWD/engines/llamacpp/mistral-5.patch"
 git -C "$SRC" apply "$PWD/engines/llamacpp/tiny-models.patch"
 
 cmake -S "$SRC" -B "$SRC/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_BUILD_TESTS=ON -DLLAMA_BUILD_TOOLS=OFF \

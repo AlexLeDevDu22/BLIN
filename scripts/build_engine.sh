@@ -8,6 +8,9 @@ cd "$(dirname "$0")/.."
 LLAMA_COMMIT=2b4e7f64687f56f8e25d5f89fd2be50ba7f32c5a
 SRC=vendor/llama.cpp
 PATCH=engines/llamacpp/blin-layer-range.patch
+# Mistral 5, from llama.cpp itself: its commit 80ca635e1 of 17 December 2026, without what converts files and reads images.
+# It stays in the index, so that the difference with the files is our patch. Goes away with the next LLAMA_COMMIT
+NEWER=engines/llamacpp/mistral-5.patch
 
 if [ ! -d "$SRC/.git" ]; then
   git init -q "$SRC"
@@ -18,10 +21,11 @@ if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$LLAMA_COMMIT" ]; then
   git -C "$SRC" checkout -q --force "$LLAMA_COMMIT"
 fi
 if [ "${1:-}" = source ]; then exit; fi
-if git -C "$SRC" diff | cmp -s - "$PATCH"; then
+if git -C "$SRC" diff | cmp -s - "$PATCH" && git -C "$SRC" diff --cached | cmp -s - "$NEWER"; then
   echo "patch already applied"
 else  # none, or the one of an older version of BLIN
-  git -C "$SRC" checkout -q --force "$LLAMA_COMMIT"
+  git -C "$SRC" reset -q --hard "$LLAMA_COMMIT"
+  git -C "$SRC" apply --index "$PWD/$NEWER"
   git -C "$SRC" apply "$PWD/$PATCH"
 fi
 
