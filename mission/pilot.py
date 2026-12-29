@@ -170,8 +170,12 @@ class Pilot:
             if who := self.by_key(d["key"]):
                 self.say(f"{who.name} is {'killed' if d['what'] == 'cut' else 'told to cheat'}")
                 self.order(who, d["what"], **({"s": 12} if d["what"] == "cut" else {}))
-        elif kind in ("cut", "cheat"):
-            self.say(f"{kind}: " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in d.items()))
+        elif kind == "cut":
+            self.say(f"The other line took over {d['characters_before']} characters into the answer and went on without a gap: {d['longest_wait_s']} s of waiting at most"
+                     if d["moved"] and d["same_characters"] > d["characters_before"] else f"The machine was killed, and the answer did not go on as it should: {d}"
+                     if d["moved"] else "The answer was over before the machine was killed: nothing was tested")
+        elif kind == "cheat":
+            self.say(f"The cheater is caught in {d['seconds']} s, and {d['others_accused'] or 'nobody'} else is accused" if d["caught"] else f"The cheater was not caught: {d}")
         elif kind == "evidence":
             (self.dir / "audits").mkdir(exist_ok=True)
             n = sum(1 for _ in (self.dir / "audits").glob("*.bin")) + 1
@@ -485,7 +489,7 @@ class Pilot:
             if r.get("ok"):
                 rows += ["", f"## {r['name']}", "", f"> {r.get('alone', {}).get('text', '').strip()}".replace("\n", "\n> "), "", f"- Loaded in {r['load_s']} s."]
                 rows += [f"- Reading: {r['reading']['tokens']} tokens in {r['reading']['seconds']} s."] if r.get("reading") else []
-                rows += [f"- A machine killed in the middle of an answer: {r['cut']}."] if r.get("cut") else []
+                rows += [f"- A machine killed in the middle of an answer: { {k: v for k, v in r['cut'].items() if k != 'texts'} }."] if r.get("cut") else []
                 rows += [f"- A cheater: {r['cheat']}."] if r.get("cheat") else []
                 rows += [f"- Not measured: {e}." for e in r.get("errors", [])]
         (self.dir / "report.md").write_text("\n".join(plain(rows)) + "\n")

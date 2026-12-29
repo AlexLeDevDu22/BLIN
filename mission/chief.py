@@ -200,19 +200,20 @@ class Exam:
         self.step("load", "The validator cuts the model in parts and gives one to each machine, which downloads only that part.")
         v.paused = False
         v.replan.set()
-        settled = lambda: v.router.chains() and not any(w.role in ("new", "probing", "loading") for w in v.router.workers) and not v.awaited()
         t0 = time.time()
-        steady = 0
-        while steady < 3:  # a new plan may follow the first one
-            if time.time() - t0 > self.stage.get("load_s", 3600):
-                if v.router.chains():
-                    break
-                raise RuntimeError("the machines could not load the model in time")
-            steady = steady + 1 if settled() else 0
-            await asyncio.sleep(1)
+        await self.settle(self.stage.get("load_s", 3600))
         lines = v.router.chains()
+        if not lines:
+            raise RuntimeError("the machines could not load the model in time")
         self.found |= {"load_s": round(time.time() - t0), "lines": [len(c) for c in lines], "parts": [[[w.hotkey, w.shard["l0"], w.shard["l1"]] for w in c] for c in lines],
                        "direct": sum(bool(w.addr) for c in lines for w in c[1:]), "n_layer": v.prof["n_layer"], "machines": len(v.router.workers)}
+
+    async def settle(self, limit: float):
+        """Every machine has its part and serves it, for 3 seconds: a new plan may follow the first one."""
+        v, t0, steady = self.v, time.time(), 0
+        while steady < 3 and time.time() - t0 < limit:
+            steady = steady + 1 if v.router.chains() and not v.awaited() and not any(w.role in ("new", "probing", "loading") for w in v.router.workers) else 0
+            await asyncio.sleep(1)
 
     async def alone(self):
         self.step("alone", "One person asks: does it answer well, and how fast?")
@@ -250,31 +251,42 @@ class Exam:
         if len(v.router.chains()) < 2:
             self.found["cut"] = {"skipped": "a single line holds this model: nobody could take over"}
             return
-        ask = "List ten things that people do on a rainy day, one per line."
-        whole = await self.ask(ask, 64, seed=1)
+        ask = "Write a long story about a lighthouse keeper and his cat."
+        tokens = int(min(400, max(64, 6 * (await self.ask(ask, 32))["tok_s"])))  # about 6 s of writing: the order to kill takes a second or two
+        whole = await self.ask(ask, tokens, seed=1)
+        again = await self.ask(ask, tokens, seed=1)  # the witness: nobody is killed, and maybe the other line answers
         self.step("cut", "BLIN is killed on one of the machines that write this answer, in the middle of it.")
-        at, seen, gone = [], {}, []
+        at, seen, gone, wrote = [], {}, [], []
 
         def on(kind, **d):
             if kind == "token":
                 at.append(time.perf_counter())
+                wrote.append(d["text"])
                 if len(at) == 6 and not gone:
                     gone.append(seen["chain"][-1])
                     say("want", what="cut", key=gone[0])
             elif kind == "chain":
                 seen["chain"] = [w["hotkey"] for w in d["chain"]]
             elif kind == "failover":
-                seen["moved"] = True
-        tokens = 64
-        for _ in range(3):  # a small model may finish before the order arrives
+                seen["moved"], seen["before"] = True, len("".join(wrote))
+        for _ in range(3):
             r = await self.ask(ask, tokens, show=True, emit=on, seed=1)
             if seen.get("moved"):
                 break
             at.clear()
-        self.found["cut"] = {"moved": bool(seen.get("moved")), "finished": r["tokens"] > 0, "same_text": r["text"][:200] == whole["text"][:200],
-                             "longest_wait_s": round(max((b - a for a, b in zip(at, at[1:])), default=0), 2)}
+            wrote.clear()
+        def same(a, b):
+            return next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        # The line that takes over reads what was written in one go: its roundings differ, and a word that is nearly tied may change much later.
+        # What must hold is the seam: a word lost or written twice would show at once
+        self.found["cut"] = {"moved": bool(seen.get("moved")), "finished": r["tokens"] > 0,
+                             "longest_wait_s": round(max((b - a for a, b in zip(at, at[1:])), default=0), 2),
+                             "characters": len(whole["text"]), "characters_before": seen.get("before"),
+                             "same_characters": same(r["text"], whole["text"]), "same_characters_with_nobody_killed": same(again["text"], whole["text"])}
         say("cut", **self.found["cut"])
-        await self.until(lambda: not v.awaited() and all(w.role in ("serve", "standby") for w in v.router.workers) and len(v.router.workers) >= self.found["machines"], 60)
+        self.found["cut"]["texts"] = [whole["text"], again["text"], r["text"]]
+        await self.until(lambda: len(v.router.workers) >= self.found["machines"], 60)  # the machine comes back
+        await self.settle(120)
 
     async def audits(self):
         v, t0 = self.v, time.time()
@@ -296,7 +308,11 @@ class Exam:
     async def cheat(self):
         """A machine that answers without computing."""
         v = self.v
-        if not self.stage.get("cheat") or not v.router.chains():
+        if not self.stage.get("cheat"):
+            return
+        await self.settle(120)
+        if not v.router.chains():
+            self.found["cheat"] = {"skipped": "no line was serving"}
             return
         who = v.router.chains()[0][0]
         self.step("cheat", f"{who.name} now cheats: it answers without computing. The validator does not know.")
