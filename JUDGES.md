@@ -68,6 +68,6 @@ Building the engine takes a few more minutes the first time, and the small model
 
 ## What we do not claim
 
-- **No giant has answered yet with its real weights.** The testnet serves Qwen3.5-0.8B. The giants' engine is checked on small copies with their exact structure, and since 29 December on real layers with their real weights: the first, a middle one and the last of Qwen3.5 122B and 397B, DeepSeek V4 Flash (291 billion) and GLM 5.3 (753 billion) load and compute on GitHub's computers (`mission/ladder.py`). Those are layers, not yet a whole answer.
+- **No giant has answered yet with its real weights.** The testnet serves Qwen3.5-0.8B. The giants' engine is checked on small copies with their exact structure, and since 29 December on real layers with their real weights: the first, a middle one and the last of Qwen3.5 122B and 397B, DeepSeek V4 Flash (291 billion) and GLM 5.3 (753 billion) load and compute on GitHub's computers (`mission/ladder.py`). Those are layers, not yet a whole answer. A whole mixture of experts has answered there, with its real weights: Qwen3.5 35B, in one piece and cut in four, [the same scores to the last bit](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52633004156).
 - The testnet's machines and validators are all ours, and the first validator holds most of the stake. There is no paying customer yet.
 - Whatever is simulated says so where it is written. More limits: [docs/INCENTIVE.md](docs/INCENTIVE.md) §7.

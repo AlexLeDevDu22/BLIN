@@ -87,7 +87,7 @@ gains from them: the guesses travel together. A full line does not: in a mixture
 ## What could make it wrong
 
 - **No giant has run on BLIN yet.** The engine cuts these models without changing a bit, checked on tiny models with their exact structure
-  and random weights. The largest real weights so far: 0.8 billion parameters. This is the next step.
+  and random weights. The largest real weights so far, whole and cut: a mixture of experts of 35 billion parameters. A giant is the next step.
 - **The speed of large cards is an assumption**, as is the share of each kind of machine.
 - **How often the guesses are right** is measured on our small model, not on these.
 - **Direct links** have run between computers of one network, not yet between cities.

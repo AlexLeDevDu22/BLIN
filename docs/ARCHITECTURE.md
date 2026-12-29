@@ -27,7 +27,7 @@ runs the engine with the kernels of its own chip:
 | Hardware | Engine | State |
 |---|---|---|
 | Apple GPUs (Mac Studio to iPhone), processors (x86, ARM) | llama.cpp with our cut | serves on the subnet today, and in every audit |
-| NVIDIA and AMD GPUs | the same, with its CUDA, ROCm or Vulkan kernels | same source code, and the build picks the right one by itself (`scripts/build_engine.sh`); **not run yet**, we own no such card |
+| NVIDIA and AMD GPUs | the same, with its CUDA, ROCm or Vulkan kernels | same source code, and the build picks the right one by itself (`scripts/build_engine.sh`); **not run yet**, we own no such card. [One notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card.ipynb) tests it on a card that Google lends for free |
 | Tests only | PyTorch / transformers, float32 | the numerical reference |
 
 - **One cut for every model** (`engines/llamacpp/llama-blin.cpp`). The code of each architecture stays as its
