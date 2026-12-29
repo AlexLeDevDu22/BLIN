@@ -18,8 +18,10 @@ uv run python -m mission.pilot
 
 **2. Sur chaque PC**, ouvre un terminal, branche la clé, et tape :
 ```bash
-sh /media/*/*/start.sh
+sh /run/media/*/*/start.sh
 ```
+(C'est l'adresse des clés sous Fedora. Sous Ubuntu ou sur un Raspberry Pi : `sh /media/*/*/start.sh`.)
+
 Quand « You can take the key out » s'affiche (quelques secondes), retire la clé et passe au suivant. Ne ferme pas le terminal, et ne verrouille pas la session :
 certaines écoles la ferment toute seule, et le PC quitterait le réseau.
 
@@ -59,7 +61,7 @@ Sur un PC, tout est dans un seul dossier, `blin-mission-…`, sur son disque loc
 - si tu fais Ctrl-C, fermes le terminal ou la session ;
 - si le Mac ne répond plus depuis 45 minutes.
 
-Seul cas à vérifier à la main : un PC éteint de force. Avec la clé, au retour : `sh /media/*/*/start.sh clean`.
+Seul cas à vérifier à la main : un PC éteint de force. Avec la clé, au retour : `sh /run/media/*/*/start.sh clean`.
 Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
 
 ## Ajouter d'autres machines
@@ -74,10 +76,12 @@ Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
 
 | Problème | Solution |
 |---|---|
-| `/media/*/*/start.sh` introuvable | Ouvre la clé dans les fichiers, clic droit → ouvrir un terminal, puis `sh start.sh` |
+| `/run/media/*/*/start.sh` introuvable | Ouvre la clé dans les fichiers, clic droit → ouvrir un terminal, puis `sh start.sh` |
 | La clé est interdite sur les PC | La commande sans clé, donnée par `key.sh` |
-| « No folder with 3 GB free » | `BLIN_DISK=/un/dossier/local sh /media/*/*/start.sh` |
+| « No folder with 3 GB free » | `BLIN_DISK=/un/dossier/local sh /run/media/*/*/start.sh` |
 | Un PC n'apparaît pas sur le Mac | Son terminal dit pourquoi, en bas |
+| « 0 direct ways out of … » : les PC n'ont pas le droit de se parler (pare-feu) | Rien à faire, la mission continue : tout passe par le Mac. Mais elle est plus lente : branche le Mac au réseau par câble si tu peux |
+| « A pilot already runs on this computer » | Un autre terminal du Mac pilote déjà : ferme-le d'abord |
 | Le site ne répond pas | Le Mac et les PC sur le même réseau : `uv run python -m mission.pilot --local`, il dit quoi taper sur les PC avant le script |
 | Une étape est trop longue | `s` sur le Mac |
 

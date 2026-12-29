@@ -29,6 +29,12 @@ def post(url: str, code: str, body: dict, timeout: float = 15) -> dict:
     return json.loads(said)
 
 
+def ticket(code: str, who: str) -> dict:
+    """What opens the door of the pilot (/door)."""
+    data = json.dumps({"id": who, "t": time.time()})
+    return {"X-Data": data, "X-Blin": sign(code, "ask", data.encode())}
+
+
 def heard(code: str, data: bytes, signature: str) -> dict:
     """A message of a machine, once it is sure that it comes from one of ours."""
     if not hmac.compare_digest(signature, sign(code, "ask", data)):

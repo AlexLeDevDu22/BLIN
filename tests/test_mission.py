@@ -27,7 +27,9 @@ good = wire.sign("code", "ask", data)
 assert wire.heard("code", data, good)["id"] == "a"
 old = json.dumps({"id": "a", "t": time.time() - 2 * wire.LATE_S}).encode()
 assert refused("other", data, good) and refused("code", data + b" ", good) and refused("code", old, wire.sign("code", "ask", old))
-print("ok    only signed, recent messages are heard")
+door = wire.ticket("code", "a")
+assert wire.heard("code", door["X-Data"].encode(), door["X-Blin"])["id"] == "a" and refused("other", door["X-Data"].encode(), door["X-Blin"])
+print("ok    only signed, recent messages are heard, and open the door of the pilot")
 
 # models
 crowd = lambda n, gb: [{"id": str(i), "mib": gb * 1024} for i in range(n)]

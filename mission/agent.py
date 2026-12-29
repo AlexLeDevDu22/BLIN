@@ -21,15 +21,14 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from argparse import Namespace
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import websockets
 
 from mission import wire
 
@@ -37,6 +36,7 @@ MARK = "blin-mission-"  # what the name of the folder that will be deleted start
 LOST_S, NEVER_S = 45 * 60, 4 * 3600  # without the pilot: after it was there, and if it never came
 KEEP_MIB = 1536  # memory that stays free for the computer itself, or 10 % of what it has
 RETRY = 1.0
+SPARE = 6  # calls to the pilot that wait for somebody
 
 
 def read(path: str) -> str:
@@ -153,10 +153,10 @@ class Agent:
         self.key = Keypair.create_from_seed(self.seed, crypto_type=1).ss58_address
         self.models = Path(os.environ["BLIN_MODELS"])
         self.doing, self.why = "getting ready", ""
-        self.got, self.layers, self.reach, self.speed, self.public, self.done, self.order = (0, 0), None, {}, None, None, 0, None
+        self.got, self.layers, self.reach, self.speed, self.done, self.order = (0, 0), None, {}, None, 0, None
         self.said: deque[str] = deque(maxlen=3000)
         self.log: deque[str] = deque(maxlen=400)
-        self.miner = self.chief = self.tunnel = None
+        self.miner = self.chief = self.calls = None
         self.started, self.heard, self.over, self.news = time.time(), None, False, {}
         self.facts = {}
 
@@ -179,29 +179,40 @@ class Agent:
     def hear_chief(self, line: str):
         self.said.append(line) if line.startswith("@") else self.log.append(line)
 
-    def hear_tunnel(self, line: str):
-        if m := re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line):
-            self.promised = m[0]
+    async def doors(self, at: str):
+        """A firewall may let nobody call the validator: then it calls the pilot, which passes it those who come (Pilot.relay). A few calls wait in advance."""
+        at, busy = at.replace("http", "ws", 1) + "/door", set()
 
-    def dig(self, program: str):
-        """Cloudflare gives a public address for free, but not to everybody at once, and it may take minutes to lead anywhere: it is tried first."""
-        while not self.over and not self.public:
-            self.promised = None
-            self.tunnel = Child([program, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.base + 1}"], self.hear_tunnel)
-            for _ in range(20):
-                time.sleep(10)
-                if self.over:
-                    return
+        async def wait():
+            while not self.over:
                 try:
-                    code = self.promised and urllib.request.urlopen(self.promised, timeout=5).status
-                except urllib.error.HTTPError as e:
-                    code = e.code
-                except OSError:
-                    continue
-                if code in (200, 502):  # 502: it leads here, and the validator does not run yet
-                    self.public = self.promised
-                    return
-            self.quiet("tunnel")
+                    ws = await websockets.connect(at, max_size=None, compression=None, additional_headers=wire.ticket(self.code, self.id))
+                    task = asyncio.create_task(self.pour(ws, await ws.recv()))
+                    busy.add(task)  # asyncio forgets a task that nobody holds
+                    task.add_done_callback(busy.discard)
+                except (OSError, TimeoutError, websockets.WebSocketException):
+                    await asyncio.sleep(2)
+        await asyncio.gather(*(wait() for _ in range(SPARE)))
+
+    async def pour(self, ws, first: bytes):
+        """Somebody came by this call: it goes to the validator of this computer."""
+        async with ws:
+            with contextlib.suppress(OSError, websockets.WebSocketException):
+                reader, writer = await asyncio.open_connection("127.0.0.1", self.base + 1)
+
+                async def back():
+                    while data := await reader.read(1 << 16):
+                        await ws.send(data)
+                    await ws.close()
+                answers = asyncio.create_task(back())
+                try:
+                    writer.write(first)
+                    async for data in ws:
+                        writer.write(data)
+                        await writer.drain()
+                finally:
+                    writer.close()
+                    answers.cancel()
 
     def quiet(self, *which: str):
         for name in which:
@@ -267,8 +278,9 @@ class Agent:
             self.chief.tell(o["stage"] | {"port": self.base + 1, "threads": cores()})
         elif op == "tell" and self.chief:
             self.chief.tell(o["what"])
-        elif op == "tunnel" and not self.tunnel and (program := shutil.which("cloudflared", path=f"{Path(sys.argv[0]).parent.parent}/bin:{os.environ['PATH']}")):
-            threading.Thread(target=self.dig, args=(program,), daemon=True).start()
+        elif op == "doors" and not self.calls:
+            self.calls = threading.Thread(target=asyncio.run, args=(self.doors(o["at"] or self.at),), daemon=True)
+            self.calls.start()
         elif op == "lend":
             self.quiet("chief")
             self.order = o
@@ -291,7 +303,7 @@ class Agent:
     def state(self) -> dict:
         from blin.weights import room
         return {"id": self.id, "key": self.key, "facts": self.facts, "free_mib": round(free_mib()), "disk_mib": round(room() / 2**20),
-                "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "speed": self.speed, "public": self.public, "done": self.done,
+                "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "speed": self.speed, "done": self.done,
                 "port": self.base, "crashed": bool(self.chief and self.chief.p.poll()), "log": list(self.log)[-6:]}
 
     def talk(self):
@@ -330,7 +342,7 @@ class Agent:
     def leave(self, there: bool):
         """Nothing stays: no program, no file. The folder that holds this very program goes with the rest."""
         self.doing = "removing BLIN"
-        self.quiet("miner", "chief", "tunnel")
+        self.quiet("miner", "chief")
         os.chdir("/")
         for _ in range(3):
             shutil.rmtree(self.home, ignore_errors=True)

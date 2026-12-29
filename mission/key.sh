@@ -23,5 +23,5 @@ done
 cp mission/start.sh "$home/code" "$to/"
 sync
 echo
-echo "The key is ready. On each computer, in a terminal:   sh /media/*/*/start.sh"
+echo "The key is ready. On each computer, in a terminal:   sh /run/media/*/*/start.sh      (Ubuntu, Raspberry Pi: sh /media/*/*/start.sh)"
 echo "Without the key:   curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/mission/start.sh | sh -s $(cat "$home/code")"

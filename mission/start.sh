@@ -1,6 +1,6 @@
 #!/bin/sh
 # Lends this computer to a mission of BLIN, until the pilot, Ctrl-C or the end of the session removes everything from it.
-#   sh /media/*/*/start.sh            from the USB key, which can leave as soon as the script says so
+#   sh /run/media/*/*/start.sh        from the USB key, which can leave as soon as the script says so (Fedora; on Ubuntu: /media/*/*/start.sh)
 #   curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/mission/start.sh | sh -s CODE     without the key
 #   sh start.sh clean                 deletes what a computer that was switched off may have kept
 # Nothing to install, no administrator, nothing in the home folder: all is in one folder of the computer's own disk.

@@ -35,11 +35,14 @@ jobs:
 
   rehearsal:
     needs: kit
-    name: rehearsal, ${{ matrix.os }}
+    name: rehearsal, ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - {name: fedora, os: ubuntu-24.04, image: 'fedora:latest'}
+          - {name: fedora behind a firewall, os: ubuntu-24.04, image: 'fedora:latest', closed: '1'}
+          - {name: ubuntu on arm, os: ubuntu-24.04-arm, image: 'ubuntu:22.04'}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -51,11 +54,14 @@ jobs:
           pattern: kit-*
           path: kits
           merge-multiple: true
-      - run: RESULTS=$PWD/results mission/rehearse.sh kits
+      - run: |
+          [ -z "${{ matrix.closed }}" ] || export CLOSED=1
+          docker run --rm ${{ matrix.image }} grep PRETTY_NAME /etc/os-release
+          IMAGE=${{ matrix.image }} RESULTS=$PWD/results mission/rehearse.sh kits
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: results-${{ matrix.os }}
+          name: results, ${{ matrix.name }}
           path: results
           if-no-files-found: ignore
           retention-days: 3
@@ -120,8 +126,8 @@ jobs:
           gh release upload mission-kit kits/* --clobber
       - name: the command without the key, on a computer that has nothing of ours
         run: |
-          docker run -d --name pc -v /goinfre ubuntu:22.04 sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y curl ca-certificates >/dev/null 2>&1
-            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/mission/start.sh | sh -s nobody; sleep 300'
+          docker run -d --name pc -v /goinfre fedora:latest sh -c \
+            'curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/mission/start.sh | sh -s nobody; sleep 300'
           for _ in $(seq 90); do ! docker logs pc 2>&1 | grep -q "no answer from the pilot" || break; sleep 2; done
           docker logs pc 2>&1 | grep "take the key out"
           docker logs pc 2>&1 | grep -m1 "no answer from the pilot"

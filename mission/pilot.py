@@ -14,6 +14,7 @@ import os
 import secrets
 import select
 import shutil
+import socket
 import statistics
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from collections import deque
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from rich.columns import Columns
 from rich.console import Console, Group
 from rich.live import Live
@@ -36,6 +37,7 @@ from rich.table import Table
 from rich.text import Text
 
 from mission import ladder, wire
+from mission.agent import local_ip
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
@@ -72,6 +74,10 @@ class Machine:
     def name(self) -> str:
         return (self.d.get("facts") or {}).get("host") or f"PC {self.no}"
 
+    def calls(self, who: str) -> bool:
+        """Can it call this other computer, or the pilot, without going out of the building?"""
+        return (self.d.get("reach") or {}).get(who) is not None
+
     @property
     def mib(self) -> float:
         return min(self.d.get("free_mib", 0) * SHARE, self.d.get("disk_mib", 0) - 1000)
@@ -94,8 +100,9 @@ class Pilot:
         self.ask_now, self.plan_text = "", ""
         self.need: dict = {}
         self.phones: list[str] = []
-        self.public = None  # the address of the validator for those that are elsewhere
         self.host = (HOME / "host").read_text().strip() if (HOME / "host").exists() and not a.local else ""  # the server of the site, for ssh
+        self.public = wire.CHIEF if self.host else f"http://PILOT:{a.port + 1}"  # of the validator, for those that cannot call it: this computer
+        self.direct, self.calls = True, asyncio.Queue()  # does this computer reach the validator? If not, the calls of the validator that wait here
 
     # ---- the computers ------------------------------------------------------------------------
 
@@ -204,12 +211,23 @@ class Pilot:
                 return Response(status_code=403)
             said = json.dumps(self.hear(d)).encode()
             return Response(said, media_type="application/json", headers={"X-Blin": wire.sign(self.code, d["nonce"], said)})
+
+        @app.websocket("/door")
+        async def door(ws: WebSocket):
+            try:
+                d = wire.heard(self.code, ws.headers["x-data"].encode(), ws.headers["x-blin"])
+            except (PermissionError, ValueError, KeyError):
+                return await ws.close()
+            await ws.accept()
+            over = asyncio.Event()
+            self.calls.put_nowait((d["id"], ws, over))
+            with contextlib.suppress(asyncio.CancelledError):  # the pilot stops
+                await over.wait()
         return app
 
     async def open(self):
         """The computers find this one at the address of the site, wherever it is: ssh brings here what comes to the doors of the server."""
-        from mission.agent import local_ip
-        asyncio.create_task(uvicorn.Server(uvicorn.Config(self.app(), host="0.0.0.0", port=self.a.port, log_level="error", lifespan="off")).serve())
+        asyncio.create_task(uvicorn.Server(uvicorn.Config(self.app(), host="0.0.0.0", port=self.a.port, log_level="error", lifespan="off", timeout_graceful_shutdown=1)).serve())
         await asyncio.start_server(self.relay, "0.0.0.0", self.a.port + 1)
         if not self.host:
             return self.say(f"on each computer, before the start:  export BLIN_AT=http://{local_ip()}:{self.a.port}")
@@ -227,7 +245,7 @@ class Pilot:
             await asyncio.sleep(2)
 
     async def relay(self, reader, writer):
-        """A machine that is elsewhere speaks to the validator through this computer."""
+        """A machine that cannot call the validator speaks to it through this computer."""
         async def pour(a, b):
             try:
                 while data := await a.read(1 << 16):
@@ -235,11 +253,38 @@ class Pilot:
                     await b.drain()
             finally:
                 b.close()
+
+        async def up(ws):
+            while data := await reader.read(1 << 16):
+                await ws.send_bytes(data)
+            await ws.close()
+
+        async def down(ws):
+            try:
+                while True:
+                    writer.write(await ws.receive_bytes())
+                    await writer.drain()
+            finally:
+                writer.close()
         try:
-            there, back = await asyncio.open_connection(self.chief.d["facts"]["ip"], self.chief.d["port"] + 1)
-        except (OSError, AttributeError):  # there is no validator now
-            return writer.close()
-        await asyncio.gather(pour(reader, back), pour(there, writer), return_exceptions=True)
+            if self.direct:
+                there, back = await asyncio.open_connection(self.chief.d["facts"]["ip"], self.chief.d["port"] + 1)
+                await asyncio.gather(pour(reader, back), pour(there, writer), return_exceptions=True)
+            elif first := await reader.read(1 << 16):
+                while True:  # one of the calls of the validator, which wait here; some may be dead
+                    who, ws, over = await asyncio.wait_for(self.calls.get(), 10)
+                    try:
+                        if who == self.chief.d["id"]:
+                            await ws.send_bytes(first)
+                            await asyncio.gather(up(ws), down(ws), return_exceptions=True)
+                            break
+                    except (RuntimeError, WebSocketDisconnect):
+                        continue
+                    finally:
+                        over.set()
+        except (OSError, AttributeError, TimeoutError):  # there is no validator now
+            pass
+        writer.close()
 
     async def reaches(self, m: Machine) -> bool:
         try:
@@ -325,11 +370,11 @@ class Pilot:
         self.title = "Who can reach whom?"
         self.say("Each computer knocks on the door of all the others, to find the ones that talk directly.", step=True)
         crowd = [m for m in self.machines.values() if m.ready]
-        them = [[m.d["id"], m.d["facts"]["ip"], m.d["port"]] for m in crowd]
+        them = [[m.d["id"], m.d["facts"]["ip"], m.d["port"]] for m in crowd] + [["pilot", local_ip(), self.a.port]]
         for m in crowd:
             self.order(m, "knock", them=[t for t in them if t[0] != m.d["id"]])
-        await self.until(lambda: all(len(m.d.get("reach") or {}) >= len(crowd) - 1 or not m.here for m in crowd), 60)
-        ways = [ms for m in crowd for ms in (m.d.get("reach") or {}).values()]
+        await self.until(lambda: all(len(m.d.get("reach") or {}) >= len(crowd) or not m.here for m in crowd), 60)
+        ways = [ms for m in crowd for who, ms in (m.d.get("reach") or {}).items() if who != "pilot"]
         ok = [ms for ms in ways if ms is not None]
         self.links = {"tried": len(ways), "open": len(ok), "median_ms": round(statistics.median(ok), 2) if ok else None}
         self.say(f"{len(ok)} direct ways out of {len(ways)}" + (f", {self.links['median_ms']} ms each" if ok else ""), step=True)
@@ -338,7 +383,7 @@ class Pilot:
     async def pick(self):
         """The validator goes on the computer that the most others can reach directly, and among these on the one with the least memory to lend."""
         crowd = await self.knocks()
-        reached = lambda m: sum((o.d.get("reach") or {}).get(m.d["id"]) is not None for o in crowd if o is not m)
+        reached = lambda m: sum(o.calls(m.d["id"]) for o in crowd if o is not m)
         most = max(map(reached, crowd))
         self.chief = min((m for m in crowd if reached(m) == most), key=lambda m: m.mib)
         self.say(f"{self.chief.name} becomes the validator.", step=True)
@@ -349,14 +394,11 @@ class Pilot:
             await self.until(lambda: all(m.d.get("speed") is not None or not m.here for m in crowd), 60)
             self.gb_s = sum(m.d.get("speed") or 0 for m in crowd) / 1e9
             self.say(f"All together they download {self.gb_s * 1000:.0f} MB per second.", step=True)
-        # for those that are elsewhere, a phone or a computer at home: through this computer if it can, else by a tunnel of Cloudflare
-        ours = not self.host or await asyncio.to_thread(self.status, wire.CHIEF + "/") not in (0, 404)
-        self.public = (wire.CHIEF if self.host else f"http://PILOT:{self.a.port + 1}") if ours and await self.reaches(self.chief) else None
-        if not self.public:
-            self.order(self.chief, "tunnel")
-        far = [m.name for m in crowd if m is not self.chief and (m.d.get("reach") or {}).get(self.chief.d["id"]) is None]
-        if far and not self.public and not await self.until(lambda: self.chief.d.get("public"), 150):
-            self.say(f"no public address for the validator yet: {', '.join(far)} cannot join it")
+        # those that cannot call the validator, elsewhere or behind a firewall, go through this computer. If it cannot call it either, the validator does
+        self.direct = await self.reaches(self.chief)
+        if not self.direct:
+            self.say("Nobody calls the validator from outside: it calls this Mac, which passes it those who come.")
+            self.order(self.chief, "doors", at=f"http://{local_ip()}:{self.a.port}" if self.chief.calls("pilot") else None)
 
     async def run_stage(self, s: dict):
         crew = self.crew()
@@ -371,10 +413,10 @@ class Pilot:
             return self.lost(s, "the validator did not start: " + " | ".join(self.chief.d.get("log", [])[-3:]))
         ip, port = self.chief.d["facts"]["ip"], self.chief.d["port"] + 1
         for m in crew:
-            near = (m.d.get("reach") or {}).get(self.chief.d["id"]) is not None
-            url = (f"http://{ip}:{port}" if near else self.public or self.chief.d.get("public") or f"http://{ip}:{port}").replace("http", "ws", 1) + "/ws"
+            to = f"http://{ip}:{port}" if m.calls(self.chief.d["id"]) else f"http://{local_ip()}:{self.a.port + 1}" if m.calls("pilot") else self.public
+            url = to.replace("http", "ws", 1) + "/ws"
             self.order(m, "lend", url=url, hotkey=self.up, model=s["model"], label=m.name, **({"lend_mib": WARM_MIB} if small else {}))
-        self.dashboard = (self.host and self.public or self.chief.d.get("public") or f"http://{ip}:{port}") + "/"
+        self.dashboard = (self.public if self.host else f"http://{local_ip()}:{self.a.port + 1}") + "/"
         told = {m.d["key"] for m in crew}
         while not self.last_result:
             if not self.chief.here or self.chief.d.get("crashed"):
@@ -612,7 +654,11 @@ def main():
     ap.add_argument("--local", action="store_true", help="without the site: only the network around this computer")
     ap.add_argument("--plain", action="store_true", help="lines of text instead of a screen")
     ap.add_argument("--yes", action="store_true", help="answer yes to everything, the cleaning included")
-    asyncio.run(Pilot(ap.parse_args()).run())
+    a = ap.parse_args()
+    with socket.socket() as s:
+        if s.connect_ex(("127.0.0.1", a.port)) == 0:
+            raise SystemExit("A pilot already runs on this computer: stop it first, or give this one another --port.")
+    asyncio.run(Pilot(a).run())
 
 
 if __name__ == "__main__":
