@@ -66,7 +66,7 @@ Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
 
 - **Raspberry Pi** : la même commande que les PC (avec ou sans clé).
 - **Un Mac** : `uv run python -m mission.agent --code LE_CODE` (le code est dans le fichier `code` de la clé). Pas sur le Mac qui pilote : il a déjà du travail.
-- **iPhone** : lance le pilote avec `--phones`, puis, dans l'app, Réglages → « Another test network », tape l'adresse `map` affichée par le Mac. Il ne prend part qu'aux petits modèles.
+- **iPhone** : lance le pilote avec `--phones`, puis, dans l'app, Réglages → « Another test network », tape `https://blin.garinio.com/chief`. Il ne prend part qu'aux petits modèles. **Pas encore essayé avec un vrai iPhone.**
 - **Android** : il n'y a pas d'application.
 
 ## Si quelque chose bloque
@@ -77,6 +77,7 @@ Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
 | La clé est interdite sur les PC | La commande sans clé, donnée par `key.sh` |
 | « No folder with 3 GB free » | `BLIN_DISK=/un/dossier/local sh /media/*/*/start.sh` |
 | Un PC n'apparaît pas sur le Mac | Son terminal dit pourquoi, en bas |
+| Le site ne répond pas | Le Mac et les PC sur le même réseau : `uv run python -m mission.pilot --local`, il dit quoi taper sur les PC avant le script |
 | Une étape est trop longue | `s` sur le Mac |
 
 Les résultats sont dans `.localnet/mission/DATE/` : `report.md` pour lire, `results.json` pour tout. Les noms des PC n'y sont pas.

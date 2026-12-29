@@ -28,6 +28,9 @@
 	handle_path /mission/* {
 		reverse_proxy unix//srv/m/pilot.sock
 	}
+	handle_path /chief/* {  # its validator, for a machine that is elsewhere
+		reverse_proxy unix//srv/m/chief.sock
+	}
 	handle {
 		import site
 	}
