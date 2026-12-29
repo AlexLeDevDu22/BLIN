@@ -67,7 +67,7 @@ for x in d["models"]:
     assert x["ok"] and not x.get("errors"), x
     assert x["audits"]["passed"] == x["audits"]["machines"] >= sum(x["lines"]) - 1 and not x["audits"]["failed"], (x["lines"], x["audits"])
 assert "--small" in sys.argv or len(d["models"]) > 1, "no larger model was tried"
-assert len(m["lines"]) > 1 and m["cut"].get("moved") and m["cut"]["same_characters"] > m["cut"]["characters_before"] + 20, (m["lines"], m["cut"])
+assert len(m["lines"]) > 1 and m["cut"].get("moved") and m["cut"]["right_next_word"], (m["lines"], m["cut"])
 assert m["cheat"]["caught"] and not m["cheat"]["others_accused"], m["cheat"]
 assert d["links"]["open"] < d["links"]["tried"] and m["machines"] == int(sys.argv[2]) - 1, "the computer that is elsewhere did not come in by the tunnel"
 assert d["cleaned"]["to_check"] <= 1, d["cleaned"]  # the one that was killed

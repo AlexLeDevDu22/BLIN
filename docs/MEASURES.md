@@ -113,6 +113,17 @@ per token per hop. What fewer bits cost, against the float32 reference, with Q8_
   or another chip) can flip a near-tie: a float16 and a float32 greedy generation forked once on
   the Mac CPU, never on Metal or on the Pi, with no loss of faithfulness.
 
+**An answer that moves to another line may choose another word later** (29 Dec., rehearsal of the mission). The two lines were cut at layers 8 and 22,
+and 8 and 21. For the same text, the scores of the two likeliest words, on the Mac's processor (Qwen3.5-0.8B, Q8_0):
+
+| | " whispered" | " blew" |
+|---|---:|---:|
+| Whole model, or either line without rounding | 16.522 | 16.301 |
+| Line cut at 8 and 22, int8 between machines | **16.521** | 16.513 |
+| Line cut at 8 and 21, int8 between machines | 16.429 | **16.533** |
+
+No word is lost or written twice when the answer moves: the text goes on from the right word, and may then take another path.
+
 **Gap between chips.** Same shard `[8,16)` (Q4_0), same input, then the same tail on the Mac:
 
 | Compared | Hidden state, relative difference | Same next token | KL |

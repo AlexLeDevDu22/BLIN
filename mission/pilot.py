@@ -172,7 +172,7 @@ class Pilot:
                 self.order(who, d["what"], **({"s": 12} if d["what"] == "cut" else {}))
         elif kind == "cut":
             self.say(f"The other line took over {d['characters_before']} characters into the answer and went on without a gap: {d['longest_wait_s']} s of waiting at most"
-                     if d["moved"] and d["same_characters"] > d["characters_before"] else f"The machine was killed, and the answer did not go on as it should: {d}"
+                     if d["moved"] and d["right_next_word"] else f"The machine was killed, and the answer did not go on as it should: {d}"
                      if d["moved"] else "The answer was over before the machine was killed: nothing was tested")
         elif kind == "cheat":
             self.say(f"The cheater is caught in {d['seconds']} s, and {d['others_accused'] or 'nobody'} else is accused" if d["caught"] else f"The cheater was not caught: {d}")

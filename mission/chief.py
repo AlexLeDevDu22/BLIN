@@ -277,11 +277,13 @@ class Exam:
             wrote.clear()
         def same(a, b):
             return next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
-        # The line that takes over reads what was written in one go: its roundings differ, and a word that is nearly tied may change much later.
-        # What must hold is the seam: a word lost or written twice would show at once
+        # The line that takes over is cut elsewhere, and numbers are rounded to int8 between machines: of two words nearly tied, it may choose the other
+        # one, now or much later. What must hold is the seam: with a word lost or written twice, the next one would not be the right one
+        cut_at = seen.get("before") or 0
+        next_word = lambda text: text[cut_at:].split()[:1]
         self.found["cut"] = {"moved": bool(seen.get("moved")), "finished": r["tokens"] > 0,
                              "longest_wait_s": round(max((b - a for a, b in zip(at, at[1:])), default=0), 2),
-                             "characters": len(whole["text"]), "characters_before": seen.get("before"),
+                             "characters": len(whole["text"]), "characters_before": seen.get("before"), "right_next_word": next_word(r["text"]) == next_word(whole["text"]),
                              "same_characters": same(r["text"], whole["text"]), "same_characters_with_nobody_killed": same(again["text"], whole["text"])}
         say("cut", **self.found["cut"])
         self.found["cut"]["texts"] = [whole["text"], again["text"], r["text"]]
