@@ -6,6 +6,7 @@
 """
 
 import json
+import math
 import statistics
 import sys
 import time
@@ -64,14 +65,15 @@ def lines(f: dict, machines: list[dict]) -> int:
     return max(len(gather(order, f["prof"], SLOTS)[0]) for order in (some, some[::-1]))
 
 
-def best(model: dict, machines: list[dict], copies: int = 1) -> tuple[dict, int] | None:
-    """The best file of a model that fits this many times, and how many copies. One that leaves a machine free comes first: somebody may switch one off."""
+def best(model: dict, machines: list[dict], copies: int = 1, disk: float = math.inf) -> tuple[dict, int] | None:
+    """The best file of a model that fits this many times, and how many copies. One that leaves a machine free comes first: somebody may switch one off.
+    disk: GB free on the validator, which has the whole file."""
     if not machines:
         return None
     fewer = sorted(machines, key=lambda m: m["mib"])[:-1]
     for some in (fewer, machines):
         for f in model["files"]:
-            if lines(f, some) >= copies:
+            if f["gb"] <= disk and lines(f, some) >= copies:
                 return f, lines(f, machines)
     return None
 
@@ -87,9 +89,9 @@ def missing(machines: list[dict], most: int = 60) -> tuple[dict, int] | None:
     return None
 
 
-def choose(machines: list[dict], gb_s: float, hours: float, only: str | None = None) -> list[dict]:
+def choose(machines: list[dict], gb_s: float, hours: float, only: str | None = None, disk: float = math.inf) -> list[dict]:
     """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together."""
-    twice, top = ([(m, *b) for m in ladder()[1:] if only in (None, m["name"]) and (b := best(m, machines, copies))][-1:] for copies in (2, 1))
+    twice, top = ([(m, *b) for m in ladder()[1:] if only in (None, m["name"]) and (b := best(m, machines, copies, disk))][-1:] for copies in (2, 1))
     some = twice + [x for x in top if not twice or x[0] is not twice[0][0]]
     minutes = lambda f, n: f["gb"] * n / max(gb_s, 1e-3) / 60 + 8
     while some and sum(minutes(f, n) for _, f, n in some) > hours * 60 and len(some) > 1:

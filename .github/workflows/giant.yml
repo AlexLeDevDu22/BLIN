@@ -55,6 +55,7 @@ jobs:
       - run: uv sync --frozen
       - uses: actions/download-artifact@v8
         with: {name: kit, path: key}
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; df -h /  # the validator has the whole model on its disk
       - name: two doors on the internet
         run: |
           curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared

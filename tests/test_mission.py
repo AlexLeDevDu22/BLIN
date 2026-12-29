@@ -4,13 +4,17 @@ The whole of it, from the USB key to the last file deleted, is tried by mission/
     PYTHONPATH=. python tests/test_mission.py
 """
 
+import argparse
+import asyncio
 import json
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 from blin.planner import plan
-from mission import ladder, wire
+from mission import ladder, pilot, wire
 
 
 def refused(*said) -> bool:
@@ -52,6 +56,23 @@ f = next(f for m in ladder.ladder() if m["name"] == "Qwen3.5 122B" for f in m["f
 made = [(ladder.lines(f, crowd(n, 13)), len(plan([ladder.device(m) for m in crowd(n, 13)], f["prof"], ladder.SLOTS)[0])) for n in (3, 5, 6, 12)]
 assert all(quick <= real and bool(quick) == bool(real) for quick, real in made), made
 print(f"ok    what we say fits, the planner of the network finds too: {made}")
+
+# the validator has the whole model on its disk
+top = ladder.choose(crowd(20, 13), 1.0, 9)[-1]
+assert ladder.choose(crowd(20, 13), 1.0, 9, disk=top["gb"] - 1)[-1]["gb"] < top["gb"]
+with tempfile.TemporaryDirectory() as d:
+    pilot.HOME = Path(d)
+    p = pilot.Pilot(argparse.Namespace(local=True, chief_at=None, port=8790, plain=False, small=True))
+    for i in range(20):  # the one with the least memory has a small disk, and only two have a large one
+        p.machines[str(i)] = m = pilot.Machine(i)
+        m.t, m.d = time.time(), {"id": str(i), "facts": {"host": f"pc{i}", "ip": "x"}, "free_mib": (13 + i / 10) * 1024 / pilot.SHARE, "disk_mib": (400 if i in (5, 9) else 60) * 1024,
+                                 "reach": {str(j): 1.0 for j in range(20)}}
+    async def all_reach(): return list(p.machines.values())
+    async def reaches(m): return True
+    p.knocks, p.reaches = all_reach, reaches
+    asyncio.run(p.pick())
+assert p.chief.name == "pc5" and p.disk > 300, (p.chief.name, p.disk)
+print("ok    the validator goes on the computer whose disk holds the largest model")
 
 # the folder that is deleted
 r = subprocess.run([sys.executable, "-m", "mission.agent", "--code", "x", "--home", "/tmp"], capture_output=True, text=True)

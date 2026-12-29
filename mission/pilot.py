@@ -10,6 +10,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import math
 import os
 import secrets
 import select
@@ -82,6 +83,11 @@ class Machine:
     def mib(self) -> float:
         return min(self.d.get("free_mib", 0) * SHARE, self.d.get("disk_mib", 0) - 1000)
 
+    @property
+    def disk(self) -> float:
+        """GB for a model, if it is the validator."""
+        return self.d.get("disk_mib", 0) * 2**20 / 1e9 - 4  # what stays free (blin/weights.py), and the small model
+
 
 class Pilot:
     def __init__(self, a):
@@ -99,6 +105,7 @@ class Pilot:
         self.gb_s, self.pace = 0.05, deque(maxlen=20)  # what they download together: measured at the start, then what is seen
         self.ask_now, self.plan_text = "", ""
         self.need: dict = {}
+        self.disk = math.inf  # GB free on the validator
         self.phones: list[str] = []
         self.host = (HOME / "host").read_text().strip() if (HOME / "host").exists() and not a.local else ""  # the server of the site, for ssh
         self.public = a.chief_at or (wire.CHIEF if self.host else f"http://PILOT:{a.port + 1}")  # of the validator, for those that cannot call it: this computer
@@ -358,7 +365,7 @@ class Pilot:
         some = sorted(some, key=lambda m: -m["mib"])[:-1]  # one is the validator
         if not some:
             return self.detail
-        fits = [m for m in ladder.ladder() if ladder.best(m, some)]
+        fits = [m for m in ladder.ladder() if ladder.best(m, some, disk=self.disk)]
         text = f"Together they have {sum(m['mib'] for m in some) / 1024:.0f} GB of free memory: enough for {fits[-1]['name']}." if fits else "Not enough memory for a model yet."
         if more := ladder.missing(some):
             self.need = {"name": more[0]["name"], "params_b": more[0]["params_b"], "more": more[1]}
@@ -381,15 +388,21 @@ class Pilot:
         return [m for m in crowd if m.here]
 
     async def pick(self):
-        """The validator goes on the computer that the most others can reach directly, and among these on the one with the least memory to lend."""
+        """The validator goes on the computer that the most others can reach directly, among these on one whose disk holds the largest model, and then on the one with
+        the least memory to lend."""
         if self.a.chief_at:  # they share nothing but the internet, and may all have the same address in their own network
             crowd, self.links = [m for m in self.machines.values() if m.ready], None
         else:
             crowd = await self.knocks()
         reached = lambda m: sum(o.calls(m.d["id"]) for o in crowd if o is not m)
         most = max(map(reached, crowd))
-        self.chief = min((m for m in crowd if (m.name == "validator" if self.a.chief_at else reached(m) == most)), key=lambda m: m.mib)
+        them = self.machines_for(sorted(crowd, key=lambda m: m.mib)[1:])
+        top = max((b[0]["gb"] for m in ladder.ladder() if (b := ladder.best(m, them))), default=0)
+        self.chief = min((m for m in crowd if (m.name == "validator" if self.a.chief_at else reached(m) == most)), key=lambda m: (-min(m.disk, top), m.mib))
+        self.disk = self.chief.disk
         self.say(f"{self.chief.name} becomes the validator.", step=True)
+        if self.disk < top:
+            self.say(f"Its disk has {self.disk:.0f} GB free, and the largest model that they could hold has {top:.0f}: free some there, or add a computer that has more.", step=True)
         if not self.a.small:
             self.title = "How fast do they download, all together?"
             for m in crowd:
@@ -483,7 +496,7 @@ class Pilot:
             elif not self.a.chief_at and any(self.chief.d["id"] not in (m.d.get("reach") or {}) for m in self.crew()):  # new ones
                 await self.knocks()
             crew = self.machines_for(self.crew())
-            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600, self.a.only) if s["name"] not in done]
+            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600, self.a.only, self.disk) if s["name"] not in done]
             if todo and not self.a.small:
                 self.say("Next: " + ", then ".join(f"{s['name']} ({s['quant']}, {s['gb']:.0f} GB, {s['lines']} cop{'ies' if s['lines'] > 1 else 'y'}, about {s['minutes']} min)" for s in todo), step=True)
                 done.add(todo[0]["name"])
