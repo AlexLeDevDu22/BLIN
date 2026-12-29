@@ -122,8 +122,9 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   them what BLIN is built around: strangers paid for each part of a model, each part checked by computing it again, and lines
   that serve dozens of people at once.
 
-- **Who checks the validator.** A second validator draws its audits, computes them again and writes its own weights: Yuma consensus has two opinions to compare
-  ([INCENTIVE.md](INCENTIVE.md) §4). Two run on the testnet: 278 checks, 278 times the same verdict. Both are ours today.
+- **Who checks the validator.** All the others: each draws its audits, computes them again and writes its own weights, and Yuma consensus compares them
+  ([INCENTIVE.md](INCENTIVE.md) §4). Tested with 2 to 64 validators: once the others hold most of the stake, a first one that lies pays its friend nothing. Live on the testnet, a second one
+  found the same verdict 551 times of 551. They are all ours today.
 
 Known limits: one validator places the machines today, others can only check it. A subnet has 256 places, and one key holds up to 64 machines or graphics
 cards; sharing what a key earns between several owners is not written yet. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).

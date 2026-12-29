@@ -669,13 +669,12 @@ the model computes them again:
 ones and refused the same 24 with made-up numbers. **48 verdicts right of 48**, 0.07 s each on two of its cores.
 
 **Live on the testnet.** The same small computer, on another network than the validator of subnet 733, with a key of its own (uid 2). It finds the first validator from the chain and checks one
-audit every 30 seconds, on one core. Its first two and a half hours:
+audit every 30 seconds, on one core. Its first five hours ([its log](../evidence/testnet-733/second-validator.log)):
 
 | | |
 |---|---:|
-| Audits it drew and computed again | 278 |
-| The same verdict as the first validator | 278 |
-| Weights it wrote on chain | 6 |
+| Audits it drew and computed again | 551 |
+| The same verdict as the first validator | 551 |
 
 The share of one of the two machines, as each validator found it at nearly the same time (they do not write at the same block):
 
@@ -686,6 +685,11 @@ The share of one of the two machines, as each validator found it at nearly the s
 
 - They follow each other within about 3 points, although each one counts over its own hours.
 - **What it does not show:** no cheater came during these hours, both validators are ours, and the second one has about a thousandth of the stake of the first, too little to change what the machines receive.
+
+**Anyone can compute it again.** `scripts/verify.py` takes ten of these audits, kept in [evidence/testnet-733](../evidence/testnet-733/README.md) with the validator's counters: 10 of 10 match, and
+their copies with made-up numbers are refused, 10 of 10. In 75 hours: 35,530 answers, 1,015,968 words, 26,051 audits, no honest machine accused, 222 writes of the weights.
+
+**With 2 to 64 validators** (`tests/test_validators.py`, simulated on the validators' own code and the rule of Yuma consensus): [INCENTIVE.md](INCENTIVE.md) §4.
 
 ## 18. What it costs to read (29 December)
 
@@ -715,5 +719,7 @@ uv run python scripts/scale.py region --devices 20 --km 1500 --churn 120 --back 
 uv run python scripts/scale.py region --devices 20 --km 1500 --churn 900 --seconds 14400 --users 1              # section 15
 scripts/deploy_validator.sh user@server docker_network https://site            # section 16
 uv run python tests/test_second.py             # section 17
+uv run python tests/test_validators.py         # section 17, 2 to 64 validators
+uv run python scripts/verify.py                # section 17, work of the testnet computed again on your computer
 uv run python scripts/earns.py                 # section 18
 ```

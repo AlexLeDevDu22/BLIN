@@ -337,6 +337,14 @@ A second validator does (`blin/second.py`). It has its own key, its own computer
 So a validator that favours a friend, or bans somebody for nothing, no longer writes the same weights as the other, and everybody sees it on chain. Yuma consensus then has
 two opinions to compare, and cuts what the majority of the stake does not confirm. The records are shown to the validators of the subnet only, since they hold a part of what people ask.
 
+**There can be as many as Bittensor allows, 64.** They need nothing from each other: each draws its own audits, on one processor core. A record weighs about 0.4 MB, so 63 of them that look at
+one audit every 30 seconds take less than 1 MB per second from the first validator. `tests/test_validators.py` plays 2 to 64 of them on this code and on the rule of Yuma consensus, with a first
+validator that pays a friend ten times for made-up work and refuses to pay an honest machine. Each of the others sees both. As long as the liar holds most of the stake, it gets its way (at 60 %, its friend
+takes 27.5 % of the pay of 20 machines, and the victim nothing); below half, the friend gets nothing and the victim more than half of its fair share.
+
+**If the first validator stops**, its machines look on chain again and go to the next validator, by stake, that has published an address and proves its name (`blin/miner.py`). The iPhone app only knows the
+subnet owner's validator for now.
+
 **What it does not check yet:** how many words a machine made between two audits. It takes that count from the first validator, and checks that the work is right.
 
 ## 5. Attacks and defenses
@@ -441,7 +449,7 @@ changed gets around it; the limit on the pay does not care).
 
 ## 7. Limits we know of
 
-1. **One validator plans, others check.** One validator places the machines and sends them their work. Others can compute its audits again and write their own
+1. **One validator places the machines, all the others judge it.** One validator places the machines and sends them their work. Others can compute its audits again and write their own
    weights (§4), so its verdicts are no longer taken on trust; the number of words that it counts still is. Two validators do so on the testnet since 29 December ([MEASURES.md](MEASURES.md) §17). Both are ours, and
    the first one has nearly all of the stake: a disagreement would show, it would not win. A second *planner* is designed, not built: machines would serve several validators at once.
    One validator can already run several relays, which add up their scores (`--main`).

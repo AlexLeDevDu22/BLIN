@@ -1,33 +1,48 @@
 # BLIN — Bittensor Lightweight Intelligence Network
 
-**The largest open AIs in the world, run by thousands of machines.**
+**The largest open AIs in the world, run by machines that do not have to trust each other.**
 
-The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is
-a Bittensor subnet that cuts such a model by layers. Machines that run medium models alone today (GPU workstations, 512 GB
-desktops, AI mini PCs) each hold a part of it, and a few of them answer together over the internet. Any machine can join, large
-or small: it earns for the layers it computes, once the work has been checked.
+[![tests](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml)
+[![Bittensor testnet, NetUID 733](https://img.shields.io/badge/Bittensor%20testnet-NetUID%20733-1f6feb)](https://blin.garinio.com/network)
+[![MIT](https://img.shields.io/badge/license-MIT-1f6feb)](LICENSE)
 
-This project is part of the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon), **Track 1**.
+**[For judges](JUDGES.md)** | **[The network, live](https://blin.garinio.com/network)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
+**[Market and go-to-market](docs/PROPOSAL.md#5-market-and-go-to-market)** | **[Join with your machine](#join-the-test-network)**
+
+The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is a Bittensor subnet that cuts such a
+model by layers. Each machine holds a part, a few of them answer together over the internet, and each earns for the layers it computes, **once validators have computed
+some of its work again**. The whole mechanism runs on the testnet today, with a small model; the giants are the next step.
+
+Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon), **Track 1: Build a Subnet**.
 
 [![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
 
-**[blin.garinio.com](https://blin.garinio.com)**: the idea in one minute, in 3D. Wake a giant yourself.
+## Do not believe us: compute it again
+
+```bash
+uv sync && scripts/build_engine.sh        # once, a few minutes
+uv run python scripts/verify.py           # then a minute, no wallet
+```
+
+It takes [real work of the testnet's machines](evidence/testnet-733/README.md), computes it again **on your computer** with your own copy of the model, checks that made-up numbers are
+refused, adds up the counters below, and reads on chain who writes the weights. GitHub's computers do the same at every push, on x86 and Arm.
 
 ## What is proven today
 
 | Question | Answer | Check it |
 |---|---|---|
-| Does it run on Bittensor? | Subnet **733** on the public testnet. **69 hours** in a row on a rented server without one minute down: 32,999 answers, **204 writes of the weights** on chain | [live](https://blin.garinio.com/network), [MEASURES](docs/MEASURES.md) §16 |
-| Is the work really checked? | **24,158 audits** in these 69 hours, no honest machine accused. Skipped layers, invented words, and weights of 4 or 6 bits instead of 8 are caught | [INCENTIVE](docs/INCENTIVE.md) §4 |
+| Does it run on Bittensor? | Subnet **733**, on a rented server for **75 hours**, restarted twice by us: 35,530 answers, **1,015,968 words**, **222 writes of the weights** on chain | [live](https://blin.garinio.com/network), `scripts/verify.py` |
+| Is the work really checked? | **26,051 audits**, no honest machine accused. Skipped layers, invented words, and weights of 4 or 6 bits instead of 8 are caught | [INCENTIVE](docs/INCENTIVE.md) §4, `tests/test_audit.py` |
 | Can it be cheated? | 44 attacks written down, **43 with an automatic test**, one accepted limit. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
-| Who checks the validator? | **A second validator** draws the audits of the first one, computes them again on its own copy of the model, and writes its own weights. Live on the testnet since 29 December, on another computer, chip and network: **278 checks, 278 times the same verdict**, 6 writes on chain. It also refused 24 made-up works of 24 | [live](https://blin.garinio.com/network), [MEASURES](docs/MEASURES.md) §17, `tests/test_second.py` |
+| Who checks the validator? | **The other validators.** Each draws its audits, computes them again on its own copy of the model, and writes its own weights. Live from another computer, chip and network: **551 checks, 551 times the same verdict** | [log](evidence/testnet-733/second-validator.log), `tests/test_second.py` |
+| How many validators? | Tested **from 2 to 64**, Bittensor's maximum. Once the others hold most of the stake, a first validator that lies pays nothing to its friend | [below](#as-many-validators-as-bittensor-allows), `tests/test_validators.py` |
 | Which models? | **254 of the 300** most downloaded open models that write text have an architecture that BLIN cuts, the largest ones included | [MODELS](docs/MODELS.md) |
 | Is the answer the same? | To the last bit, for 149 models cut everywhere they can be | `tests/test_architectures.py` |
 | What if a machine leaves? | The answer goes on elsewhere from its last word; the line is repaired without stopping the others | `tests/test_move.py`, `tests/test_silent.py` |
 | Can a stranger join? | One command on Linux or a Mac, or the [app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822): no wallet, no account, no port to open | [Join](#join-the-test-network) |
 | Who would pay? | Work that reads a lot: documents to sort or extract. At the lowest price of the market, a workstation would earn **4 times its electricity** with DeepSeek V4 Pro (simulated) | [PROPOSAL](docs/PROPOSAL.md) §5 |
 
-**Not proven yet:** a giant with its real weights. The testnet serves a small model (Qwen3.5-0.8B), and its machines and validators are all ours.
+**What comes next:** a giant with its real weights. The testnet serves a small model (Qwen3.5-0.8B), and its machines and validators are all ours so far.
 
 ## The goal
 
@@ -70,6 +85,35 @@ The table, and each attack that we know with its defence: [docs/INCENTIVE.md](do
 | Work whose numbers are not quite right | nothing, and a ban the second time |
 | **Layers × words kept in an answer, once an audit has passed** | **yes, in proportion** |
 
+### As many validators as Bittensor allows
+
+```mermaid
+flowchart LR
+    U[Users, API] --> V1
+    V1[First validator<br/>places the machines, routes the words] <--> L[Machines<br/>each holds layers]
+    V1 -- list and records of its audits --> V2[Validator 2]
+    V1 -- list and records --> V3[Validator 3]
+    V1 -- list and records --> VN[Validator 64]
+    V1 -- its weights --> C[(Bittensor: Yuma consensus)]
+    V2 -- its own weights --> C
+    V3 -- its own weights --> C
+    VN -- its own weights --> C
+```
+
+One validator runs the traffic; **all of them judge it**. Each other validator draws the audits it wants, which the first cannot guess, computes them again itself, and writes its own weights.
+It takes one processor core and a copy of the model, no graphics card. Work it finds wrong gets nothing from it, and work refused for nothing is paid.
+
+We made the first validator lie, on the real rules (`tests/test_validators.py`): it pays a friend ten times for made-up work, and refuses to pay an honest machine.
+
+| Stake of the liar | Its friend receives | Its victim receives, of its fair share |
+|---:|---:|---:|
+| 60 % | 27.5 % of the pay | nothing |
+| **40 %** | **nothing** | more than half |
+| **10 %** | **nothing** | three quarters or more |
+
+The same with 2, 5, 16 and 64 validators, for 20 machines. On the testnet the first validator, ours, still holds most of the stake. And if the first validator stops, its machines look on chain and go to the next one that has published an address.
+A validator runs several relays, one for each region or model ([ARCHITECTURE](docs/ARCHITECTURE.md) §10). Its limits are written too: [INCENTIVE](docs/INCENTIVE.md) §7.
+
 ## Where it stands
 
 **The method runs; the giants come next.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
@@ -81,7 +125,7 @@ The table, and each attack that we know with its defence: [docs/INCENTIVE.md](do
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
 - each of the 43 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
 - programs use it through an API compatible with OpenAI's;
-- another validator can check the first one, and write its own weights (`python -m blin.second`).
+- other validators check the first one, and write their own weights (`python -m blin.second`).
 
 **The engine is ready for the giants.** It cuts 149 of the 156 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
 V4.1, and GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
@@ -261,6 +305,8 @@ scripts/build_engine_ios.sh && (cd ios && xcodegen generate) && open ios/BLIN.xc
 
 ## Tests
 
+They run on GitHub's computers [at every push](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml), except those that need several gigabytes of test models, Docker or the network.
+
 ```bash
 uv run python tests/test_reference.py   # the split model computes exactly what the whole model computes
 uv run python tests/test_architectures.py   # every open model, cut everywhere (after scripts/tiny_models.sh)
@@ -268,6 +314,7 @@ uv run python tests/test_links.py       # machines that hand their work straight
 uv run python tests/test_audit.py       # honest shards pass the audit, every kind of cheat is caught
 uv run python tests/test_one_layer.py   # an audit looks at one layer of a machine, and lighter weights do not pass
 uv run python tests/test_attacks.py     # one test for each attack of INCENTIVE.md that the others do not cover
+uv run python tests/test_validators.py  # 2 to 64 validators, a first one that lies, and one that stops
 uv run python tests/test_second.py      # a second validator finds the same verdicts, and sees a first one that favours or harms somebody
 uv run python tests/test_draw.py        # who is audited, on what, and when
 uv run python tests/test_api.py         # the format of OpenAI's API, the limits of each client, clients that leave

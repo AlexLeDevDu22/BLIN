@@ -50,7 +50,7 @@ Building the engine takes a few more minutes the first time, and the small model
 ### Bittensor fit (10 %)
 
 - **Many validators.** Any validator of the subnet checks the first one by itself, on one processor core, and writes its own weights. Tested from 2 to 64, which is Bittensor's maximum:
-  as soon as the others hold most of the stake, a first validator that lies gives nothing to its friend, and its victim is paid. `tests/test_validators.py`
+  as soon as the others hold most of the stake, a first validator that lies gives nothing to its friend, and its victim is paid (simulated on the real code). `tests/test_validators.py`
 - **Live**: a second validator, on another computer, chip and network, gave the same verdict 551 times of 551 ([its log](evidence/testnet-733/second-validator.log)).
 - **Why it takes Bittensor**: strangers bring a part of a model each, and it is worth nothing without the others. Emissions pay a line from its first day.
 

@@ -414,6 +414,8 @@ as the links of a line, instead of one after the other as in a single machine: 5
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `tests/test_links.py` | direct links: the same answers, audits that still catch cheats, a link that breaks |
 | `tests/test_weights.py`, `tests/test_words.py` | partial downloads against a stand-in for Hugging Face; the same tokens as its makers' tokenizer |
+| `tests/test_validators.py` | 2 to 64 validators: a first one that lies is outvoted; when it stops, its machines find the next one |
+| `scripts/verify.py`, `evidence/` | work of the testnet's machines, that anyone can compute again |
 | `tests/test_second.py` | a second validator: same verdicts on honest work, and a first validator that favours or harms somebody is seen |
 | `tests/test_architectures.py` | every architecture of llama.cpp cut everywhere, lines with audits, and many conversations at once |
 | `tests/test_silent.py` | a device that goes silent mid-answer is left within seconds, and comes back by itself |
