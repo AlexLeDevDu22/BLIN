@@ -66,7 +66,7 @@ def main() -> int:
     url, env = f"http://127.0.0.1:{port}", {**os.environ, "HF_HUB_OFFLINE": "1"}
     run = lambda *args: subprocess.Popen([sys.executable, "-m", *args], cwd=ROOT, env=env, stdout=subprocess.DEVNULL,
                                          stderr=subprocess.DEVNULL)
-    procs = {"router": run("blin.router", "--port", str(port))}
+    procs = {"router": run("blin.router", "--port", str(port), "--quant", "Q8_0")}
     failures = []
     engine_lost()
     print("  PASS  an engine that dies or hangs is replaced")

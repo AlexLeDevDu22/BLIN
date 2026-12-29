@@ -305,7 +305,7 @@ scripts/build_engine_ios.sh && (cd ios && xcodegen generate) && open ios/BLIN.xc
 
 ## Tests
 
-They run on GitHub's computers [at every push](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml), except those that need several gigabytes of test models, Docker or the network.
+They run on GitHub's computers [at every push](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml), except the heaviest ones and those that need Docker.
 
 ```bash
 uv run python tests/test_reference.py   # the split model computes exactly what the whole model computes
