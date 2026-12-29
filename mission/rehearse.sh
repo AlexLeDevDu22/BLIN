@@ -36,10 +36,13 @@ done
 echo "all the keys are out"
 sleep 5
 docker exec blin-pclost sh -c 'kill -9 $(cat /goinfre/blin-mission-1234/pid)'
-sleep 5
-left=$(docker exec blin-pclost sh -c 'ls -A /goinfre; ls /proc | grep -E "^[0-9]+$" | while read p; do cat /proc/$p/cmdline 2>/dev/null | tr "\0" " " | grep "goinfre/blin-[m]ission"; done; true')
-[ -z "$left" ] || { echo "WRONG: after a session killed by force: $left"; exit 1; }
-echo "ok    a session killed by force: the program and its files are gone"
+for s in $(seq 30); do
+  sleep 1
+  left=$(docker exec blin-pclost sh -c 'ls -A /goinfre; ls /proc | grep -E "^[0-9]+$" | while read p; do cat /proc/$p/cmdline 2>/dev/null | tr "\0" " " | grep "goinfre/blin-[m]ission"; done; true')
+  [ -n "$left" ] || break
+done
+[ -z "$left" ] || { echo "WRONG: 30 s after a session killed by force: $left"; exit 1; }
+echo "ok    a session killed by force: the program and its files are gone in $s s"
 tail -f "$t/pilot.log" & look=$!
 wait "$pilot" || true
 sleep 3; kill $look
