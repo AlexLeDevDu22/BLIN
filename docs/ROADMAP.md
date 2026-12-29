@@ -354,8 +354,9 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 - [x] README : installation en une commande, explication du mécanisme, schémas, courbe de performance — *Extra* → *(24 déc. : le mécanisme en cinq étapes et une image de la ligne, dont les couches sont celles que le planificateur donne vraiment (`tests/test_planner.py`) ; vu en ligne sur GitHub. À relire quand le géant aura tourné)*
 - [ ] `INCENTIVE.md` finalisé pour le jury — *Max* → *(25 déc. : une page de résumé en tête, avec ce que gagne chaque façon de tricher. Reste : les seuils mesurés sur une carte NVIDIA, puis une relecture)*
 - [x] **La différence avec BLIN, en grand** : les mêmes machines chacune seule, puis ensemble — *Extra* → *(30 déc., demandé par Alex : une ville la nuit où chaque fenêtre est une personne, dans la simulation et sur l'accueil du site ; un « ? » explique pourquoi, et pourquoi l'écart grandit avec le nombre de personnes (4,1 fois plus pour une personne, 8,7 pour 30, sur la même ligne) ; repris en haut du README, dans `JUDGES.md`, `PROPOSAL.md` et `SIMULATION.md`. C'est un calcul, et c'est écrit partout ; chaque chiffre est vérifié par `tests/test_site.py`)*
-- [ ] La même chose dans le deck, dans le texte à dire et dans la vidéo, avec Mistral 5 — *Extra*
-- [ ] Texte à dire ramené sous 5 minutes (il en fait 5 min 17) — *Medium*
+- [x] La même chose dans le deck et dans le texte à dire, avec Mistral 5 — *Extra* → *(30 déc. : une page « Same machines. 8.7 times more. », et les chiffres du routeur pour sept modèles)*
+- [ ] La même chose dans la vidéo — *Extra*
+- [x] Texte à dire ramené sous 5 minutes — *Medium* → *(30 déc. : 595 mots, 4 min 54 comptées à 130 mots par minute ; à chronométrer en le disant)*
 - [ ] Deck : problème → solution → démo → optimisations → mécanisme → anti-triche → marché → go-to-market → roadmap mainnet — *Max*. *25 déc. : 18 pages faites et relues (privées, lien chez toi) ; restent les chiffres du premier géant, pages 6 et 17.*
 
 **✅ Pour valider l'étape 5**
