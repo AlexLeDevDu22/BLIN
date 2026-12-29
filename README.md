@@ -23,6 +23,22 @@ Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackath
 
 [![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
 
+## The same machines, without BLIN and with it
+
+[![The same machines answer 10,000 people who ask DeepSeek V4 Pro: 19,000 tokens per second each on its own, 165,000 with BLIN](docs/perf/alone.jpg)](https://blin.garinio.com/simulation/)
+
+No card holds a giant. Alone, a machine keeps 85 % of DeepSeek V4 Pro in its slow memory, and every word goes through it. With BLIN, eleven machines hold all of it in their fast memory,
+and each works on the words of other people at the same moment, like an assembly line. **So the more people ask, the wider the gap.** On one line of 11 NVIDIA H200:
+
+| People at once | The 11 machines, each alone | The same 11, with BLIN | |
+|---:|---:|---:|---:|
+| 1 | 5.0 tokens/s | 20.4 tokens/s | × 4.1 |
+| 16 | 55.6 tokens/s | 306 tokens/s | × 5.5 |
+| 30 | 56.9 tokens/s | 495 tokens/s | **× 8.7** |
+
+GLM 5.3 goes from × 7.3 for one person to **× 13.8** for 24, and Kimi K3.1 Pro from × 3.8 to **× 10.3** for 50. Calculated, not measured, with the best case for the machine alone.
+It is not a comparison with a data centre, and with a small AI that fits in one card, a machine alone does better: [the whole calculation](docs/SIMULATION.md#the-same-machines-without-blin).
+
 ## What a line would give
 
 **[Pick an AI and a crowd](https://blin.garinio.com/simulation/)**: the router makes the lines, and you see what the whole network writes. For 10,000 people who ask at the same moment:
@@ -38,7 +54,6 @@ Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackath
 | gpt-oss 120B | 117 billion | 7 RTX 5080 | 213 | **173,000 tokens/s** | 61,800 | 17 |
 | Qwen3.5 35B | 35 billion | 15 RTX 5060 | 141 | **175,000 tokens/s** | 126,000 | 17 |
 
-**With the same machines, 8.7 times more words of DeepSeek V4 Pro than if each worked alone**: no card holds a giant, so a machine alone keeps most of it in slow memory. A line has it all in fast memory.
 More people do not wait longer: the router makes more lines. A machine more on a line makes room for more people, not faster answers.
 Machines in the same city. **Calculated, not measured**: no giant has answered on BLIN yet. The time of a layer follows the ones we timed at their true size, and for one person two real lines built by other teams
 are faster than what we count. People read about 5 tokens per second. The formula and its limits: [docs/SIMULATION.md](docs/SIMULATION.md).

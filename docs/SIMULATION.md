@@ -1,7 +1,7 @@
 # The simulation: how many people the network would answer, and how fast
 
 On [blin.garinio.com/simulation](https://blin.garinio.com/simulation/) you pick an open AI and how many people ask at once. The router makes the
-lines of machines, and the page says how many tokens per second the network writes for everyone, and for each person. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN yet.** This
+lines of machines, and the page shows two cities: the same machines each alone, and with BLIN. A tower is a line, a window is a person, lit as often as this person gets words. The "?" says why. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN yet.** This
 page says how it is counted, what it was compared with, and what could make it wrong. The code is one short file: [speed.js](../site/public/speed.js).
 
 ## What the router makes for 10,000 people at once
@@ -47,6 +47,23 @@ What if nobody shared anything: each of these machines alone, with the whole AI,
 
 **Why.** A card is fast because its own memory is fast, and no card here holds one of these AIs. What does not fit waits in the ordinary memory of the computer, 4 to 77 times
 slower, and every answer goes through it. On a line, each machine only takes the layers that its fast memory holds.
+
+**The more people ask, the wider the gap.** The same line, with more and more people on it, in tokens per second for all of them:
+
+| One line | People | The same machines, each alone | With BLIN | |
+|---|---:|---:|---:|---:|
+| DeepSeek V4 Pro, 11 NVIDIA H200 | 1 | 5.0 | 20.4 | × 4.1 |
+| | 16 | 55.6 | 306 | × 5.5 |
+| | 30 | 56.9 | 495 | × 8.7 |
+| GLM 5.3, 10 NVIDIA H200 | 1 | 3.0 | 21.8 | × 7.3 |
+| | 16 | 30.5 | 320 | × 10.5 |
+| | 24 | 30.9 | 428 | × 13.8 |
+| Kimi K3.1 Pro, 14 NVIDIA B200 | 1 | 2.3 | 8.8 | × 3.8 |
+| | 16 | 32.8 | 134 | × 4.1 |
+| | 50 | 34.4 | 354 | × 10.3 |
+
+For one person, the machines of a line wait for one another. With a crowd they all work at the same time, each on the words of other people. A machine alone is already busy with one person or two:
+it reads the slow memory all the time, and more people only share that.
 
 **BLIN does not win everywhere.** Qwen3.5 9B almost fits in a card of 8 GB: each machine on its own does better, and the page says so. In general, the larger the AI is for the machine, the more a line brings.
 A single person who asks also gains less (gpt-oss 120B: a machine alone would even be faster), because the machines of a line then wait for one another.

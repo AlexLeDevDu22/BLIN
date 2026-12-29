@@ -163,6 +163,7 @@ const x = (3.569 - 0.227) / (1 - 6 / 256), one = {{active: 13e9 / 43, chosen: [6
 out.m5 = Object.fromEntries({json.dumps([int(n) for n in json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]])}.map((n) => [n, takes(one, {{gbs: 166 / 0.7, tf: 4.2}}, n)]));
 out.lampas = line(AIS.deepseek, many({{gpu: 11}}), {{ms: 12.6, gbit: 1}}, 1).each; out.shard = line(v4, many({{gaming: 6}}), {{ms: 10, gbit: 1}}, 1).each;
 out.router = Object.entries(AIS).flatMap(([k, ai]) => [1, 100, 10000, 100000].map((people) => {{ const r = router(ai, people), crew = Array(r.n).fill(KINDS[r.kind]), net = network(ai, crew, people); return {{k, people, r, name: KINDS[r.kind].name, reads: reads(ai, 1), net, alone: apart(ai, crew, net.lines, people)}}; }}));
+out.gap = ["deepseek", "glm", "kimi"].flatMap((k) => {{ const r = router(AIS[k], 10000), crew = Array(r.n).fill(KINDS[r.kind]); return [1, 16, r.people].map((people) => ({{k, people, with: network(AIS[k], crew, people).total, alone: apart(AIS[k], crew, 1, people)}})); }});
 console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
 
 
@@ -212,6 +213,15 @@ def test_simulation():
             if r["k"] == "deepseek":
                 assert f"for 10,000 people at once on {ai}, {net['lines']} lines of {line} write {all_} tokens per second in all" in guide
                 assert f"For 10,000 people who ask {ai} at once, {net['lines']} lines of {line} would write {all_} tokens" in (ROOT / "docs/PROPOSAL.md").read_text()
+    home = (SITE / "index.html").read_text()
+    for g in SPEED["gap"]:  # the same machines on one line, without BLIN and with it, and more and more people
+        ours, own, more = *(f"{v:.0f}" if v >= 100 else f"{v:.1f}" for v in (g["with"], g["alone"])), f"{g['with'] / g['alone']:.1f}"
+        assert f"| {g['people']} | {own} | {ours} | × {more} |" in doc, g
+        assert g["k"] != "deepseek" or re.search(rf"^\| {g['people']} \| {own} tokens/s \| {ours} tokens/s \| (\*\*)?× {more}", readme, re.M), g
+        assert g["k"] == "deepseek" or g["people"] == 16 or f"× {more}" in readme, g
+    r = next(r for r in SPEED["router"] if r["k"] == "deepseek" and r["people"] == 10000)
+    assert f"<h2>Same machines. {r['net']['total'] / r['alone']:.1f} times more.</h2>" in home and f"{r['net']['machines']:,} NVIDIA H200" in home
+    assert all(f"<b>{float(f'{v:.3g}'):,.0f}</b>" in home for v in (r["alone"], r["net"]["total"]))
     timed = json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]
     assert all(abs(SPEED["m5"][n] / ms - 1) < 0.25 for n, ms in timed.items() if n != "1") and f"| {timed['1']:.1f} ms | {SPEED['m5']['1']:.1f} ms |" in doc
     assert f"| 17.8 tokens/s | {SPEED['lampas']:.0f} |" in doc and f"| 30 tokens/s | {SPEED['shard']:.0f} |" in doc

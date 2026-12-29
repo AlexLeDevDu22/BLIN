@@ -24,11 +24,13 @@
 <link rel="modulepreload" href="steps.js">
 <link rel="modulepreload" href="break.js">
 <link rel="modulepreload" href="chain.js">
+<link rel="modulepreload" href="city.js">
 <script src="site.js" type="module"></script>
 </head>
 <body>
 <a class="skip" href="#wake">Go to the simulator</a>
 <canvas id="world" aria-hidden="true"></canvas>
+<canvas id="city" aria-hidden="true"></canvas>
 <div id="labels" aria-hidden="true"></div>
 
 <header>
@@ -96,6 +98,15 @@
   <div id="held" aria-hidden="true"></div>
   <p id="woken" role="status">Asleep. It needs <b>1,560&nbsp;GB</b>. Add machines.</p>
   <p class="actions"><button class="button" id="fill">Let the network fill it</button><button class="button quiet" id="again" hidden>Start again</button></p>
+</div></section>
+
+<section data-scene="apart" id="together"><div class="pin">
+  <h2>Same machines. 8.7 times more.</h2>
+  <div class="duel">
+    <p>Without BLIN<b>19,000</b>each on its own</p>
+    <p>With BLIN<b>165,000</b>tokens per second, together</p>
+  </div>
+  <p class="note">Calculated: 10,000 people ask DeepSeek V4 Pro at once, on 3,674 NVIDIA H200. A window is a person. <a href="/simulation/">Try it, and see why</a></p>
 </div></section>
 
 <section data-scene="world" id="scale"><div class="pin">

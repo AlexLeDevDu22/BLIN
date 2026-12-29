@@ -23,6 +23,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .skip:focus { width: auto; height: auto; clip-path: none; left: 16px; top: 12px; z-index: 9; background: var(--ink); padding: 8px 14px; }
 
 #world { position: fixed; inset: 0; width: 100%; height: 100lvh; }
+#city { position: fixed; inset: 0; width: 100%; height: 100lvh; opacity: 0; background: linear-gradient(#060C16 30%, #0D1A2E 46%, #060C16); }
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #labels span { opacity: 0; position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 clamp(14px, 1.15vw, 18px)/1 var(--sign); color: var(--text); text-shadow: 0 1px 10px var(--deep), 0 0 3px var(--deep); will-change: transform; }
 
@@ -100,6 +101,12 @@ small { display: block; font-size: 15px; color: var(--muted); }
 
 output { font-variant-numeric: tabular-nums; }
 section[data-scene="world"] h2 { max-width: none; }
+/* the same machines without BLIN, then with it: the words are over the two halves of the city (city.js) */
+section[data-scene="apart"] .pin { justify-content: flex-start; } section[data-scene="apart"] h2 { max-width: none; font-size: clamp(40px, min(4.6vw, 8.4vh), 84px); }
+.duel { display: grid; grid-template-columns: 38fr 62fr; align-self: stretch; margin-right: calc(-1 * var(--side)); font: 700 clamp(15px, 1.4vw, 21px)/1.3 var(--sign); color: var(--muted); }
+.duel p + p { padding-left: clamp(14px, 2vw, 34px); color: var(--gold); } .duel p b { display: block; color: #93A4BF; font-size: clamp(38px, min(5vw, 10vh), 92px); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.duel p + p b { font-size: clamp(52px, min(9vw, 17vh), 168px); color: var(--ivory); text-shadow: 0 0 60px #EDBE4F66; }
+section[data-scene="apart"] .note { position: absolute; bottom: clamp(18px, 3.4vh, 34px); left: var(--side); padding: 8px 14px; margin-left: -14px; max-width: min(60em, 100% - var(--side) * 2 + 28px); border-radius: 10px; background: #060C16D9; color: var(--text); }
 input[type="range"] { appearance: none; -webkit-appearance: none; width: min(100%, 620px); height: 44px; background: none; cursor: grab; touch-action: pan-y; }
 input[type="range"]:active { cursor: grabbing; }
 input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--gold) var(--v, 66%), #2A3F5C 0); }
@@ -138,7 +145,7 @@ footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .live .pin, .live .pin.on, .live .w, .live .on .w, #stops li, #stops li.on, #rail button::before { transition: none; transform: none; } #cue::after { animation: none; } }
 /* no WebGL: a picture of the giant in place of the world, and a page that scrolls */
 .still body { background: var(--deep) url(giant.jpg) 72% 50% / cover fixed; }
-.still #world, .still #labels, .still #stops canvas, .still section[data-scene="break"] { display: none; }
+.still #world, .still #city, .still #labels, .still #stops canvas, .still section[data-scene="break"] { display: none; }
 .still .pin::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(75deg, #060C16E0, #060C1690 32%, transparent 58%); }
 .still #stops, .still #stops li { position: static; opacity: 1; transform: none; width: auto; height: auto; }
 .still #stops { display: grid; gap: 22px; max-width: 34em; } .still #stops b { font-size: 26px; } .still #word { color: var(--gold); }

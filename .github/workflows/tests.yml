@@ -36,6 +36,28 @@ jobs:
           path: engines/llamacpp/build/blin-shard
           retention-days: 1
 
+  # The same engine, built for NVIDIA's cards, by the script that tries a new card (scripts/new_card.sh, .ipynb). GitHub's free computers
+  # have no card: this says that it compiles and that the script goes to its end, not what a card computes
+  nvidia:
+    name: engine built for NVIDIA cards, without a card
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:13.0.3-devel-ubuntu24.04
+    timeout-minutes: 60
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git curl
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: built
+        with:
+          path: engines/llamacpp/build/blin-shard
+          key: engine-nvidia-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh', 'scripts/new_card.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          git config --global --add safe.directory '*'
+          printf '#!/bin/sh\n' > /usr/local/bin/nvidia-smi && chmod +x /usr/local/bin/nvidia-smi  # as if there were one
+          QUESTIONS=5 CMAKE_ARGS="-DCMAKE_CUDA_ARCHITECTURES=75" bash scripts/new_card.sh || { tail -n 80 ~/card.txt.long; exit 1; }
+          ldd engines/llamacpp/build/blin-shard | grep -i cuda
+
   test:
     needs: engine
     name: ${{ matrix.name }}

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BLIN simulation: how many people a network of machines can answer at once</title>
-<meta name="description" content="Pick an open AI and how many people ask at once. The router makes the lines of machines, and you see the tokens per second that we calculate for everyone.">
+<title>BLIN simulation: the same machines, each alone, then together</title>
+<meta name="description" content="Pick an open AI and a crowd. See what the same machines write for them, each alone and then together with BLIN, by calculation.">
 <meta name="theme-color" content="#060C16">
-<meta property="og:title" content="Pick an AI and a crowd. See what the network writes.">
-<meta property="og:description" content="The router makes the lines of machines. The tokens per second for everyone are calculated.">
+<meta property="og:title" content="The same machines, each alone, then together.">
+<meta property="og:description" content="Pick an open AI and a crowd, and see what sharing the layers changes, by calculation.">
 <meta property="og:image" content="https://blin.garinio.com/share.jpg">
 <meta property="og:url" content="https://blin.garinio.com/simulation/">
 <meta name="twitter:card" content="summary_large_image">
@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="/simulation.css">
 <link rel="modulepreload" href="/speed.js">
 <link rel="modulepreload" href="/giants.js">
-<link rel="modulepreload" href="/galaxy.js">
+<link rel="modulepreload" href="/city.js">
 <script src="/simulation.js" type="module"></script>
 </head>
 <body>
@@ -27,29 +27,39 @@
 </header>
 
 <main>
-<h1 class="skip">Pick an AI and a crowd: see what the network writes</h1>
+<h1 class="skip">Pick an AI and a crowd: see what the same machines write, each alone, then together</h1>
 
 <form id="controls" autocomplete="off">
   <label class="slide">People asking at once<output id="o-people"></output><input id="people" type="range" min="0" max="5" step="0.02"></label>
-  <fieldset id="ais"><legend>The AI that answers them</legend></fieldset>
-  <p class="note"><b>Calculated, not measured: no AI runs on this page.</b> <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/SIMULATION.md">How we count</a></p>
+  <fieldset id="ais"><legend class="skip">The AI that answers them</legend></fieldset>
+  <p class="note">Calculated, not measured: no AI runs on this page.</p>
 </form>
 
-<section id="result" aria-label="What the network gives">
-  <div id="speed">
-    <p id="total"><b></b><span>tokens per second, for everyone</span></p>
-    <div id="one"><p id="answer" aria-hidden="true"></p><p id="each"></p></div>
-  </div>
-  <div id="versus"><p id="times"></p><div class="ours"><span>With BLIN</span><i></i><b></b></div><div><span>Without BLIN, the same machines alone</span><i></i><b></b></div></div>
-  <p id="network" role="status"></p>
-  <figure id="crowd"><canvas aria-hidden="true"></canvas><i id="beam"></i><i id="ring"></i><p id="label"></p>
-    <figcaption id="everyone"><span><i></i>a person</span><span><i></i>the line of machines that answers them</span></figcaption></figure>
-  <figure id="trip">
-    <figcaption><h2 id="crew"></h2><button type="button" id="back">Back to the router's line</button><p id="hint"></p></figcaption>
+<section id="result" aria-label="What the machines give, alone and together">
+  <figure id="city">
     <canvas aria-hidden="true"></canvas>
+    <div id="alone"><p>Without BLIN</p><b></b><span>the same machines, each alone</span></div>
+    <div id="ours"><p>With BLIN</p><b></b><span>tokens per second, together</span></div>
+    <button type="button" id="why" aria-haspopup="dialog"><span id="times"></span><i>?</i></button>
   </figure>
-  <fieldset id="kinds"><legend class="skip">Change the machines of this line</legend><select id="another" aria-label="Add another kind of machine"><option value="">Add another machine</option></select><p id="slow"></p></fieldset>
+  <p id="network" role="status"></p>
+  <div id="strips">
+    <div><p><b>With BLIN</b>each holds a few layers, in fast memory</p><canvas id="line" aria-hidden="true"></canvas></div>
+    <div><p><b>Without</b>each holds it all, <span id="stays"></span></p><canvas id="lone" aria-hidden="true"></canvas></div>
+  </div>
+  <fieldset id="kinds"><legend class="skip">Change the machines of a line</legend><select id="another" aria-label="Add another kind of machine"><option value="">Add another machine</option></select><button type="button" id="back">Back to the router's line</button><p id="hint"></p></fieldset>
 </section>
+
+<dialog id="more" aria-labelledby="more-title">
+  <form method="dialog"><button aria-label="Close">×</button></form>
+  <h2 id="more-title"></h2>
+  <div class="reasons">
+    <section><h3>Alone, the AI does not fit</h3><p id="fit"></p></section>
+    <section><h3>Together, it does</h3><p id="share"></p></section>
+    <section><h3>A crowd makes the gap wider</h3><ul id="gap"></ul><p id="crowded"></p></section>
+  </div>
+  <p class="note">Calculated from the figures of the makers, with the best case for the machines alone: all the ordinary memory that they need, and nothing to send. It is not a comparison with a data centre. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/SIMULATION.md">The whole calculation</a></p>
+</dialog>
 </main>
 </body>
 </html>

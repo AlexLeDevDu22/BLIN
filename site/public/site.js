@@ -6,6 +6,7 @@ import {drawings} from "./stops.js";
 import {MOUTHS, streams} from "./streams.js";
 import {game} from "./break.js";
 import {follow} from "./chain.js";
+import {city} from "./city.js";
 
 const $ = (id) => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CREW = ["studio", "gpu", "studio", "gaming", "mini", "studio", "gpu"];  // the machines of the story
@@ -14,9 +15,9 @@ const LAYERS = share(MODELS.kimi, CREW), N = CREW.length, IVORY = [0.96, 0.92, 0
 const STOPS = [{name: "start", u: 0}, ...[...document.querySelectorAll("section")].flatMap((s) => [...Array(s.dataset.scene === "line" ? N : 1).keys()].map((u) => ({name: s.dataset.scene, u, id: s.id, pin: s.querySelector(".pin")})))];
 STOPS.forEach((s, i) => { s.i = i; });
 const at = (name) => STOPS.findIndex((s) => s.name === name), LAST = STOPS.length - 1;
-const BLOCKS = {start: "scatter", hero: "ring", giant: "tower", card: "tower", cut: "slices", line: "line", break: "line", wake: "wake", world: "globe", proof: "globe", join: "globe"};
+const BLOCKS = {start: "scatter", hero: "ring", giant: "tower", card: "tower", cut: "slices", line: "line", break: "line", wake: "wake", apart: "wake", world: "globe", proof: "globe", join: "globe"};
 
-let world, live = false, wide = true, you, broken, play = {flow: 0, shake: 0, scan: []};
+let world, crowd, live = false, wide = true, you, broken, play = {flow: 0, shake: 0, scan: []};
 const way = new Way(0, (a, b) => a === 0 || b === 0 ? 2 : STOPS[a].name === STOPS[b].name ? 6.5 : 4.6);
 let A = STOPS[0], B = A, k = 0;  // where the page is: between these two stops, the first one first in the page
 function place() { const [a, b = a] = way.route; A = STOPS[Math.min(a, b)]; B = STOPS[Math.max(a, b)]; k = b < a ? 1 - way.k : way.k; }
@@ -98,6 +99,7 @@ const CAMERA = {
   line: (u) => { const i = Math.floor(u), [x, z] = spot[i].map((v, j) => lerp(v, (spot[i + 1] ?? spot[i])[j], u - i)), d = wide ? 1 : 1.75; return {eye: [x - 10 * d, 11 * d, z + 3.15 + 25 * d], to: [x + 3, 5, z - 1.85], fov: 0.72, shift: wide ? [-0.06, 0.16] : [0, 0.6]}; },
   break: () => wide ? {eye: [0, 19, 67 * Math.max(1, 1.7 * innerHeight / innerWidth)], to: [0, 3.5, 0], fov: 0.8, shift: [0, 0.42], thick: 0.0034} : {eye: [-52, 44, 62], to: [1, 0, -1], fov: 0.74, shift: [0, 0.46], thick: 0.0034},  // on a phone, the line goes away from the visitor
   wake: () => wide ? {eye: [30, 15, 58], to: [0, 16.6, 0], fov: 0.66, shift: [0.42, 0]} : {eye: [34, 22, 96], to: [0, 17, 0], fov: 0.74, shift: [0, 0.42]},
+  apart: () => wide ? {eye: [14, 30, 74], to: [0, 16.6, 0], fov: 0.66, shift: [0.2, 0]} : {eye: [20, 36, 110], to: [0, 17, 0], fov: 0.74, shift: [0, 0.3]},  // behind the city
   world: () => wide ? {eye: [0, 25, 60], to: [0, 17, 0], fov: 0.66, shift: [0.52, 0.04]} : {eye: [0, 25, 82], to: [0, 17, 0], fov: 0.72, shift: [0, 0.44]},
   proof: () => wide ? {eye: [0, 25, 40], to: [0, 17, 0], fov: 0.66, shift: [0.62, -0.1]} : {eye: [0, 25, 74], to: [0, 17, 0], fov: 0.72, shift: [0, 0.5]},
   join: () => {  // over the place where the visitor is
@@ -106,7 +108,7 @@ const CAMERA = {
   },
 };
 // between two scenes the camera does not slide, it flies: [how far it leaves the straight way, how much it leans]
-const SWOOP = {giant: [[20, 12, -6], 0.2], card: [[-4, 4, 4], -0.05], cut: [[-10, -14, 8], -0.14], line: [[10, -4, -8], 0.18], break: [[0, -8, 6], -0.07], wake: [[-20, -10, -20], -0.2], world: [[10, 22, 20], 0.16], proof: [[-9, 2, 0], -0.08], join: [[9, -3, 0], 0.08]};
+const SWOOP = {giant: [[20, 12, -6], 0.2], card: [[-4, 4, 4], -0.05], cut: [[-10, -14, 8], -0.14], line: [[10, -4, -8], 0.18], break: [[0, -8, 6], -0.07], wake: [[-20, -10, -20], -0.2], apart: [[6, 10, 8], 0.08], world: [[10, 22, 20], 0.16], proof: [[-9, 2, 0], -0.08], join: [[9, -3, 0], 0.08]};
 function camera() {
   const same = A.name === B.name, e = smooth(k), a = CAMERA[A.name](same ? lerp(A.u, B.u, e) : A.u), b = same ? a : CAMERA[B.name](B.u);
   const c = Object.fromEntries(["eye", "to", "shift"].map((key) => [key, a[key].map((v, j) => lerp(v, b[key][j], e))])), t = calm ? 0 : world.time, shake = calm ? 0 : play.shake;
@@ -301,7 +303,9 @@ function frame(now) {
   world.sparks.length = world.wires.length = 0;
   const onRing = lights("ring"), onLine = lights("line"), onWake = lights("wake"), onGlobe = lights("globe"), ball = from === "globe" ? 1 : to === "globe" ? smooth(clamp(k * 1.6 - 0.5)) : 0, cam = camera();
   if (onLine) lineLights(onLine, dt); if (onWake) wakeLights(onWake); if (onGlobe * home) yourLights(onGlobe * home); for (const m of MOUTHS) if (onRing) world.spark(m, 5, GOLD, 0.35 * onRing);
-  world.draw({from, to, k, cam, tint: onLine, floor: 1 - ball, ball, lift: from === to ? 0 : to === "slices" ? 2 : 9, order: from === "scatter" || to === "slices" || to === "globe" ? -1 : 1, card: seen("card"), rush, thick: lerp(cam.thick, 0.001, ball),
+  const town = seen("apart"), split = $("together").querySelector(".duel p + p").offsetLeft; $("city").style.opacity = town;
+  if (town) { if (!crowd.on) { crowd.on = true; crowd.set(10000, 30, [0.96 * 19 / 165, 0.96], true); } crowd.draw(world.time, calm ? 1 : dt, split, innerHeight * 0.46); } else crowd.on = false;  // DeepSeek V4 Pro: 30 people on a line
+  if (town < 1) world.draw({from, to, k, cam, tint: onLine, floor: 1 - ball, ball, lift: from === to ? 0 : to === "slices" ? 2 : 9, order: from === "scatter" || to === "slices" || to === "globe" ? -1 : 1, card: seen("card"), rush, thick: lerp(cam.thick, 0.001, ball),
     dim: [0, 1, 2].map((i) => across((s) => DARK(s)[i])), flows: [["streams", onRing], ["current", onRing], ["town", Math.max(lights("tower"), awake ? onWake : 0)], ["links", onGlobe, clamp(world.lit * 1.2)]]});
   document.body.classList.toggle("game", breaking()); labels(); showStop();
 }
@@ -315,7 +319,7 @@ showCrew(); showNetwork();
 try {
   const cities = await (await fetch("cities.json")).json(), small = innerWidth < 800;
   world = new World($("world"), {parts: LAYERS, kinds: CREW, cities, small});
-  streams(world, small); broken = game({world, kinds: CREW, boxes, open: breaking, calm});
+  crowd = city($("city"), calm); streams(world, small); broken = game({world, kinds: CREW, boxes, open: breaking, calm});
   live = true; document.documentElement.classList.add("live"); if (!touched) { range.value = 2; showNetwork(); }
   $("world").addEventListener("webglcontextlost", still);
   const hash = stopOf(location.hash); go(hash > 0 ? hash : 1, calm || hash > 1); measure(); showCrew(); findYou().catch(() => {});
