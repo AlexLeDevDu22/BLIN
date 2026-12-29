@@ -1,0 +1,113 @@
+# A giant with its real weights, on computers that hold only a few of its layers each, and that share nothing but the internet: the free ones of GitHub.
+# It is a test of BLIN from one end to the other, run by hand: DeepSeek V4 Flash, 291 billion parameters, 97 GB, on computers of 16 GB.
+#   gh workflow run giant.yml -f model="DeepSeek V4 Flash"        or a push on a branch whose name starts with giant
+name: giant
+on:
+  push:
+    branches: ['giant**']
+    paths: [mission/**, blin/**, engines/**, .github/workflows/giant.yml]
+  workflow_dispatch:
+    inputs:
+      model: {description: a name of mission/ladder.py, default: DeepSeek V4 Flash}
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: giant
+  cancel-in-progress: true
+env:
+  PYTHONPATH: .
+  MODEL: ${{ inputs.model || 'DeepSeek V4 Flash' }}
+  COMPUTERS: 14  # that hold the model, as many as in the matrix below
+
+jobs:
+  kit:
+    runs-on: ubuntu-24.04
+    container: quay.io/pypa/manylinux_2_28_x86_64
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: git config --global --add safe.directory '*' && mission/kit.sh dist
+      - uses: actions/upload-artifact@v7
+        with: {name: kit, path: dist/*, retention-days: 1}
+
+  # A model with experts and its real weights, whole then cut, on one computer: the same scores?
+  exact:
+    needs: kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: kit, path: kit}
+      - run: |
+          tar -xzf kit/kit-linux-x86_64.tar.gz -C kit && cd kit/app
+          BLIN_MODELS=$PWD/models ../python/bin/python3 -m mission.ladder exact "Qwen3.5 35B" UD-Q2_K_XL | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The pilot, and the validator: the others reach them by two tunnels
+  pilot:
+    needs: kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - uses: actions/download-artifact@v8
+        with: {name: kit, path: key}
+      - name: two doors on the internet
+        run: |
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
+          mkdir door mission-out
+          for d in pilot:8790 chief:8791; do
+            nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:${d#*:}" > "${d%:*}.log" 2>&1 &
+            for _ in $(seq 60); do sleep 1; ! grep -om1 'https://[a-z0-9-]*\.trycloudflare\.com' "${d%:*}.log" > "door/${d%:*}" || break; done
+            [ -s "door/${d%:*}" ] || { cat "${d%:*}.log"; exit 1; }
+          done
+          openssl rand -hex 10 | tee mission-out/code > door/code
+      - uses: actions/upload-artifact@v7
+        with: {name: door, path: door, retention-days: 1}
+      - run: |
+          cp mission/start.sh key/
+          (sleep 5; BLIN_LABEL=validator BLIN_AT=http://127.0.0.1:8790 sh key/start.sh "$(cat door/code)" > validator.log 2>&1) &
+          BLIN_MISSION=$PWD/mission-out uv run python -m mission.pilot --plain --yes --local --chief-at "$(cat door/chief)" \
+            --expect $((COMPUTERS + 1)) --least "$COMPUTERS" --hours 1 --only "$MODEL"
+          cat mission-out/20*/report.md >> "$GITHUB_STEP_SUMMARY"
+          uv run python - <<'EOF'
+          import json, os, pathlib
+          d = json.loads(next(pathlib.Path("mission-out").glob("20*/results.json")).read_text())
+          m = d["models"][-1]
+          assert m["name"] == os.environ["MODEL"] and m["ok"], m.get("error", "it was not run")
+          assert all(a["right"] for a in m["answers"]) and not m["audits"]["failed"], (m["answers"], m["audits"])
+          EOF
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: results, path: "mission-out/20*", if-no-files-found: ignore, retention-days: 14}
+
+  computer:
+    needs: kit
+    name: computer ${{ matrix.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: kit, path: key}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in $(seq 60); do gh run download ${{ github.run_id }} -n door -D door 2>/dev/null && break; sleep 5; done
+          at=$(cat door/pilot)
+          cp mission/start.sh key/
+          BLIN_LABEL="computer ${{ matrix.n }}" BLIN_AT=$at sh key/start.sh "$(cat door/code)" & me=$!
+          away=0  # a pilot that failed says goodbye to nobody
+          while kill -0 $me 2>/dev/null; do
+            sleep 15
+            if [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$at/machine")" = 405 ]; then away=0; else away=$((away + 1)); fi
+            [ $away -lt 12 ] || { echo "no pilot for three minutes"; kill $me; }
+          done
+          wait $me

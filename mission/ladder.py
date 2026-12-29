@@ -2,6 +2,7 @@
 
     PYTHONPATH=. python -m mission.ladder write           asks the engine what each file costs (mission/ladder.json): it only reads their first megabytes
     PYTHONPATH=. python -m mission.ladder try NAME QUANT  loads real layers of one of them: the first, one in the middle, the last, and computes with them
+    PYTHONPATH=. python -m mission.ladder exact NAME QUANT  the whole model, then the same cut in four: the same scores, to the last bit?
 """
 
 import json
@@ -86,9 +87,9 @@ def missing(machines: list[dict], most: int = 60) -> tuple[dict, int] | None:
     return None
 
 
-def choose(machines: list[dict], gb_s: float, hours: float) -> list[dict]:
+def choose(machines: list[dict], gb_s: float, hours: float, only: str | None = None) -> list[dict]:
     """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together."""
-    twice, top = ([(m, *b) for m in ladder()[1:] if (b := best(m, machines, copies))][-1:] for copies in (2, 1))
+    twice, top = ([(m, *b) for m in ladder()[1:] if only in (None, m["name"]) and (b := best(m, machines, copies))][-1:] for copies in (2, 1))
     some = twice + [x for x in top if not twice or x[0] is not twice[0][0]]
     minutes = lambda f, n: f["gb"] * n / max(gb_s, 1e-3) / 60 + 8
     while some and sum(minutes(f, n) for _, f, n in some) > hours * 60 and len(some) > 1:
@@ -154,10 +155,51 @@ def attempt(name: str, quant: str) -> bool:
     return good
 
 
+def exact(name: str, quant: str, parts: int = 4) -> bool:
+    """A whole model with its real weights, then the same cut in parts that are loaded one after the other: do they give the same scores, to the last bit?"""
+    import numpy as np
+
+    from blin.engines import LlamaCppShard, gguf_path
+    from blin.words import words
+    model = next(m for m in ladder() if m["name"] == name)
+    f = next(f for f in model["files"] if f["quant"] == quant)
+    path, tok, n = gguf_path(f["model"], quant), words(f["model"], quant), f["prof"]["n_layer"]
+    cuts = [min((c for c in range(1, n) if f["prof"]["cuts"][c]), key=lambda c: abs(c - n * i / parts)) for i in range(1, parts)]
+    ends, passes, scores, states = [0, *cuts, n], [np.array(tok.encode("The capital of Australia is"), dtype=np.int32)], [], []
+
+    def load(a: int, b: int) -> LlamaCppShard:
+        return LlamaCppShard(path, a, b, n_ctx=512, gpu_layers=0, n_seq=1)
+
+    def through(e: LlamaCppShard, xs: list, last: bool) -> list:
+        at, ys = 0, []
+        for x in xs:
+            ys.append(e.forward(0, at, x, "a" if last else "h"))
+            at += len(x)
+        return ys
+    e, at = load(0, n), 0
+    for _ in range(24):  # the words that it writes, one by one
+        scores.append(e.forward(0, at, passes[-1], "a"))
+        at += len(passes[-1])
+        passes.append(np.array([scores[-1][-1].argmax()], dtype=np.int32))
+    e.close()
+    states = passes[:-1]
+    for a, b in zip(ends, ends[1:]):
+        e = load(a, b)
+        states = through(e, states, b == n)
+        e.close()
+    same = all(np.array_equal(x, y) for x, y in zip(scores, states))
+    print(f"{'ok   ' if same else 'WRONG'} {name} {quant}, {f['gb']} GB of real weights: whole, and cut before the layers {cuts}: "
+          f"{'the same scores to the last bit' if same else 'other scores'} for {len(scores)} passes. It writes: "
+          f"{tok.decode([int(x[0]) for x in passes[1:]])!r}", flush=True)
+    return same
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["write"]:
         sys.exit(not write())
     elif sys.argv[1:2] == ["try"]:
         sys.exit(not attempt(*sys.argv[2:4]))
+    elif sys.argv[1:2] == ["exact"]:
+        sys.exit(not exact(*sys.argv[2:4]))
     else:
         sys.exit(__doc__)

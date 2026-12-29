@@ -458,7 +458,7 @@ def main():
     ap.add_argument("--at", default=os.environ.get("BLIN_AT", wire.SITE), help="address of the pilot, when the site does not lead to it")
     ap.add_argument("--home", type=Path, help=f"the folder that it deletes at the end; its name starts with {MARK}")
     ap.add_argument("--ports", type=int, default=8764, help="the first of the three that it opens")
-    ap.add_argument("--label")
+    ap.add_argument("--label", default=os.environ.get("BLIN_LABEL"))
     sub = ap.add_subparsers(dest="part")
     p = sub.add_parser("lend")
     for name, kind in (("to", str), ("hotkey", str), ("label", str), ("mem", float), ("port", int), ("threads", int)):

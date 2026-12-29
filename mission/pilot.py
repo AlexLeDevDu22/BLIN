@@ -101,7 +101,7 @@ class Pilot:
         self.need: dict = {}
         self.phones: list[str] = []
         self.host = (HOME / "host").read_text().strip() if (HOME / "host").exists() and not a.local else ""  # the server of the site, for ssh
-        self.public = wire.CHIEF if self.host else f"http://PILOT:{a.port + 1}"  # of the validator, for those that cannot call it: this computer
+        self.public = a.chief_at or (wire.CHIEF if self.host else f"http://PILOT:{a.port + 1}")  # of the validator, for those that cannot call it: this computer
         self.direct, self.calls = True, asyncio.Queue()  # does this computer reach the validator? If not, the calls of the validator that wait here
 
     # ---- the computers ------------------------------------------------------------------------
@@ -382,10 +382,13 @@ class Pilot:
 
     async def pick(self):
         """The validator goes on the computer that the most others can reach directly, and among these on the one with the least memory to lend."""
-        crowd = await self.knocks()
+        if self.a.chief_at:  # they share nothing but the internet, and may all have the same address in their own network
+            crowd, self.links = [m for m in self.machines.values() if m.ready], None
+        else:
+            crowd = await self.knocks()
         reached = lambda m: sum(o.calls(m.d["id"]) for o in crowd if o is not m)
         most = max(map(reached, crowd))
-        self.chief = min((m for m in crowd if reached(m) == most), key=lambda m: m.mib)
+        self.chief = min((m for m in crowd if (m.name == "validator" if self.a.chief_at else reached(m) == most)), key=lambda m: m.mib)
         self.say(f"{self.chief.name} becomes the validator.", step=True)
         if not self.a.small:
             self.title = "How fast do they download, all together?"
@@ -399,6 +402,8 @@ class Pilot:
         near = self.direct or self.chief.calls("pilot")
         if not self.direct:
             self.order(self.chief, "doors", at=f"http://{local_ip()}:{self.a.port}" if near else None)
+        if self.a.chief_at:
+            return
         far = [m for m in crowd if m is not self.chief and not m.calls(self.chief.d["id"])]
         if far:
             self.say(f"{len(far)} of them cannot call the validator: what they say goes through this Mac.")
@@ -421,7 +426,7 @@ class Pilot:
             to = f"http://{ip}:{port}" if m.calls(self.chief.d["id"]) else f"http://{local_ip()}:{self.a.port + 1}" if m.calls("pilot") else self.public
             url = to.replace("http", "ws", 1) + "/ws"
             self.order(m, "lend", url=url, hotkey=self.up, model=s["model"], label=m.name, **({"lend_mib": WARM_MIB} if small else {}))
-        self.dashboard = (self.public if self.host else f"http://{local_ip()}:{self.a.port + 1}") + "/"
+        self.dashboard = (self.public if self.host or self.a.chief_at else f"http://{local_ip()}:{self.a.port + 1}") + "/"
         told = {m.d["key"] for m in crew}
         while not self.last_result:
             if not self.chief.here or self.chief.d.get("crashed"):
@@ -475,10 +480,10 @@ class Pilot:
             await asyncio.sleep(2)  # their memory is free again, and they said so
             if not self.chief.here:
                 await self.pick()
-            elif any(self.chief.d["id"] not in (m.d.get("reach") or {}) for m in self.crew()):  # new ones
+            elif not self.a.chief_at and any(self.chief.d["id"] not in (m.d.get("reach") or {}) for m in self.crew()):  # new ones
                 await self.knocks()
             crew = self.machines_for(self.crew())
-            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600) if s["name"] not in done]
+            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600, self.a.only) if s["name"] not in done]
             if todo and not self.a.small:
                 self.say("Next: " + ", then ".join(f"{s['name']} ({s['quant']}, {s['gb']:.0f} GB, {s['lines']} cop{'ies' if s['lines'] > 1 else 'y'}, about {s['minutes']} min)" for s in todo), step=True)
                 done.add(todo[0]["name"])
@@ -654,6 +659,9 @@ def main():
     ap.add_argument("--hours", type=float, default=2.0, help="time for the tests: the models are chosen to fit in it")
     ap.add_argument("--phones", action="store_true", help="a phone may join with the address of the map, typed in its settings")
     ap.add_argument("--small", action="store_true", help="only the small model: a rehearsal")
+    ap.add_argument("--only", help="the name of the one model to run after the small one (mission/ladder.py)")
+    ap.add_argument("--chief-at", metavar="URL", help="the computers are far from each other: the one labelled \"validator\" (BLIN_LABEL), which is this one, is the "
+                    "validator, and the others reach it at this address, a tunnel to the port after --port")
     ap.add_argument("--skip", default="", help="tests to leave out: alone, reading, crowd, cut, audits, cheat")
     ap.add_argument("--port", type=int, default=wire.PORT)
     ap.add_argument("--local", action="store_true", help="without the site: only the network around this computer")
