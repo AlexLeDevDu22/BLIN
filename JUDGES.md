@@ -39,6 +39,9 @@ Building the engine takes a few more minutes the first time, and the small model
 - **The cut changes nothing.** 149 small models of 142 architectures, cut everywhere they can be, give the same bits as the whole: `tests/test_architectures.py`.
 - **Nine optimizations, each with its measure**, and what did not work: [docs/PERFORMANCE.md](docs/PERFORMANCE.md). 2.8 times more words per second for a user on a simulated line.
 - **Machines come and go.** An answer goes on elsewhere from its last word: `tests/test_move.py`, `tests/test_silent.py`.
+- **A kit for twenty borrowed computers** ([mission/](mission/README.md)): one USB key, one command each, and everything is erased at the end. It is rehearsed whole
+  [on GitHub](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/mission.yml), x86 and Arm, with seven computers simulated on one: a model of 9 billion parameters cut in six, a
+  machine killed in the middle of an answer that goes on elsewhere, a cheater caught within 25 seconds, and nothing left on the disks.
 - **A product**: an API that speaks OpenAI's format, one command to join on Linux and Mac, [an app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822).
 
 ### Market relevance (15 %) and go-to-market (10 %)
