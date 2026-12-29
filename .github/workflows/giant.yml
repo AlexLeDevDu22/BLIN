@@ -59,19 +59,19 @@ jobs:
         run: |
           curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
           mkdir door mission-out
-          for d in pilot:8790 chief:8791; do  # a tunnel whose name nobody knows after a minute never works: we ask for another
-            log="${d%:*}.log"; at=
-            for _ in 1 2 3 4 5; do
-              nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:${d#*:}" > "$log" 2>&1 & me=$!
-              for _ in $(seq 20); do sleep 3
-                at=$(grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "$log") || continue
-                [ "$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/")" = 502 ] && break 2  # it is there, and nothing runs behind it yet
+          door() {  # a new address takes seconds or minutes to be known, and some never are: after four minutes we ask for another
+            for try in 1 2 3; do
+              nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$2" > "$1.log" 2>&1 & me=$!
+              for _ in $(seq 48); do
+                sleep 5; at=$(grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "$1.log") || continue
+                code=$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/") || true
+                if [ "$code" = 502 ]; then echo "$at" > "door/$1"; echo "$1: $at after $SECONDS s"; return; fi  # it is there, and nothing runs behind it yet
               done
-              echo "no answer from $at"; tail -n 5 "$log"; kill $me; at=; sleep 5
+              echo "$1, try $try: $code from ${at:-no address}"; tail -n 5 "$1.log"; kill $me
             done
-            [ -n "$at" ] || exit 1
-            echo "$at" | tee "door/${d%:*}"
-          done
+          }
+          door pilot 8790 & door chief 8791 & wait %1 %2 || true
+          [ -s door/pilot ] && [ -s door/chief ]
           openssl rand -hex 10 | tee mission-out/code > door/code
       - uses: actions/upload-artifact@v7
         with: {name: door, path: door, retention-days: 1}
@@ -110,7 +110,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for _ in $(seq 60); do gh run download ${{ github.run_id }} -n door -D door 2>/dev/null && break; sleep 5; done
+          for _ in $(seq 180); do gh run download ${{ github.run_id }} -n door -D door 2>/dev/null && break; sleep 5; done
           at=$(cat door/pilot)
           cp mission/start.sh key/
           BLIN_LABEL="computer ${{ matrix.n }}" BLIN_AT=$at sh key/start.sh "$(cat door/code)" & me=$!

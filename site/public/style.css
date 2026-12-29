@@ -23,7 +23,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .skip:focus { width: auto; height: auto; clip-path: none; left: 16px; top: 12px; z-index: 9; background: var(--ink); padding: 8px 14px; }
 
 #world { position: fixed; inset: 0; width: 100%; height: 100lvh; }
-#city { position: fixed; inset: 0; width: 100%; height: 100lvh; opacity: 0; background: linear-gradient(#060C16 30%, #0D1A2E 46%, #060C16); }
+#town { position: fixed; inset: 0; width: 100%; height: 100lvh; opacity: 0; background: linear-gradient(#060C16 30%, #0D1A2E 46%, #060C16); }
 #labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #labels span { opacity: 0; position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 clamp(14px, 1.15vw, 18px)/1 var(--sign); color: var(--text); text-shadow: 0 1px 10px var(--deep), 0 0 3px var(--deep); will-change: transform; }
 
@@ -145,7 +145,7 @@ footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .live .pin, .live .pin.on, .live .w, .live .on .w, #stops li, #stops li.on, #rail button::before { transition: none; transform: none; } #cue::after { animation: none; } }
 /* no WebGL: a picture of the giant in place of the world, and a page that scrolls */
 .still body { background: var(--deep) url(giant.jpg) 72% 50% / cover fixed; }
-.still #world, .still #city, .still #labels, .still #stops canvas, .still section[data-scene="break"] { display: none; }
+.still #world, .still #town, .still #labels, .still #stops canvas, .still section[data-scene="break"] { display: none; }
 .still .pin::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(75deg, #060C16E0, #060C1690 32%, transparent 58%); }
 .still #stops, .still #stops li { position: static; opacity: 1; transform: none; width: auto; height: auto; }
 .still #stops { display: grid; gap: 22px; max-width: 34em; } .still #stops b { font-size: 26px; } .still #word { color: var(--gold); }

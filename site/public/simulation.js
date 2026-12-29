@@ -53,7 +53,7 @@ function show() {
   $("result").classList.toggle("short", !got); $("back").hidden = !now.own; $("why").hidden = !got; $("hint").textContent = now.own ? compare(ai, has, network(ai, of(crew(chosen)), now.people)) : "";
   const times = got ? got.total / all : 1; $("times").replaceChildren(...times >= 1.05 ? [make("b", {textContent: `${times.toFixed(1)} times`}), " more"] : ["Small enough for one machine"]);
   $("network").replaceChildren(...!got ? ["This line does not hold the AI: it cannot answer."] : [make("b", {textContent: plural(now.people, "person", "people")}), ", ", make("b", {textContent: plural(got.lines, "line")}), ` of ${plural(kinds.length, "machine")}, `, make("b", {textContent: `${said(got.each)} tokens per second`}), " for each person.", make("span", {textContent: "A window is a person, a tower is a line."})]);
-  $("stays").textContent = got ? `${outside(ai)}% in slow memory` : "";
+  $("stays").textContent = got ? `, ${outside(ai)}% in slow memory` : "";
   const top = Math.max(all, got?.total ?? 0), key = now.ai + text; crowd?.set(got ? now.people : 0, got ? now.people / got.lines : 1, got ? [all / top * 0.96, got.total / top * 0.96] : [0, 0], key !== was); was = key;
   size(); if (calm) { shown = [all, got?.total ?? 0]; count(0); tick(9000); }
 }
@@ -72,8 +72,9 @@ function compare(ai, has, router) {
 $("why").onclick = () => {
   const ai = AIS[now.ai], m = KINDS[kinds[0]], weight = whole(ai.experts + ai.rest), one = got.total / all, fits = outside(ai) === 0, slower = Math.round(m.gbs / 100);
   $("more-title").textContent = one >= 1.05 ? `Why ${one.toFixed(1)} times more?` : "Why no more here?";
+  $("fit-title").textContent = fits ? "Alone, the AI fits" : one >= 1.05 ? "Alone, the AI does not fit" : "Alone, the AI almost fits"; $("gap-title").textContent = one >= 1.05 ? "A crowd makes the gap wider" : "Even with a crowd";
   $("fit").textContent = fits ? `${ai.name} weighs ${weight} GB: one ${m.name} holds it whole, and needs nobody.` : `${ai.name} weighs ${weight} GB. One ${m.name} lends ${whole(m.lends)}. The other ${outside(ai)}% waits in the ordinary memory of the computer, ${slower} times slower, and every token goes through it.`;
-  $("share").textContent = `${plural(kinds.length, "machine")} hold all of it in fast memory. They work at the same time, each on the words of other people, like an assembly line.`;
+  $("share").textContent = `${plural(kinds.length, "machine")} hold all of it in fast memory. They work at the same time, each on the words of other people, like an assembly line.${one >= 1.05 ? "" : " But a word has to visit them all, and here that costs more than it brings: BLIN is made for the AIs that no machine holds."}`;
   const most = got.most, some = [1, ...[4, 16, 64].filter((n) => n < most * 0.7), most].filter((n, i, a) => a.indexOf(n) === i).map((n) => [n, line(ai, of(kinds), PLACES.city, n).all / apart(ai, of(kinds), 1, n)]), top = Math.max(1, ...some.map(([, x]) => x));
   $("gap").replaceChildren(...some.map(([n, x]) => { const row = make("li", {}, make("span", {textContent: plural(n, "person", "people")}), make("i"), make("b", {textContent: `× ${x.toFixed(1)}`})); row.style.setProperty("--w", x / top); return row; }));
   $("crowded").textContent = `On one line, against the same ${plural(kinds.length, "machine")} each alone.`;

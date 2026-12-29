@@ -66,6 +66,9 @@ def test_page():
         assert said in PAGE, said
     for kind, n in FITS.items():
         assert re.search(rf'data-add="{kind}"><b>[^<]+</b><span>\+{n} layers?<', PAGE), (kind, n)
+    pages, shared = [re.findall(r'\bid="([^"]+)"', p.read_text()) for p in (SITE / "index.html", SITE / "simulation/index.html")], (SITE / "style.css").read_text()
+    assert all(len(set(ids)) == len(ids) for ids in pages)
+    assert not [i for i in pages[1] if i not in pages[0] and f"#{i} " in shared] and "#city" not in shared, "both pages read style.css"
     command = re.search(r'id="command"[^>]*>([^<]+)<', PAGE)[1]
     assert command in (ROOT / "README.md").read_text() and command in (ROOT / "scripts/install.sh").read_text()
     assert "caught 25 s later" in MEASURES and "<dt>to catch a cheater</dt><dd>25 s</dd>" in PAGE

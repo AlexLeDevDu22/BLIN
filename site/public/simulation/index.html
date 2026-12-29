@@ -45,7 +45,7 @@
   <p id="network" role="status"></p>
   <div id="strips">
     <div><p><b>With BLIN</b>each holds a few layers, in fast memory</p><canvas id="line" aria-hidden="true"></canvas></div>
-    <div><p><b>Without</b>each holds it all, <span id="stays"></span></p><canvas id="lone" aria-hidden="true"></canvas></div>
+    <div><p><b>Without</b>each holds it all<span id="stays"></span></p><canvas id="lone" aria-hidden="true"></canvas></div>
   </div>
   <fieldset id="kinds"><legend class="skip">Change the machines of a line</legend><select id="another" aria-label="Add another kind of machine"><option value="">Add another machine</option></select><button type="button" id="back">Back to the router's line</button><p id="hint"></p></fieldset>
 </section>
@@ -54,9 +54,9 @@
   <form method="dialog"><button aria-label="Close">×</button></form>
   <h2 id="more-title"></h2>
   <div class="reasons">
-    <section><h3>Alone, the AI does not fit</h3><p id="fit"></p></section>
+    <section><h3 id="fit-title"></h3><p id="fit"></p></section>
     <section><h3>Together, it does</h3><p id="share"></p></section>
-    <section><h3>A crowd makes the gap wider</h3><ul id="gap"></ul><p id="crowded"></p></section>
+    <section><h3 id="gap-title"></h3><ul id="gap"></ul><p id="crowded"></p></section>
   </div>
   <p class="note">Calculated from the figures of the makers, with the best case for the machines alone: all the ordinary memory that they need, and nothing to send. It is not a comparison with a data centre. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/SIMULATION.md">The whole calculation</a></p>
 </dialog>

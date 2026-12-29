@@ -153,7 +153,7 @@ async function findYou() {
   for (const q of world.points.slice(0, 2500).sort((a, b) => far(a, p) - far(b, p))) if ([p, ...others].every((o) => far(o, q) > 0.125) && others.push(q) === 6) break;
   const east = [Math.sin(lon), 0, Math.cos(lon)].map((v) => -v), turn = (q) => Math.atan2(q[1] - p[1], q.reduce((s, v, i) => s + (v - p[i]) * east[i], 0)); others.sort((a, b) => turn(a) - turn(b));  // a line that goes round, and does not cross itself
   you = {p, others, turn: Math.atan2(-p[0], p[2])};
-  $("city").textContent = place[2] ?? zone.split("/").at(-1).replaceAll("_", " "); $("near").hidden = false; measure();
+  $("town").textContent = place[2] ?? zone.split("/").at(-1).replaceAll("_", " "); $("near").hidden = false; measure();
 }
 function yourLights(k) {
   const t = world.time, R = world.R * 1.01, line = [you.p, ...you.others];
@@ -303,7 +303,7 @@ function frame(now) {
   world.sparks.length = world.wires.length = 0;
   const onRing = lights("ring"), onLine = lights("line"), onWake = lights("wake"), onGlobe = lights("globe"), ball = from === "globe" ? 1 : to === "globe" ? smooth(clamp(k * 1.6 - 0.5)) : 0, cam = camera();
   if (onLine) lineLights(onLine, dt); if (onWake) wakeLights(onWake); if (onGlobe * home) yourLights(onGlobe * home); for (const m of MOUTHS) if (onRing) world.spark(m, 5, GOLD, 0.35 * onRing);
-  const town = seen("apart"), split = $("together").querySelector(".duel p + p").offsetLeft; $("city").style.opacity = town;
+  const town = seen("apart"), split = $("together").querySelector(".duel p + p").offsetLeft; $("town").style.opacity = town;
   if (town) { if (!crowd.on) { crowd.on = true; crowd.set(10000, 30, [0.96 * 19 / 165, 0.96], true); } crowd.draw(world.time, calm ? 1 : dt, split, innerHeight * 0.46); } else crowd.on = false;  // DeepSeek V4 Pro: 30 people on a line
   if (town < 1) world.draw({from, to, k, cam, tint: onLine, floor: 1 - ball, ball, lift: from === to ? 0 : to === "slices" ? 2 : 9, order: from === "scatter" || to === "slices" || to === "globe" ? -1 : 1, card: seen("card"), rush, thick: lerp(cam.thick, 0.001, ball),
     dim: [0, 1, 2].map((i) => across((s) => DARK(s)[i])), flows: [["streams", onRing], ["current", onRing], ["town", Math.max(lights("tower"), awake ? onWake : 0)], ["links", onGlobe, clamp(world.lit * 1.2)]]});
@@ -319,7 +319,7 @@ showCrew(); showNetwork();
 try {
   const cities = await (await fetch("cities.json")).json(), small = innerWidth < 800;
   world = new World($("world"), {parts: LAYERS, kinds: CREW, cities, small});
-  crowd = city($("city"), calm); streams(world, small); broken = game({world, kinds: CREW, boxes, open: breaking, calm});
+  crowd = city($("town"), calm); streams(world, small); broken = game({world, kinds: CREW, boxes, open: breaking, calm});
   live = true; document.documentElement.classList.add("live"); if (!touched) { range.value = 2; showNetwork(); }
   $("world").addEventListener("webglcontextlost", still);
   const hash = stopOf(location.hash); go(hash > 0 ? hash : 1, calm || hash > 1); measure(); showCrew(); findYou().catch(() => {});
