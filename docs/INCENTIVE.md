@@ -442,8 +442,8 @@ changed gets around it; the limit on the pay does not care).
 ## 7. Limits we know of
 
 1. **One validator plans, others check.** One validator places the machines and sends them their work. Others can compute its audits again and write their own
-   weights (§4), so its verdicts are no longer taken on trust; the number of words that it counts still is. On the testnet today both would be ours, and our first one has the majority
-   of the stake: a disagreement would show, it would not win. A second *planner* is designed, not built: machines would serve several validators at once.
+   weights (§4), so its verdicts are no longer taken on trust; the number of words that it counts still is. Two validators do so on the testnet since 29 December ([MEASURES.md](MEASURES.md) §17). Both are ours, and
+   the first one has nearly all of the stake: a disagreement would show, it would not win. A second *planner* is designed, not built: machines would serve several validators at once.
    One validator can already run several relays, which add up their scores (`--main`).
 2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless. Commit-reveal delays it, and a second validator that does the work has records to show for its weights,
    which a copier has not; nothing on chain asks for them yet. Validators also earn as paid API gateways.

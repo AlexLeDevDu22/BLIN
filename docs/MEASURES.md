@@ -668,6 +668,25 @@ the model computes them again:
 **On another computer, with another chip.** 24 audits of work done by an Apple GPU, sent to a small Arm computer that has its own copy of the model: it accepted the 24 honest
 ones and refused the same 24 with made-up numbers. **48 verdicts right of 48**, 0.07 s each on two of its cores.
 
+**Live on the testnet.** The same small computer, on another network than the validator of subnet 733, with a key of its own (uid 2). It finds the first validator from the chain and checks one
+audit every 30 seconds, on one core. Its first two and a half hours:
+
+| | |
+|---|---:|
+| Audits it drew and computed again | 278 |
+| The same verdict as the first validator | 278 |
+| Weights it wrote on chain | 6 |
+
+The share of one of the two machines, as each validator found it at nearly the same time (they do not write at the same block):
+
+| | 10:15 | 10:40 | 11:00 | 11:30 | 11:50 | 12:15 |
+|---|---:|---:|---:|---:|---:|---:|
+| First validator | 52.4 % | 51.4 % | 50.5 % | 59.1 % | 58.8 % | 56.1 % |
+| Second validator | 53.9 % | 52.2 % | 53.7 % | 59.3 % | 61.3 % | 56.2 % |
+
+- They follow each other within about 3 points, although each one counts over its own hours.
+- **What it does not show:** no cheater came during these hours, both validators are ours, and the second one has about a thousandth of the stake of the first, too little to change what the machines receive.
+
 ## 18. What it costs to read (29 December)
 
 A giant reads its customers' texts by 512 words at once. On a layer of DeepSeek V4 Flash at its true size (section 12), a word read that way takes 0.22 ms, a word written among three

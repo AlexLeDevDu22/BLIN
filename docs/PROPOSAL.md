@@ -123,7 +123,7 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   that serve dozens of people at once.
 
 - **Who checks the validator.** A second validator draws its audits, computes them again and writes its own weights: Yuma consensus has two opinions to compare
-  ([INCENTIVE.md](INCENTIVE.md) §4). Built and tested; both would be ours today.
+  ([INCENTIVE.md](INCENTIVE.md) §4). Two run on the testnet: 278 checks, 278 times the same verdict. Both are ours today.
 
 Known limits: one validator places the machines today, others can only check it. A subnet has 256 places, and one key holds up to 64 machines or graphics
 cards; sharing what a key earns between several owners is not written yet. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).
@@ -133,9 +133,10 @@ cards; sharing what a key earns between several owners is not written yet. Price
 | When | What |
 |---|---|
 | Done, 14–22 December | Layer-split engine, validator, miners, audits, planner, Docker simulation, testnet subnet 733, iPhone, Mac and Linux clients, nine measured optimizations, final incentive mechanism with an automatic test for each defence, OpenAI-compatible API |
-| Until early January | **The giants**: the cut on mixtures of experts, then a model that no machine of the line can hold, on rented GPUs far from one another. 24 hours on the testnet with moving weights |
+| Done, 23–29 December | The cut on mixtures of experts and on 142 architectures, 69 hours in a row on the testnet with weights that follow the work, the app on the App Store, a second validator that checks the first one, live on the testnet |
+| Until early January | **A larger model with its real weights**, that no machine of its line can hold, on separate desktop computers |
 | 8–19 January | Installation tested by someone outside the project, pitch deck, final video, submission |
-| After | Trillion-parameter models in service, several validators, one relay per region, keys shared by several owners, privacy of the prompts, external review, then mainnet |
+| After | Trillion-parameter models in service, validators run by others, one relay per region, keys shared by several owners, privacy of the prompts, external review, then mainnet |
 
 The detailed plan, with its decisions, is in [ROADMAP.md](ROADMAP.md) (in French).
 
