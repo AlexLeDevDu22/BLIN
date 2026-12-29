@@ -1,10 +1,32 @@
-# The simulation: how fast a line would answer
+# The simulation: how many people the network would answer, and how fast
 
-On [blin.garinio.com/simulation](https://blin.garinio.com/simulation/) you pick a giant open AI, the machines that share it, how far apart they are and how
-many people ask at once. The page says how fast each person is answered. **It is a calculation: no AI runs there, and no giant has answered on BLIN yet.** This
+On [blin.garinio.com/simulation](https://blin.garinio.com/simulation/) you pick an open AI and how many people ask at once. The router makes the
+lines of machines, and the page says how many tokens per second the network writes for everyone, and for each person. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN yet.** This
 page says how it is counted, what it was compared with, and what could make it wrong. The code is one short file: [speed.js](../site/public/speed.js).
 
-## What it gives
+## What the router makes for 10,000 people at once
+
+| Model | The line that the router makes | People on a line | Lines | Machines | Tokens per second, for everyone | For each person |
+|---|---|---:|---:|---:|---:|---:|
+| Kimi K3.1 Pro | 14 NVIDIA B200 | 50 | 200 | 2,800 | 70,900 | 7.1 |
+| DeepSeek V4 Pro | 11 NVIDIA H200 | 30 | 334 | 3,674 | 165,000 | 17 |
+| GLM 5.3 | 10 NVIDIA H200 | 24 | 417 | 4,170 | 179,000 | 18 |
+| DeepSeek V4.1 Flash | 6 RTX PRO 6000 | 27 | 371 | 2,226 | 180,000 | 18 |
+| Qwen3.5 397B | 15 RTX 4090 | 52 | 193 | 2,895 | 146,000 | 15 |
+| DeepSeek V4 Flash | 11 RTX 4090 | 38 | 264 | 2,904 | 189,000 | 19 |
+| Qwen3.5 122B | 12 RTX 5080 | 41 | 244 | 2,928 | 184,000 | 18 |
+| gpt-oss 120B | 7 RTX 5080 | 47 | 213 | 1,491 | 173,000 | 17 |
+| Qwen3.5 35B | 15 RTX 5060 | 71 | 141 | 2,115 | 175,000 | 17 |
+| Qwen3.5 9B | 11 RTX 5060 | 41 | 244 | 2,684 | 180,000 | 18 |
+
+A machine more on a line does not make its answers faster: a token crosses them all. It makes room for more people. That is why the network grows by lines, and not by longer ones.
+
+**How the router of this page chooses.** It takes the smallest kind of machine whose best line, of 16 machines at most, gives 20 tokens per second to someone alone; when none does, the
+fastest kind. A line takes people as long as each keeps 80 % of the speed of someone alone, and their words fit in memory. Among the lines that are fast enough, it takes the one that needs the
+fewest machines for this crowd. The machines of a line are in the same city. This is a simple rule for the page: the real planner ([ARCHITECTURE.md](ARCHITECTURE.md)) works with the machines that are
+there, of any kind and at any distance. The page supposes that enough machines have joined.
+
+## One line, chosen by hand
 
 Machines in the same city, tokens per second for each person:
 
@@ -37,7 +59,7 @@ A machine takes, for the words that it computes together:
 - **Guesses.** DeepSeek V4 Pro, GLM 5.3 and Qwen3.5 have a layer that guesses the next words: three are sent, 2.1 are kept. The page keeps the better of the two ways.
 - **A day** counts 70 % of that speed: people read before they ask again, and the network checks the work.
 
-Sizes, experts and cuts come from the header of the published files ([GIANTS.md](GIANTS.md)); for gpt-oss 120B, from its published configuration. Memory speeds and TFLOPS are those of the makers.
+Sizes, experts and cuts come from the header of the published files ([GIANTS.md](GIANTS.md), and `mission/ladder.json` for the smaller ones); for gpt-oss 120B, from its published configuration. Memory speeds and TFLOPS are those of the makers.
 
 ## Compared with real measures
 

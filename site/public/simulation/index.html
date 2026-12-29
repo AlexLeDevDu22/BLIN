@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BLIN simulation: build a line of machines, see how fast a giant AI answers</title>
-<meta name="description" content="Pick a giant open AI, the machines that share it, how far apart they are and how many people ask at once. See the speed that we calculate.">
+<title>BLIN simulation: how many people a network of machines can answer at once</title>
+<meta name="description" content="Pick an open AI and how many people ask at once. The router makes the lines of machines, and you see the tokens per second that we calculate for everyone.">
 <meta name="theme-color" content="#060C16">
-<meta property="og:title" content="Build a line of machines. See how fast a giant AI answers.">
-<meta property="og:description" content="Pick a giant open AI, the machines that share it and how many people ask at once. The speed is calculated.">
+<meta property="og:title" content="Pick an AI and a crowd. See what the network writes.">
+<meta property="og:description" content="The router makes the lines of machines. The tokens per second for everyone are calculated.">
 <meta property="og:image" content="https://blin.garinio.com/share.jpg">
 <meta property="og:url" content="https://blin.garinio.com/simulation/">
 <meta name="twitter:card" content="summary_large_image">
@@ -26,37 +26,26 @@
 </header>
 
 <main>
-<h1>Build a line. See how fast it answers.</h1>
+<h1 class="skip">Pick an AI and a crowd: see what the network writes</h1>
 
 <form id="controls" autocomplete="off">
-  <fieldset id="ais"><legend>The AI</legend></fieldset>
-  <fieldset id="kinds"><legend>The machines that share it</legend></fieldset>
-  <fieldset id="places"><legend>They are all in the same</legend></fieldset>
-  <label class="slide">People asking at once, on this line<output id="o-people"></output><input id="people" type="range" min="0" max="10" step="0.05"></label>
-  <label class="slide">Lines like this one, in the network<output id="o-lines"></output><input id="lines" type="range" min="0" max="4" step="0.02"></label>
+  <label class="slide">People asking at once<output id="o-people"></output><input id="people" type="range" min="0" max="5" step="0.02"></label>
+  <fieldset id="ais"><legend>The AI that answers them</legend></fieldset>
+  <p class="note"><b>Calculated, not measured: no AI runs on this page.</b> <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/SIMULATION.md">How we count</a></p>
 </form>
 
-<section id="result" aria-label="What this line gives">
+<section id="result" aria-label="What the network gives">
   <div id="speed">
-    <p id="each" role="status"><b></b><span>tokens per second for<br>each person, calculated</span></p>
-    <p id="answer" aria-hidden="true"></p>
+    <p id="total"><b></b><span>tokens per second, for everyone</span></p>
+    <div id="one"><p id="answer" aria-hidden="true"></p><p id="each"></p></div>
   </div>
+  <p id="network" role="status"></p>
+  <figure id="crowd"><canvas aria-hidden="true"></canvas><figcaption id="everyone"></figcaption></figure>
   <figure id="trip">
+    <figcaption><h2 id="crew"></h2><p id="hint"></p><button type="button" id="back">Back to the router's line</button></figcaption>
     <canvas aria-hidden="true"></canvas>
-    <figcaption id="said"></figcaption>
-    <button type="button" class="button" id="complete" hidden>Complete the line</button>
   </figure>
-  <figure id="crowd">
-    <canvas aria-hidden="true"></canvas>
-    <figcaption id="everyone"></figcaption>
-  </figure>
-  <h2 id="network"></h2>
-  <dl>
-    <div><dt>tokens per second</dt><dd id="all"></dd></div>
-    <div><dt>tokens a day</dt><dd id="day"></dd></div>
-    <div><dt>people answered at once</dt><dd id="served"></dd></div>
-  </dl>
-  <p class="note"><b>Calculated, not measured: no AI runs on this page.</b> The time of a layer follows the ones we timed at their true size, and two lines built by other teams answered faster than we count here. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/SIMULATION.md">How we count</a></p>
+  <fieldset id="kinds"><legend class="skip">Add or remove machines on this line</legend></fieldset>
 </section>
 </main>
 </body>

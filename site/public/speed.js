@@ -12,16 +12,24 @@ export const AIS = {
   glm: {...MODELS.glm, bits: 8, pieces: [1, 1, ...fours(19)], wide: 6144, state: 0.101, drafts: true},
   flash: {name: "DeepSeek V4.1 Flash", by: "DeepSeek", params: 748e9, active: 16e9, experts: 290.4, rest: 7.4, chosen: [6, 384], layers: 40, bits: 8, pieces: [1, 1, 6, 6, 6, ...fours(5)], wide: 21124, state: 0.065, drafts: false},
   qwen: {name: "Qwen3.5 397B", by: "Alibaba", params: 397e9, active: 17e9, experts: 235, rest: 8.6, chosen: [10, 512], layers: 60, bits: 4, pieces: ones(60), wide: 4096, state: 0.297, drafts: true},
+  small: {name: "DeepSeek V4 Flash", by: "DeepSeek", params: 291e9, active: 13e9, experts: 148.4, rest: 6.7, chosen: [6, 256], layers: 43, bits: 4, pieces: [3, ...ones(40)], wide: 16384, state: 0.113, drafts: true},
+  q122: {name: "Qwen3.5 122B", by: "Alibaba", params: 122e9, active: 10e9, experts: 124.9, rest: 5, chosen: [8, 256], layers: 48, bits: 8, pieces: ones(48), wide: 3072, state: 0.238, drafts: true},
   oss: {name: "gpt-oss 120B", by: "OpenAI", params: 117e9, active: 5.1e9, experts: 61, rest: 3.2, chosen: [4, 128], layers: 36, bits: 4, pieces: ones(36), wide: 2880, state: 0.076, drafts: false},
+  q35: {name: "Qwen3.5 35B", by: "Alibaba", params: 35e9, active: 3e9, experts: 35.45, rest: 1.55, chosen: [8, 256], layers: 40, bits: 8, pieces: ones(40), wide: 2048, state: 0.117, drafts: true},
+  q9: {name: "Qwen3.5 9B", by: "Alibaba", params: 9e9, active: 9e9, experts: 2.24, rest: 7.36, chosen: [0, 1], layers: 32, bits: 8, pieces: ones(32), wide: 4096, state: 0.111, drafts: true},  // no expert: 2.24 GB is its table of words, that a pass does not read
 };
 // lends: GB that it lends, nine tenths of what it has. gbs: memory speed, GB/s. tf: computing, TFLOPS in single precision (makers' figures)
-export const KINDS = {
-  b200: {name: "NVIDIA B200", gb: 180, lends: 162, gbs: 7700, tf: 75},
-  h200: {name: "NVIDIA H200", gb: 141, lends: 127, gbs: 4800, tf: 67},
-  gpu: {...MACHINES.gpu, name: "RTX PRO 6000"},
+export const KINDS = {  // the smallest first: the router begins with them
+  r5060: {name: "RTX 5060", gb: 8, lends: 7.2, gbs: 448, tf: 19},
+  r3060: {name: "RTX 3060", gb: 12, lends: 10.8, gbs: 360, tf: 12.7},
+  r5080: {name: "RTX 5080", gb: 16, lends: 14.4, gbs: 960, tf: 56},
+  r4090: {name: "RTX 4090", gb: 24, lends: 21.6, gbs: 1008, tf: 82},
   gaming: {...MACHINES.gaming, name: "RTX 5090"},
-  studio: {...MACHINES.studio, name: "Mac Studio M5 Ultra"},
+  gpu: {...MACHINES.gpu, name: "RTX PRO 6000"},
   mini: {...MACHINES.mini, name: "DGX Spark"},
+  h200: {name: "NVIDIA H200", gb: 141, lends: 127, gbs: 4800, tf: 67},
+  b200: {name: "NVIDIA B200", gb: 180, lends: 162, gbs: 7700, tf: 75},
+  studio: {...MACHINES.studio, name: "Mac Studio"},
 };
 /** From a machine to the next, in ms: both reach the network, then the cable (scripts/scale.py). */
 export const hop = (km) => (2 * 3.5 + Math.min(km, 1000) * 0.032 + Math.max(km - 1000, 0) * 0.014) / 2;
@@ -89,4 +97,36 @@ export function line(ai, crew, place, people) {
   const ways = [[1, 1], ...(ai.drafts ? [DRAFT] : [])].map((d) => work(ai, crew, layers, place, served, d)), best = ways.reduce((x, y) => y.all > x.all ? y : x);
   const first = crew.reduce((s, m, i) => s + layers[i] / ai.layers * takes(ai, m, QUESTION), 0) + (crew.length + 1) * place.ms + (crew.length - 1) * QUESTION * ai.wide * 1.0625 * 8 / (place.gbit * 1e6);
   return {...best, layers, room, served, first};
+}
+
+const CALM = 0.8;  // of the speed of someone alone, that everyone keeps on a line: it takes no more people than that
+const GOOD = 20;  // tokens per second for someone alone, four times what people read: the router asks for no larger machine beyond
+const MOST = 16;  // machines in a line that the router makes: each one more is one more that can leave
+/** People that a line takes: all those it gives CALM of its speed to, as long as their words fit. */
+export function takesIn(ai, crew, place = PLACES.city) {
+  const one = line(ai, crew, place, 1); if (!one) return 0;
+  let lo = 1, hi = Math.max(1, one.room);
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (line(ai, crew, place, mid).each >= CALM * one.each) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+const known = new Map();
+/** For each kind of machine, the lines that hold this AI: how many machines, how many people. */
+function choices(ai) {
+  if (!known.has(ai)) known.set(ai, Object.entries(KINDS).map(([kind, m]) => {
+    const some = []; for (let n = 1; n <= MOST; n++) { const crew = Array(n).fill(m), people = takesIn(ai, crew); if (people) some.push({kind, n, people, alone: line(ai, crew, PLACES.city, 1).each}); }
+    return some;
+  }).filter((some) => some.length));
+  return known.get(ai);
+}
+/** What the router makes for so many people: the smallest machines that are fast enough, else the fastest, and the fewest of them. */
+export function router(ai, people) {
+  const all = choices(ai), fast = (some) => Math.max(...some.map((c) => c.alone)), kind = all.find((some) => fast(some) >= GOOD) ?? all.reduce((a, b) => fast(b) > fast(a) ? b : a);
+  const able = kind.filter((c) => c.alone >= Math.min(GOOD, fast(kind) * CALM)), machines = (c) => Math.ceil(people / c.people) * c.n;
+  return able.reduce((a, b) => machines(b) < machines(a) ? b : a);
+}
+/** All these people, on as many lines like this one as they need. */
+export function network(ai, crew, people) {
+  const most = takesIn(ai, crew); if (!most) return null;
+  const lines = Math.ceil(people / most), one = line(ai, crew, PLACES.city, people / lines);
+  return {...one, most, lines, machines: lines * crew.length, total: one.each * people};
 }

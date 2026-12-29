@@ -6,13 +6,13 @@
 [![Bittensor testnet, NetUID 733](https://img.shields.io/badge/Bittensor%20testnet-NetUID%20733-1f6feb)](https://blin.garinio.com/network)
 [![MIT](https://img.shields.io/badge/license-MIT-1f6feb)](LICENSE)
 [![Website](https://img.shields.io/badge/website-blin.garinio.com-EDBE4F)](https://blin.garinio.com)
-[![Simulation: build a line](https://img.shields.io/badge/simulation-build%20a%20line-EDBE4F)](https://blin.garinio.com/simulation/)
+[![Simulation: pick an AI and a crowd](https://img.shields.io/badge/simulation-pick%20an%20AI%20and%20a%20crowd-EDBE4F)](https://blin.garinio.com/simulation/)
 [![Film, 4 min](https://img.shields.io/badge/film-4%20min-EDBE4F)](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)
 [![App Store](https://img.shields.io/badge/App%20Store-BLIN-0D96F6?logo=apple&logoColor=white)](https://apps.apple.com/app/blin-miner/id6849986822)
 [![254 of the 300 most downloaded open models can be cut](https://img.shields.io/badge/open%20models-254%20of%20300-2ea44f)](docs/MODELS.md)
 [![For judges](https://img.shields.io/badge/for%20judges-start%20here-2ea44f)](JUDGES.md)
 
-**[For judges](JUDGES.md)** | **[Simulation: build a line](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
+**[For judges](JUDGES.md)** | **[Simulation: pick an AI and a crowd](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
 **[Market and go-to-market](docs/PROPOSAL.md#5-market-and-go-to-market)** | **[Join with your machine](#join-the-test-network)**
 
 The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is a Bittensor subnet that cuts such a
@@ -25,17 +25,19 @@ Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackath
 
 ## What a line would give
 
-**[Build your own line](https://blin.garinio.com/simulation/)**: pick the AI, the machines, how far apart they are and how many people ask at once, and watch the words come at that speed.
+**[Pick an AI and a crowd](https://blin.garinio.com/simulation/)**: the router makes the lines, and you see what the whole network writes. For 10,000 people who ask at the same moment:
 
-| Open model | Parameters | One line of machines | Each of 16 people at once | 1,000 such lines, a day |
-|---|---|---|---:|---:|
-| Kimi K3.1 Pro | 2.78 trillion | 12 NVIDIA B200 | 9.1 tokens/s | 8.8 billion tokens |
-| DeepSeek V4 Pro | 1.6 trillion | 8 NVIDIA B200 | 25 tokens/s | 24.2 billion |
-| GLM 5.3 | 753 billion | 7 NVIDIA H200 | 19 tokens/s | 18.6 billion |
-| DeepSeek V4.1 Flash | 748 billion | 3 NVIDIA H200 | 31 tokens/s | 29.9 billion |
-| Qwen3.5 397B | 397 billion | 10 RTX 5090 | 26 tokens/s | 25.5 billion |
-| gpt-oss 120B | 117 billion | 3 RTX 5090 | 38 tokens/s | 36.5 billion |
+| Open model | Parameters | The line that the router makes | Lines | For everyone | For each person |
+|---|---|---|---:|---:|---:|
+| Kimi K3.1 Pro | 2.78 trillion | 14 NVIDIA B200 | 200 | **70,900 tokens/s** | 7.1 |
+| DeepSeek V4 Pro | 1.6 trillion | 11 NVIDIA H200 | 334 | **165,000 tokens/s** | 17 |
+| GLM 5.3 | 753 billion | 10 NVIDIA H200 | 417 | **179,000 tokens/s** | 18 |
+| DeepSeek V4.1 Flash | 748 billion | 6 RTX PRO 6000 | 371 | **180,000 tokens/s** | 18 |
+| Qwen3.5 397B | 397 billion | 15 RTX 4090 | 193 | **146,000 tokens/s** | 15 |
+| gpt-oss 120B | 117 billion | 7 RTX 5080 | 213 | **173,000 tokens/s** | 17 |
+| Qwen3.5 35B | 35 billion | 15 RTX 5060 | 141 | **175,000 tokens/s** | 17 |
 
+More people do not wait longer: the router makes more lines. A machine more on a line makes room for more people, not faster answers.
 Machines in the same city. **Calculated, not measured**: no giant has answered on BLIN yet. The time of a layer follows the ones we timed at their true size, and for one person two real lines built by other teams
 are faster than what we count. People read about 5 tokens per second. The formula and its limits: [docs/SIMULATION.md](docs/SIMULATION.md).
 
