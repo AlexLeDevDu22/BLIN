@@ -208,7 +208,7 @@ class Second:
     async def find(self):
         """The first validator: the one with the most stake that wrote an address on chain, or the one we are told."""
         async with bt.Subtensor(common.NETWORK) as c:
-            for n in sorted(await c.subnets.metagraph(netuid=self.netuid), key=lambda n: -float(n.total_stake.tao if hasattr(n.total_stake, "tao") else n.total_stake)):
+            for n in sorted((await c.subnets.metagraph(netuid=self.netuid)).validators, key=lambda n: -n.total_stake.rao):
                 if n.hotkey != self.me and (url := self.a.first or await common.published_url(c, n.hotkey)):
                     self.url = url.rstrip("/")
                     who = json.loads(await asyncio.to_thread(self.ask, "/api/identity", None, False))
