@@ -473,7 +473,7 @@ with an hour cut to a minute.
 
 The engine finds by itself where a model can be cut and what crosses each cut (`engines/llamacpp/llama-blin.cpp`). We checked it
 on every architecture that our version of llama.cpp knows, with **tiny models whose weights are drawn at random**
-(`scripts/tiny_models.sh` makes them, nothing is downloaded): 156 models, 3.5 GB in all. They have the real structure of each
+(`scripts/tiny_models.sh` makes them, nothing is downloaded): 157 models, 3.5 GB in all (Mistral 5 since 29 December). They have the real structure of each
 model, not its size: this proves the cut, not the speed nor the quality of the answers.
 
 `tests/test_architectures.py` cuts each one everywhere it can be, sends real frames from piece to piece and compares every bit
@@ -481,7 +481,7 @@ with the model in one piece:
 
 | Models | Result |
 |---:|---|
-| **149** | the same bits, at every possible cut |
+| **150** | the same bits, at every possible cut |
 | 3 | cannot be cut: every layer reads the others (Gemma's dense model for phones, HRM-Text, Metis 1.6) |
 | 4 | do not write word after word (Dream, LLaDA, LLaDA-MoE, RND1): not for a line of machines |
 | **0** | wrong |
@@ -499,6 +499,11 @@ things a device sends is caught:
 | Kimi K3.1 | 1 vector, plus one per finished block of layers | before every layer |
 | DeepSeek V4.1 | 4 vectors, and in its second half one row of the memory that its layers share | between the layers that share a memory, and every four layers in its second half |
 | Mistral Large 4 | 1 vector | before some layers |
+| Mistral 5 | 3 vectors: it carries three versions of each word side by side | before every layer |
+
+**Models that look at a few words only** (GLM 5.3 and Mistral 5 read again the 2,048 earlier words that count most). In the tiny copies this number is 4 and 16, so that a text of 300 words really makes them choose.
+Several people at once give the same bits as each one alone, as long as a pass has fewer than 32 words. From 32 words on, the processor adds in another order: the difference is a hair (10⁻⁹), but with random weights
+two words are often almost equal, and the hair changes which one is read. One person alone gives exactly the same difference with passes of the same size: it does not come from sharing.
 
 **Cost.** Same speed as our previous engine within 3 % on Qwen3.5-0.8B, on the GPU and on the CPU. A machine opens a model with
 93 layers to plan it in 0.06 s, without loading any weight. Each pass spends 0.1 to 1.6 ms to keep its part of such a deep graph.

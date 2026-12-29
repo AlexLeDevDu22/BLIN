@@ -39,7 +39,7 @@ runs the engine with the kernels of its own chip:
 - Weights of other layers are never read from disk, the token table lives only on the first shard and the output head
   only on the last one.
 - **The chain is bit-identical to the whole model** (max |Δlogit| = 0), down to one layer per device: on Qwen3.5 over
-  prompts and whole answers, and on small models of 149 architectures cut everywhere they can be
+  prompts and whole answers, and on small models of 150 kinds cut everywhere they can be
   ([MEASURES.md](MEASURES.md), section 12).
 - **What crosses has a name.** A device sends only what it made; the hub keeps each part of a pass and gives each device
   the ones its layers read. The validator knows what each range of layers takes and gives, from the model's file alone.

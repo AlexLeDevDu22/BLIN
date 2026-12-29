@@ -12,6 +12,7 @@ page says how it is counted, what it was compared with, and what could make it w
 | DeepSeek V4 Pro | 11 NVIDIA H200 | 30 | 334 | 3,674 | 165,000 | 17 |
 | GLM 5.3 | 10 NVIDIA H200 | 24 | 417 | 4,170 | 179,000 | 18 |
 | DeepSeek V4.1 Flash | 6 RTX PRO 6000 | 27 | 371 | 2,226 | 180,000 | 18 |
+| Mistral 5 Flash | 5 RTX PRO 6000 | 20 | 500 | 2,500 | 175,000 | 18 |
 | Qwen3.5 397B | 15 RTX 4090 | 52 | 193 | 2,895 | 146,000 | 15 |
 | DeepSeek V4 Flash | 11 RTX 4090 | 38 | 264 | 2,904 | 189,000 | 19 |
 | Qwen3.5 122B | 12 RTX 5080 | 41 | 244 | 2,928 | 184,000 | 18 |
@@ -25,6 +26,34 @@ A machine more on a line does not make its answers faster: a token crosses them 
 fastest kind. A line takes people as long as each keeps 80 % of the speed of someone alone, and their words fit in memory. Among the lines that are fast enough, it takes the one that needs the
 fewest machines for this crowd. The machines of a line are in the same city. This is a simple rule for the page: the real planner ([ARCHITECTURE.md](ARCHITECTURE.md)) works with the machines that are
 there, of any kind and at any distance. The page supposes that enough machines have joined.
+
+## The same machines, without BLIN
+
+What if nobody shared anything: each of these machines alone, with the whole AI, and its share of the 10,000 people?
+
+| Model | The same machines | With BLIN, for everyone | Each machine alone | With BLIN | For each person, with BLIN | alone |
+|---|---:|---:|---:|---:|---:|---:|
+| Kimi K3.1 Pro | 2,800 NVIDIA B200 | 70,900 | 6,880 | × 10.3 | 7.1 | 0.7 |
+| DeepSeek V4 Pro | 3,674 NVIDIA H200 | 165,000 | 19,000 | × 8.7 | 17 | 1.9 |
+| GLM 5.3 | 4,170 NVIDIA H200 | 179,000 | 12,900 | × 13.8 | 18 | 1.3 |
+| DeepSeek V4.1 Flash | 2,226 RTX PRO 6000 | 180,000 | 40,300 | × 4.5 | 18 | 4.0 |
+| Mistral 5 Flash | 2,500 RTX PRO 6000 | 175,000 | 50,400 | × 3.5 | 18 | 5.0 |
+| Qwen3.5 397B | 2,895 RTX 4090 | 146,000 | 39,600 | × 3.7 | 15 | 4.0 |
+| DeepSeek V4 Flash | 2,904 RTX 4090 | 189,000 | 55,600 | × 3.4 | 19 | 5.6 |
+| Qwen3.5 122B | 2,928 RTX 5080 | 184,000 | 50,700 | × 3.6 | 18 | 5.1 |
+| gpt-oss 120B | 1,491 RTX 5080 | 173,000 | 61,800 | × 2.8 | 17 | 6.2 |
+| Qwen3.5 35B | 2,115 RTX 5060 | 175,000 | 126,000 | × 1.4 | 17 | 13 |
+| Qwen3.5 9B | 2,684 RTX 5060 | 180,000 | 278,000 | × 0.7 | 18 | 28 |
+
+**Why.** A card is fast because its own memory is fast, and no card here holds one of these AIs. What does not fit waits in the ordinary memory of the computer, 4 to 77 times
+slower, and every answer goes through it. On a line, each machine only takes the layers that its fast memory holds.
+
+**BLIN does not win everywhere.** Qwen3.5 9B almost fits in a card of 8 GB: each machine on its own does better, and the page says so. In general, the larger the AI is for the machine, the more a line brings.
+A single person who asks also gains less (gpt-oss 120B: a machine alone would even be faster), because the machines of a line then wait for one another.
+
+**We suppose the best for the machine alone:** the ordinary memory of its computer is large enough for the rest of the AI (1.4 TB next to one B200, for Kimi K3.1 Pro), gives 100 GB/s, is read by a processor
+as fast as the card, only the experts are sent there first, and nothing crosses a network. This is not a comparison with a data centre, where the cards of one server share a model through cables hundreds of times faster than the internet: it says what machines that
+belong to different people can do together, or each on its own.
 
 ## One line, chosen by hand
 
@@ -57,6 +86,8 @@ A machine takes, for the words that it computes together:
 - **Many people.** The machines of a line work at the same time, each on the words of other people, like an assembly line. When more people ask, more words are
   computed together. They wait for a place when the memory left is full: we count 1,024 words of conversation for each.
 - **Guesses.** DeepSeek V4 Pro, GLM 5.3 and Qwen3.5 have a layer that guesses the next words: three are sent, 2.1 are kept. The page keeps the better of the two ways.
+- **Mistral 5 Flash** was released on 17 December 2026. Its layers are counted at their true size from the configuration that its maker publishes ([giants.json](../scripts/giants.json)): 233 GB, as the published
+  file. Its guessing layer comes in a file of its own, and is not counted.
 - **A day** counts 70 % of that speed: people read before they ask again, and the network checks the work.
 
 Sizes, experts and cuts come from the header of the published files ([GIANTS.md](GIANTS.md), and `mission/ladder.json` for the smaller ones); for gpt-oss 120B, from its published configuration. Memory speeds and TFLOPS are those of the makers.

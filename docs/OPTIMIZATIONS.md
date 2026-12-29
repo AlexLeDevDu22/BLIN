@@ -152,7 +152,7 @@ of an M5 ([MEASURES.md](MEASURES.md) §12).
 
 | ID | Technique | Gain | State |
 |---|---|---|---|
-| H1 | **Cut any model, anywhere**: the engine reads the graph of a model and finds what crosses each cut. No architecture is known by name | 149 of the 156 models that llama.cpp can build answer the same, to the last bit, wherever they are cut | ✅ |
+| H1 | **Cut any model, anywhere**: the engine reads the graph of a model and finds what crosses each cut. No architecture is known by name | 150 of the 157 models that llama.cpp can build answer the same, to the last bit, wherever they are cut. Mistral 5, a new architecture, took three lines, twelve days after its release | ✅ |
 | H2 | **Whoever is ready, together**: a line holds dozens of conversations, and at a given moment a few of them have a word to compute, never the same ones. llama.cpp computed each separate group of places on its own | 8 conversations out of 16 on two layers: 230 → 19 ms | ✅ |
 | H3 | **The long memory of DeepSeek V4 in a ring**: it copied all of the memory of all the places for each word | one word on two layers: 21.7 → 5 ms. A line open to 64 conversations costs no more than one open to 8 (it took 45 ms per layer instead of 2.3) | ✅ |
 | H4 | **The right multiplication for hundreds of experts**: with 256 experts or more, a few dozen words almost never share one, and the matrix kernel of Apple's GPUs, made for words that do, loses to the simple one | 10 to 30 % on passes of 32 words | ✅ |

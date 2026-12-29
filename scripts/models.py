@@ -29,7 +29,7 @@ FAMILIES = {  # architecture in the engine -> how people call it, who makes it
     "deepseek2": ("DeepSeek V2, V3 and R1", "DeepSeek"), "kimi-k31": ("Kimi K3.1", "Moonshot AI"), "kimi-k3": ("Kimi K3", "Moonshot AI"),
     "glm-dsa": ("GLM 5.2 and 5.3", "Z.ai"), "glm5-next": ("GLM 5.3 Flash", "Z.ai"), "gemma4": ("Gemma 4 (26B, 31B)", "Google"),
     "gemma3": ("Gemma 3", "Google"), "gemma2": ("Gemma 2", "Google"), "gpt-oss": ("gpt-oss", "OpenAI"), "llama": ("Llama 2 and 3, Mistral, Yi", "Meta, Mistral AI, 01.AI"),
-    "llama4": ("Llama 4", "Meta"), "mistral-large4": ("Mistral Large 4", "Mistral AI"), "ergo": ("Ergo", "Amazon"), "muse-glimmer": ("Muse Glimmer", "Meta"),
+    "llama4": ("Llama 4", "Meta"), "mistral-large4": ("Mistral Large 4", "Mistral AI"), "nemochonk": ("Mistral 5", "Mistral AI"), "ergo": ("Ergo", "Amazon"), "muse-glimmer": ("Muse Glimmer", "Meta"),
     "nemotron_h": ("Nemotron 3", "NVIDIA"), "phi3": ("Phi 3 and 4", "Microsoft"), "lfm2moe": ("LFM 2.5, mixture of experts", "Liquid AI"), "lfm2": ("LFM 2.5", "Liquid AI"),
     "gpt2": ("GPT-2", "OpenAI"), "bloom": ("BLOOM", "BigScience"), "minimax-m3": ("MiniMax M3", "MiniMax"), "minimax-m2": ("MiniMax M2", "MiniMax")}
 PAGE = """# The models that BLIN can serve

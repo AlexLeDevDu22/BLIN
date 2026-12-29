@@ -3,7 +3,7 @@
 # built from its source without anything of ours in the engine: tiny-models.patch asks it for more layers, and for the giants.
 #
 #   scripts/tiny_models.sh            one or two tiny models with random weights for every architecture llama.cpp can compute:
-#                                     156 files, 4 GB, in .localnet/tiny. tests/test_architectures.py cuts them all
+#                                     157 files, 4 GB, in .localnet/tiny. tests/test_architectures.py cuts them all
 #   scripts/tiny_models.sh --giants   the largest open models at their true size, without their weights: files of up to 1.6 TB
 #                                     that take a few MB of the disk, in .localnet/giants. scripts/giants.py reads them
 set -euo pipefail

@@ -21,7 +21,7 @@ loads only the layers its memory allows; a few of them form a *line* that holds 
 internet: 4 workstations of 512 GB for Kimi K3.1 Pro, or 19 GPUs of 96 GB. Thousands of machines make thousands of lines. Miners are
 paid for the work a validator has checked, not for the hardware they declare.
 
-For 10,000 people who ask DeepSeek V4 Pro at once, 334 lines of 11 NVIDIA H200 would write 165,000 tokens per second in all. A line of 8 NVIDIA B200 in one city would write DeepSeek V4 Pro at 25 tokens per second for each of 16 people at once. This is calculated: [try other
+For 10,000 people who ask DeepSeek V4 Pro at once, 334 lines of 11 NVIDIA H200 would write 165,000 tokens per second in all, 8.7 times more than the same machines each working alone. A line of 8 NVIDIA B200 in one city would write DeepSeek V4 Pro at 25 tokens per second for each of 16 people at once. This is calculated: [try other
 machines and models](https://blin.garinio.com/simulation/), [how we count](SIMULATION.md). With 10,000 more modest machines, BLIN would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
 tokens a day. This is a simulation: [GIANTS.md](GIANTS.md) gives its assumptions and its limits. What runs today is the method, on a small
 model.
@@ -42,7 +42,7 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Direct links | The machines of a line hand their work straight to each other, encrypted; the validator still checks it | works between computers of one network; not tried between cities |
 | Several models | One relay for each; machines go where people wait, and one set of weights pays them all | works between two models on one computer |
 | Regions | One relay per region of 500 machines at most, near them | one relay runs on the testnet, the Earth is simulated |
-| Giant models | The engine cuts any open model, 254 of the 300 most downloaded ones among them ([MODELS.md](MODELS.md)): 149 of the 156 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
+| Giant models | The engine cuts any open model, 259 of the 300 most downloaded ones among them ([MODELS.md](MODELS.md)): 150 of the 157 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them, and Mistral 5 twelve days after its release. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
 
 ### The path of a token
 

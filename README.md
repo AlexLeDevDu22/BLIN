@@ -9,7 +9,7 @@
 [![Simulation: pick an AI and a crowd](https://img.shields.io/badge/simulation-pick%20an%20AI%20and%20a%20crowd-EDBE4F)](https://blin.garinio.com/simulation/)
 [![Film, 4 min](https://img.shields.io/badge/film-4%20min-EDBE4F)](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)
 [![App Store](https://img.shields.io/badge/App%20Store-BLIN-0D96F6?logo=apple&logoColor=white)](https://apps.apple.com/app/blin-miner/id6849986822)
-[![254 of the 300 most downloaded open models can be cut](https://img.shields.io/badge/open%20models-254%20of%20300-2ea44f)](docs/MODELS.md)
+[![259 of the 300 most downloaded open models can be cut](https://img.shields.io/badge/open%20models-259%20of%20300-2ea44f)](docs/MODELS.md)
 [![For judges](https://img.shields.io/badge/for%20judges-start%20here-2ea44f)](JUDGES.md)
 
 **[For judges](JUDGES.md)** | **[Simulation: pick an AI and a crowd](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
@@ -27,19 +27,30 @@ Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackath
 
 **[Pick an AI and a crowd](https://blin.garinio.com/simulation/)**: the router makes the lines, and you see what the whole network writes. For 10,000 people who ask at the same moment:
 
-| Open model | Parameters | The line that the router makes | Lines | For everyone | For each person |
-|---|---|---|---:|---:|---:|
-| Kimi K3.1 Pro | 2.78 trillion | 14 NVIDIA B200 | 200 | **70,900 tokens/s** | 7.1 |
-| DeepSeek V4 Pro | 1.6 trillion | 11 NVIDIA H200 | 334 | **165,000 tokens/s** | 17 |
-| GLM 5.3 | 753 billion | 10 NVIDIA H200 | 417 | **179,000 tokens/s** | 18 |
-| DeepSeek V4.1 Flash | 748 billion | 6 RTX PRO 6000 | 371 | **180,000 tokens/s** | 18 |
-| Qwen3.5 397B | 397 billion | 15 RTX 4090 | 193 | **146,000 tokens/s** | 15 |
-| gpt-oss 120B | 117 billion | 7 RTX 5080 | 213 | **173,000 tokens/s** | 17 |
-| Qwen3.5 35B | 35 billion | 15 RTX 5060 | 141 | **175,000 tokens/s** | 17 |
+| Open model | Parameters | The line that the router makes | Lines | For everyone | The same machines, each alone | For each person |
+|---|---|---|---:|---:|---:|---:|
+| Kimi K3.1 Pro | 2.78 trillion | 14 NVIDIA B200 | 200 | **70,900 tokens/s** | 6,880 | 7.1 |
+| DeepSeek V4 Pro | 1.6 trillion | 11 NVIDIA H200 | 334 | **165,000 tokens/s** | 19,000 | 17 |
+| GLM 5.3 | 753 billion | 10 NVIDIA H200 | 417 | **179,000 tokens/s** | 12,900 | 18 |
+| DeepSeek V4.1 Flash | 748 billion | 6 RTX PRO 6000 | 371 | **180,000 tokens/s** | 40,300 | 18 |
+| **Mistral 5 Flash**, out on 17 December | 422 billion | 5 RTX PRO 6000 | 500 | **175,000 tokens/s** | 50,400 | 18 |
+| Qwen3.5 397B | 397 billion | 15 RTX 4090 | 193 | **146,000 tokens/s** | 39,600 | 15 |
+| gpt-oss 120B | 117 billion | 7 RTX 5080 | 213 | **173,000 tokens/s** | 61,800 | 17 |
+| Qwen3.5 35B | 35 billion | 15 RTX 5060 | 141 | **175,000 tokens/s** | 126,000 | 17 |
 
+**With the same machines, 8.7 times more words of DeepSeek V4 Pro than if each worked alone**: no card holds a giant, so a machine alone keeps most of it in slow memory. A line has it all in fast memory.
 More people do not wait longer: the router makes more lines. A machine more on a line makes room for more people, not faster answers.
 Machines in the same city. **Calculated, not measured**: no giant has answered on BLIN yet. The time of a layer follows the ones we timed at their true size, and for one person two real lines built by other teams
 are faster than what we count. People read about 5 tokens per second. The formula and its limits: [docs/SIMULATION.md](docs/SIMULATION.md).
+
+## New: Mistral 5, twelve days after its release
+
+Mistral AI released **Mistral 5** on 17 December: 422 billion parameters for Flash, with a new architecture. On 29 December BLIN cuts it between any two of its 52 layers.
+The engine has no list of models: it reads the graph of a model and finds by itself where to cut and what must travel. llama.cpp learned to compute Mistral 5, and **three lines of ours were enough to share it**.
+
+- **Checked** on a tiny copy with its exact structure and random weights: the same answer as in one piece, to the last bit, through the router, with several people at once, and with made-up work caught.
+- **Planned** at its true size: 233 GB, 17.5 KB per word from a machine to the next.
+- **Not yet**: its real weights. Its license also asks for an agreement with Mistral AI before anyone sells access to it, so it is ready, not offered.
 
 ## Do not believe us: compute it again
 
@@ -60,8 +71,8 @@ refused, adds up the counters below, and reads on chain who writes the weights. 
 | Can it be cheated? | 44 attacks written down, **43 with an automatic test**, one accepted limit. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
 | Who checks the validator? | **The other validators.** Each draws its audits, computes them again on its own copy of the model, and writes its own weights. Live from another computer, chip and network: **551 checks, 551 times the same verdict** | [log](evidence/testnet-733/second-validator.log), `tests/test_second.py` |
 | How many validators? | Tested **from 2 to 64**, Bittensor's maximum. Once the others hold most of the stake, a first validator that lies pays nothing to its friend | [below](#as-many-validators-as-bittensor-allows), `tests/test_validators.py` |
-| Which models? | **254 of the 300** most downloaded open models that write text have an architecture that BLIN cuts, the largest ones included | [MODELS](docs/MODELS.md) |
-| Is the answer the same? | To the last bit, for 149 models cut everywhere they can be | `tests/test_architectures.py` |
+| Which models? | **259 of the 300** most downloaded open models that write text have an architecture that BLIN cuts, the largest ones included, and **Mistral 5, twelve days after its release** | [MODELS](docs/MODELS.md) |
+| Is the answer the same? | To the last bit, for 150 models cut everywhere they can be | `tests/test_architectures.py` |
 | What if a machine leaves? | The answer goes on elsewhere from its last word; the line is repaired without stopping the others | `tests/test_move.py`, `tests/test_silent.py` |
 | Can a stranger join? | One command on Linux or a Mac, or the [app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822): no wallet, no account, no port to open | [Join](#join-the-test-network) |
 | Who would pay? | Work that reads a lot: documents to sort or extract. At the lowest price of the market, a workstation would earn **4 times its electricity** with DeepSeek V4 Pro (simulated) | [PROPOSAL](docs/PROPOSAL.md) §5 |
@@ -151,7 +162,7 @@ A validator runs several relays, one for each region or model ([ARCHITECTURE](do
 - programs use it through an API compatible with OpenAI's;
 - other validators check the first one, and write their own weights (`python -m blin.second`).
 
-**The engine is ready for the giants.** It cuts 149 of the 156 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
+**The engine is ready for the giants.** It cuts 150 of the 157 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
 V4.1, and GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
 random weights, and its speed on layers of DeepSeek V4 Flash at their true size ([MEASURES.md](docs/MEASURES.md) §12). A model is
 served by its name on Hugging Face, and each machine downloads the layers it holds, nothing else. The next step is
@@ -357,7 +368,7 @@ uv run python tests/test_subnet.py      # end to end, on the running Docker demo
 
 All the code in this repository was written during the hackathon, from December 13, 2026. Third-party
 code: [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), pinned and patched by
-`engines/llamacpp/blin-layer-range.patch`, the Bittensor SDK, and the Qwen3.5 models (Apache-2.0).
+`engines/llamacpp/blin-layer-range.patch` (Mistral 5 is its own later commit, in `engines/llamacpp/mistral-5.patch`), the Bittensor SDK, and the Qwen3.5 models (Apache-2.0).
 
 ## Notes
 

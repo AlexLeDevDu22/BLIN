@@ -69,7 +69,7 @@ def test_page():
     command = re.search(r'id="command"[^>]*>([^<]+)<', PAGE)[1]
     assert command in (ROOT / "README.md").read_text() and command in (ROOT / "scripts/install.sh").read_text()
     assert "caught 25 s later" in MEASURES and "<dt>to catch a cheater</dt><dd>25 s</dd>" in PAGE
-    assert "254 of the 300 most downloaded" in (ROOT / "docs/MODELS.md").read_text() and "models can be cut</dt><dd>254</dd>" in PAGE
+    assert "259 of the 300 most downloaded" in (ROOT / "docs/MODELS.md").read_text() and "models can be cut</dt><dd>259</dd>" in PAGE
     assert "| Audits | 24,158 |" in MEASURES and "69 hours without a stop</dt><dd>24,158</dd>" in PAGE
     game = (SITE / "break.js").read_text()
     assert "Banned, and paid nothing. On our testnet: 25 seconds." in game and "The answer goes on. On our testnet: 12 seconds." in game
@@ -151,7 +151,7 @@ def in_line(prof: dict, lends: float) -> int:
 
 
 SPEED = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"""
-import {{AIS, KEPT, KINDS, PLACES, line, network, reads, router, takes}} from "{SITE}/speed.js";
+import {{AIS, KEPT, KINDS, PLACES, apart, line, network, reads, router, takes}} from "{SITE}/speed.js";
 const many = (o) => Object.entries(o).flatMap(([k, n]) => Array(n).fill(KINDS[k])), city = PLACES.city;
 const lines = {{kimi: {{b200: 12}}, deepseek: {{b200: 8}}, glm: {{h200: 7}}, flash: {{h200: 3}}, qwen: {{gaming: 10}}, oss: {{gaming: 3}}}}, out = {{AIS, KEPT, lines: {{}}, start: lines}};
 for (const [k, l] of Object.entries(lines)) out.lines[k] = {{reads: reads(AIS[k], 1), by: [1, 4, 16, 64, 256].map((n) => line(AIS[k], many(l), city, n)),
@@ -162,7 +162,7 @@ const v4 = {{active: 13e9, chosen: [6, 256], layers: 43, state: 0.1126, pieces: 
 const x = (3.569 - 0.227) / (1 - 6 / 256), one = {{active: 13e9 / 43, chosen: [6, 256], experts: x, rest: 0.227 - x * 6 / 256}};
 out.m5 = Object.fromEntries({json.dumps([int(n) for n in json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]])}.map((n) => [n, takes(one, {{gbs: 166 / 0.7, tf: 4.2}}, n)]));
 out.lampas = line(AIS.deepseek, many({{gpu: 11}}), {{ms: 12.6, gbit: 1}}, 1).each; out.shard = line(v4, many({{gaming: 6}}), {{ms: 10, gbit: 1}}, 1).each;
-out.router = Object.entries(AIS).flatMap(([k, ai]) => [1, 100, 10000, 100000].map((people) => {{ const r = router(ai, people); return {{k, people, r, name: KINDS[r.kind].name, reads: reads(ai, 1), net: network(ai, Array(r.n).fill(KINDS[r.kind]), people)}}; }}));
+out.router = Object.entries(AIS).flatMap(([k, ai]) => [1, 100, 10000, 100000].map((people) => {{ const r = router(ai, people), crew = Array(r.n).fill(KINDS[r.kind]), net = network(ai, crew, people); return {{k, people, r, name: KINDS[r.kind].name, reads: reads(ai, 1), net, alone: apart(ai, crew, net.lines, people)}}; }}));
 console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
 
 
@@ -171,7 +171,7 @@ def test_simulation():
     ladder = {m["name"]: m["files"][0]["prof"] for m in json.loads((ROOT / "mission/ladder.json").read_text())}
     ladder = {k: ladder[ai["name"]] for k, ai in SPEED["AIS"].items() if k in ("qwen", "small", "q122", "q35", "q9")}
     alone = {r["k"]: r["reads"] for r in SPEED["router"]}
-    for k, prof in {**{k: giants()[f] for k, f in FILES.items()}, "flash": giants()[FLASH], **ladder}.items():
+    for k, prof in {**{k: giants()[f] for k, f in FILES.items()}, "flash": giants()[FLASH], "mistral": giants()["mistral-5-flash"], **ladder}.items():
         ai, gb = SPEED["AIS"][k], 1.048576e-3
         edges = [0, *(i for i in range(1, prof["n_layer"]) if prof["cuts"][i]), prof["n_layer"]]
         assert ai["pieces"] == [b - a for a, b in itertools.pairwise(edges)], k
@@ -205,7 +205,10 @@ def test_simulation():
             ai, all_, each = SPEED["AIS"][r["k"]]["name"], f"{float(f'{net["total"]:.3g}'):,.0f}", f"{net['each']:.0f}" if net["each"] >= 10 else f"{net['each']:.1f}"
             line = f"{r['r']['n']} {r['name']}"
             assert f"| {ai} | {line} | {r['r']['people']} | {net['lines']:,} | {net['machines']:,} | {all_} | {each} |" in doc, (ai, line, all_, each)
-            assert re.search(rf"^\| {re.escape(ai)} \|[^|]*\| {line} \| {net['lines']:,} \| \*\*{all_} tokens/s\*\* \| {each} \|$", readme, re.M) or r["k"] in ("small", "q122", "q9"), ai
+            own, own_each = f"{float(f'{r["alone"]:.3g}'):,.0f}", r["alone"] / people  # the same machines without BLIN
+            assert f"| {ai} | {net['machines']:,} {r['name']} | {all_} | {own} | × {net['total'] / r['alone']:.1f} | {each} | {own_each:.1f} |" in doc or own_each >= 10 and f"| {own} | × {net['total'] / r['alone']:.1f} | {each} | {own_each:.0f} |" in doc, (ai, own)
+            assert (net["total"] > r["alone"]) == (r["k"] != "q9"), "the documents say that BLIN only loses with the smallest"
+            assert re.search(rf"^\| (\*\*)?{re.escape(ai)}(\*\*, out on 17 December)? \|[^|]*\| {line} \| {net['lines']:,} \| \*\*{all_} tokens/s\*\* \| {own} \| {each} \|$", readme, re.M) or r["k"] in ("small", "q122", "q9"), ai
             if r["k"] == "deepseek":
                 assert f"for 10,000 people at once on {ai}, {net['lines']} lines of {line} write {all_} tokens per second in all" in guide
                 assert f"For 10,000 people who ask {ai} at once, {net['lines']} lines of {line} would write {all_} tokens" in (ROOT / "docs/PROPOSAL.md").read_text()

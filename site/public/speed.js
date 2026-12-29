@@ -11,6 +11,7 @@ export const AIS = {
   deepseek: {...MODELS.deepseek, bits: 4, pieces: [3, ...ones(58)], wide: 28672, state: 0.163, drafts: true},
   glm: {...MODELS.glm, bits: 8, pieces: [1, 1, ...fours(19)], wide: 6144, state: 0.101, drafts: true},
   flash: {name: "DeepSeek V4.1 Flash", by: "DeepSeek", params: 748e9, active: 16e9, experts: 290.4, rest: 7.4, chosen: [6, 384], layers: 40, bits: 8, pieces: [1, 1, 6, 6, 6, ...fours(5)], wide: 21124, state: 0.065, drafts: false},
+  mistral: {name: "Mistral 5 Flash", by: "Mistral AI", params: 422e9, active: 24.1e9, experts: 218.9, rest: 14.2, chosen: [10, 512], layers: 52, bits: 4, pieces: ones(52), wide: 16896, state: 0.135, drafts: false, fresh: "released on 17 December 2026"},  // its layer that guesses comes in a file of its own: not used yet
   qwen: {name: "Qwen3.5 397B", by: "Alibaba", params: 397e9, active: 17e9, experts: 235, rest: 8.6, chosen: [10, 512], layers: 60, bits: 4, pieces: ones(60), wide: 4096, state: 0.297, drafts: true},
   small: {name: "DeepSeek V4 Flash", by: "DeepSeek", params: 291e9, active: 13e9, experts: 148.4, rest: 6.7, chosen: [6, 256], layers: 43, bits: 4, pieces: [3, ...ones(40)], wide: 16384, state: 0.113, drafts: true},
   q122: {name: "Qwen3.5 122B", by: "Alibaba", params: 122e9, active: 10e9, experts: 124.9, rest: 5, chosen: [8, 256], layers: 48, bits: 8, pieces: ones(48), wide: 3072, state: 0.238, drafts: true},
@@ -132,14 +133,16 @@ export function network(ai, crew, people) {
 }
 
 const DESK = 100;  // GB/s: the ordinary memory of a computer, around its card. Two bars of DDR5 give 90, a card's share of a large server 130
-/** The same crowd without BLIN: each machine alone with the whole AI, and what its card cannot hold in the ordinary memory of its computer.
- * We suppose the best for it: that memory is large enough, its processor computes as fast as the card, and nothing crosses a network. */
-export function apart(ai, m, people) {
-  const over = Math.max(0, ai.experts + ai.rest + ai.state * people - m.lends), far = Math.min(1, over / ai.experts), stays = Math.max(0, over - ai.experts);  // the experts leave first: a word wakes few of them
-  const slow = 1 / (DESK * READS) - 1 / (m.gbs * READS), ms = (words) => takes(ai, m, words) + ((reads(ai, words) - ai.rest) * far + stays) * slow * 1000;
-  const total = ([sent, kept]) => {  // b answers in each pass, as in a line of one machine
-    const b = Math.max(1, people), pass = ms(b * sent) + b * kept * ms(QUESTION) / QUESTION + FIXED;
-    return 1000 * kept * people / pass;
-  };
-  return Math.max(...[[1, 1], ...(ai.drafts ? [DRAFT] : [])].map(total));
+/** Tokens per second of the same machines without BLIN: each one alone with the whole AI and its share of the crowd. What its card cannot hold is in the ordinary
+ * memory of its computer. We suppose the best for it: that memory is large enough, its processor computes as fast as the card, and nothing crosses a network. */
+function lonely(ai, m, people) {
+  const over = Math.max(0, ai.experts + ai.rest + ai.state * people - m.lends), far = Math.min(1, over / ai.experts), stays = Math.max(0, over - ai.experts);  // the experts leave the card first: a word wakes few of them
+  const slow = 1000 / (DESK * READS) - 1000 / (m.gbs * READS), ms = (words) => takes(ai, m, words) + ((reads(ai, words) - ai.rest) * far + stays) * slow;
+  const all = ([sent, kept]) => 1000 * kept * people / (ms(people * sent) + people * kept * ms(QUESTION) / QUESTION + FIXED);
+  return Math.max(...[[1, 1], ...(ai.drafts ? [DRAFT] : [])].map(all));
 }
+/** The whole crowd on the machines of these lines, each on its own: for everyone. */
+export const apart = (ai, crew, lines, people) => {
+  const used = Math.min(people, crew.length * lines);  // a person asks one machine
+  return crew.reduce((sum, m) => sum + lonely(ai, m, people / used), 0) / crew.length * used;
+};

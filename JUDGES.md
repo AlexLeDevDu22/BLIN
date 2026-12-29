@@ -36,7 +36,8 @@ Building the engine takes a few more minutes the first time, and the small model
 
 ### Technical execution (25 %)
 
-- **The cut changes nothing.** 149 small models of 142 architectures, cut everywhere they can be, give the same bits as the whole: `tests/test_architectures.py`.
+- **The cut changes nothing.** 150 small models of 143 architectures, cut everywhere they can be, give the same bits as the whole: `tests/test_architectures.py`.
+- **New models come fast.** Mistral 5 was released on 17 December, with a new architecture. Twelve days later BLIN cuts it after every layer, to the last bit (tiny copy, random weights; not yet its real ones).
 - **Nine optimizations, each with its measure**, and what did not work: [docs/PERFORMANCE.md](docs/PERFORMANCE.md). 2.8 times more words per second for a user on a simulated line.
 - **Machines come and go.** An answer goes on elsewhere from its last word: `tests/test_move.py`, `tests/test_silent.py`.
 - **A kit for twenty borrowed computers** ([mission/](mission/README.md)): one USB key, one command each, and everything is erased at the end. It is rehearsed whole
@@ -48,7 +49,7 @@ Building the engine takes a few more minutes the first time, and the small model
 
 - **One market first: work that reads a lot and writes little**, such as extracting fields from documents, sorting messages, checking. At the lowest price of the market, a workstation would
   earn 4 times its electricity there with DeepSeek V4 Pro, and lose money on plain writing. Simulated, with its assumptions: [docs/PROPOSAL.md](docs/PROPOSAL.md) §5.
-- **254 of the 300** most downloaded open models that write text can be cut by BLIN's engine: [docs/MODELS.md](docs/MODELS.md).
+- **259 of the 300** most downloaded open models that write text can be cut by BLIN's engine: [docs/MODELS.md](docs/MODELS.md).
 
 ### Bittensor fit (10 %)
 
@@ -59,7 +60,7 @@ Building the engine takes a few more minutes the first time, and the small model
 
 ### Scalability and sustainability (10 %)
 
-- **What the network would give**, calculated: for 10,000 people at once on DeepSeek V4 Pro, 334 lines of 11 NVIDIA H200 write 165,000 tokens per second in all. More people, more lines.
+- **What the network would give**, calculated: for 10,000 people at once on DeepSeek V4 Pro, 334 lines of 11 NVIDIA H200 write 165,000 tokens per second in all, 8.7 times more than the same machines each working alone. More people, more lines.
 - **What a line would give**, calculated: DeepSeek V4 Pro on 8 NVIDIA B200 in one city, 25 tokens per second for each of 16 people at once; a thousand such lines, 24.2 billion tokens a day.
   [Try others](https://blin.garinio.com/simulation/), and read [how we count](docs/SIMULATION.md).
 - **Nothing grows with the network**: regions of 500 machines at most, each with its relay. One process relays the work of about 575 machines (measured).
