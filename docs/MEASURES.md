@@ -559,7 +559,10 @@ layers with 16 places, before and after:
 on the GPU and on the processor, the answers are the same words with the guesses and without, and the guesses are the same
 whether the model is cut or not.
 
-**Not checked:** real weights of a mixture of experts, how often their guesses are right, NVIDIA cards.
+**Real weights** (30 December). Qwen3.5 35B, a mixture of experts of 12.2 GB (UD-Q2_K_XL), on one of GitHub's computers (x86, no graphics card): whole, then cut before its
+layers 10, 20 and 30, each part loaded alone. Over 24 passes, the scores of the words are the same to the last bit. To do it again: `python -m mission.ladder exact "Qwen3.5 35B" UD-Q2_K_XL`.
+
+**Not checked:** how often their guesses are right, NVIDIA cards.
 
 ## 13. Direct links (23 December)
 
