@@ -54,6 +54,9 @@ C'est la mémoire libre qui décide, pas la carte graphique (cette version calcu
 C'est un calcul, pas une promesse. Les nombres de ces modèles sont réduits à 2, 3 ou 4 bits pour tenir ; le rapport le dit. Il faut environ autant de disque
 libre que de mémoire prêtée.
 
+**Le PC validateur a besoin de plus : le modèle entier sur son disque.** Au moins 56 Go libres pour le 122B, 115 pour le 397B, 254 pour GLM 5.3. Le kit choisit tout seul
+un PC qui a cette place. Si aucun ne l'a, il le dit et prend un modèle plus petit. À regarder avant le jour J, sur un PC : `df -h /goinfre /var/tmp`.
+
 ## Tout est propre, quoi qu'il arrive
 
 Sur un PC, tout est dans un seul dossier, `blin-mission-…`, sur son disque local. Il disparaît :
