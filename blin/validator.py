@@ -1255,7 +1255,7 @@ class Validator:
                  "why": why, "req": entry["id"], "t": time.time(), **seen}
         self.publish("audit", found)
         self.records.add({"hotkey": w.hotkey, **{k: found[k] for k in ("uid", "name", "l0", "l1", "status", "why")},
-                          "paid": max(mark - s.released, 0.0) if ok else 0.0}, work)
+                          "paid": max(mark - s.released, 0.0) if ok else 0.0, "owed": max(mark - s.released, 0.0)}, work)
         if doubt:
             s.released = max(s.released, mark)
             self.event(f"audit in doubt: {w.name} layers [{l0},{l1}): {why}. Its work since the last one is not paid", "warn", uid=w.uid)

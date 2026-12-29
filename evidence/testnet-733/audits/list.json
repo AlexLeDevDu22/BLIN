@@ -1,0 +1,122 @@
+[
+ {
+  "no": 1728,
+  "t": 1798552486.1,
+  "hotkey": "5FX5bGBgrFY8KJumta6WmZLRu4ADT7xDVZRQURdr3pNTwvBo",
+  "uid": 15,
+  "name": "Small server 2",
+  "l0": 13,
+  "l1": 14,
+  "status": "pass",
+  "why": "35 calls match: hidden states within 0.02% (median), 0.03% at worst",
+  "paid": 756.0
+ },
+ {
+  "no": 1729,
+  "t": 1798552499.9,
+  "hotkey": "5FxRbhVohzDU3i2hYVKCkLEsKoQ5xa2zyyt5PBNz4UBiHp4f",
+  "uid": 14,
+  "name": "Small server 1",
+  "l0": 12,
+  "l1": 13,
+  "status": "pass",
+  "why": "39 calls match: hidden states within 0.87% (median), 1.09% at worst",
+  "paid": 1469.0
+ },
+ {
+  "no": 1730,
+  "t": 1798552510.7,
+  "hotkey": "5FX5bGBgrFY8KJumta6WmZLRu4ADT7xDVZRQURdr3pNTwvBo",
+  "uid": 15,
+  "name": "Small server 2",
+  "l0": 23,
+  "l1": 24,
+  "status": "pass",
+  "why": "17 words match: logits within 0.06 (median), 0.21 at worst",
+  "paid": 2295.0
+ },
+ {
+  "no": 1731,
+  "t": 1798552521.1,
+  "hotkey": "5FxRbhVohzDU3i2hYVKCkLEsKoQ5xa2zyyt5PBNz4UBiHp4f",
+  "uid": 14,
+  "name": "Small server 1",
+  "l0": 7,
+  "l1": 8,
+  "status": "pass",
+  "why": "39 calls match: hidden states within 0.66% (median), 1.05% at worst",
+  "paid": 1287.0
+ },
+ {
+  "no": 1734,
+  "t": 1798552551.5,
+  "hotkey": "5FX5bGBgrFY8KJumta6WmZLRu4ADT7xDVZRQURdr3pNTwvBo",
+  "uid": 15,
+  "name": "Small server 2",
+  "l0": 14,
+  "l1": 15,
+  "status": "pass",
+  "why": "35 calls match: hidden states within 0.46% (median), 0.66% at worst",
+  "paid": 1917.0
+ },
+ {
+  "no": 1737,
+  "t": 1798552582.7,
+  "hotkey": "5FxRbhVohzDU3i2hYVKCkLEsKoQ5xa2zyyt5PBNz4UBiHp4f",
+  "uid": 14,
+  "name": "Small server 1",
+  "l0": 23,
+  "l1": 24,
+  "status": "pass",
+  "why": "14 words match: logits within 0.05 (median), 0.07 at worst",
+  "paid": 1377.0
+ },
+ {
+  "no": 1738,
+  "t": 1798552592.8,
+  "hotkey": "5FX5bGBgrFY8KJumta6WmZLRu4ADT7xDVZRQURdr3pNTwvBo",
+  "uid": 15,
+  "name": "Small server 2",
+  "l0": 1,
+  "l1": 2,
+  "status": "pass",
+  "why": "35 calls match: hidden states within 0.74% (median), 1.32% at worst",
+  "paid": 1313.0
+ },
+ {
+  "no": 1739,
+  "t": 1798552602.5,
+  "hotkey": "5FxRbhVohzDU3i2hYVKCkLEsKoQ5xa2zyyt5PBNz4UBiHp4f",
+  "uid": 14,
+  "name": "Small server 1",
+  "l0": 21,
+  "l1": 22,
+  "status": "pass",
+  "why": "33 calls match: hidden states within 0.26% (median), 0.81% at worst",
+  "paid": 2754.0
+ },
+ {
+  "no": 1741,
+  "t": 1798552622.7,
+  "hotkey": "5FxRbhVohzDU3i2hYVKCkLEsKoQ5xa2zyyt5PBNz4UBiHp4f",
+  "uid": 14,
+  "name": "Small server 1",
+  "l0": 10,
+  "l1": 11,
+  "status": "pass",
+  "why": "34 calls match: hidden states within 0.47% (median), 0.73% at worst",
+  "paid": 455.0
+ },
+ {
+  "no": 1742,
+  "t": 1798552632.1,
+  "hotkey": "5FX5bGBgrFY8KJumta6WmZLRu4ADT7xDVZRQURdr3pNTwvBo",
+  "uid": 15,
+  "name": "Small server 2",
+  "l0": 20,
+  "l1": 21,
+  "status": "pass",
+  "why": "34 calls match: hidden states within 0.28% (median), 0.68% at worst",
+  "paid": 945.0
+ }
+]

@@ -25,15 +25,30 @@ from blin.timing import Timing
 from blin.worker import Holder, capabilities, device_resources, other_cards, serve, with_parent
 
 
+def answers(public: str, hotkey: str) -> bool:
+    """Whether a validator is there, under the name it has on chain."""
+    try:
+        return json.load(urllib.request.urlopen(urllib.request.Request(f"{public}/api/identity", headers={"User-Agent": "BLIN"}), timeout=10))["hotkey"] == hotkey
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 async def find_validator(netuid: int, url: str | None) -> tuple[str, str]:
-    """(WebSocket URL, hotkey) of the validator to serve: the one given, or the biggest on chain."""
+    """(WebSocket URL, hotkey) of the validator to serve: the one given, or the biggest on chain that answers. When it stops, its
+    machines look here again, and go to the next one."""
     async with bt.Subtensor(common.NETWORK) as client:
         mg = await client.subnets.metagraph(netuid=netuid)
         validators = sorted(mg.validators, key=lambda n: -n.total_stake.rao)
         if not url:
+            silent = None
             for n in validators:  # an https name first: it is reachable from anywhere
                 if public := await common.published_url(client, n.hotkey):
-                    return public.replace("https", "wss", 1) + "/ws", n.hotkey
+                    found = public.replace("http", "ws", 1) + "/ws", n.hotkey
+                    if await asyncio.to_thread(answers, public, n.hotkey):
+                        return found
+                    silent = silent or found
+            if silent:  # none answers: wait for the biggest
+                return silent
     permitted = {n.hotkey for n in validators}
     if url:
         base = url.replace("ws", "http", 1).rsplit("/ws", 1)[0]

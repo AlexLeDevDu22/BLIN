@@ -143,12 +143,17 @@ class Ledger:
         self.totals = {"listed": 0, "replayed": 0, "agreed": 0, "too_kind": 0, "too_hard": 0}
 
     def of(self, hotkey: str) -> dict:
-        return self.miners.setdefault(hotkey, {"uid": None, "work": 0.0, "sure": 0, "score": 0.0, "wrong": 0, "until": 0.0, "looked": 0.0})
+        m = self.miners.setdefault(hotkey, {"uid": None, "work": 0.0, "sure": 0, "score": 0.0, "wrong": 0, "until": 0.0, "looked": 0.0})
+        m.setdefault("owed", 0.0)  # what the first validator refused to pay
+        return m
 
     def listed(self, d: dict):
         m = self.of(d["hotkey"])
         m["uid"], self.totals["listed"] = d["uid"], self.totals["listed"] + 1
-        m["work"] += max(float(d["paid"]), 0.0) if d["status"] == "pass" else 0.0
+        if d["status"] == "pass":
+            m["work"] += max(float(d["paid"]), 0.0)
+        else:
+            m["owed"] += max(float(d.get("owed", 0.0)), 0.0)
 
     def pick(self, audits: list[dict]) -> dict:
         """Which one to replay: of the miner looked at the longest ago, drawn here, so that the first validator cannot know."""
@@ -163,9 +168,11 @@ class Ledger:
         self.totals["agreed" if same else "too_hard" if ok else "too_kind"] += 1
         if ok:
             m["sure"] += 1
+            if d["status"] != "pass":  # refused for nothing: what the first validator does not pay counts for us
+                m["work"], m["owed"] = m["work"] + m["owed"], 0.0
         elif not light:
             m["wrong"] += 1
-            m["work"] = m["score"] = 0.0
+            m["work"] = m["score"] = m["owed"] = 0.0
             m["sure"], m["until"] = 0, time.time() + SURE_S * 2 ** (m["wrong"] - 1)
         return same
 
@@ -174,7 +181,7 @@ class Ledger:
         for m in self.miners.values():
             paid = m["work"] if m["sure"] and time.time() >= m["until"] else 0.0
             m["score"] = 0.0 if time.time() < m["until"] else ALPHA * paid / dt + (1 - ALPHA) * m["score"]
-            m["work"], m["sure"] = 0.0, 0
+            m["work"], m["owed"], m["sure"] = 0.0, 0.0, 0
         return {m["uid"]: m["score"] for m in self.miners.values() if m["uid"] is not None and m["score"] > 1e-3}
 
 

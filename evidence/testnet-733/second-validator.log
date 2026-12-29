@@ -1,0 +1,565 @@
+[09:58:53] second validator 5DULMWnijRvvortkaD2JzR2eExZcT3cYG9XhbasBgFLVh5jP, checks https://blin.garinio.com (validator 5Hggmq8KdfgzPeL8Fke48z3QoTRh1AtRoBvqX4XUjLQmjvzf, qwen3.5-0.8b)
+[09:58:56] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 33 calls match: hidden states within 0.60% (median), 1.03% at worst
+[09:59:28] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 34 calls match: hidden states within 0.25% (median), 0.46% at worst
+[10:00:00] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 33 calls match: hidden states within 0.54% (median), 0.98% at worst
+[10:00:32] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.06 (median), 0.10 at worst
+[10:01:03] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.53% (median), 0.84% at worst
+[10:01:34] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 35 calls match: hidden states within 0.30% (median), 0.77% at worst
+[10:02:06] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 36 calls match: hidden states within 0.29% (median), 1.01% at worst
+[10:02:38] agreed: Small server 1 layers [22,23), the first validator says pass, we find: 39 calls match: hidden states within 0.33% (median), 0.73% at worst
+[10:03:10] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.46% (median), 0.74% at worst
+[10:03:41] agreed: Small server 1 layers [16,17), the first validator says pass, we find: 33 calls match: hidden states within 0.40% (median), 0.69% at worst
+[10:04:13] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 39 calls match: hidden states within 0.67% (median), 0.92% at worst
+[10:04:44] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 36 calls match: hidden states within 0.16% (median), 0.44% at worst
+[10:05:17] agreed: Small server 2 layers [0,13), the first validator says pass, we find: 43 calls match: hidden states within 2.07% (median), 2.57% at worst
+[10:05:49] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 33 calls match: hidden states within 0.27% (median), 0.71% at worst
+[10:06:21] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.07 at worst
+[10:06:52] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 36 calls match: hidden states within 0.78% (median), 1.25% at worst
+[10:07:24] agreed: Small server 2 layers [15,16), the first validator says pass, we find: 36 calls match: hidden states within 0.52% (median), 0.76% at worst
+[10:07:55] agreed: Small server 1 layers [2,3), the first validator says pass, we find: 33 calls match: hidden states within 0.62% (median), 1.19% at worst
+[10:08:27] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.07 at worst
+[10:08:59] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.06 (median), 0.08 at worst
+[10:09:31] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 33 calls match: hidden states within 0.56% (median), 0.95% at worst
+[10:10:02] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 36 calls match: hidden states within 0.64% (median), 1.07% at worst
+[10:10:34] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 34 calls match: hidden states within 0.48% (median), 0.79% at worst
+[10:11:05] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.09 at worst
+[10:11:37] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 38 calls match: hidden states within 0.62% (median), 0.85% at worst
+[10:12:09] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.06 (median), 0.10 at worst
+[10:12:41] agreed: Small server 2 layers [0,13), the first validator says pass, we find: 15 calls match: hidden states within 2.28% (median), 3.24% at worst
+[10:13:13] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.08 at worst
+[10:13:44] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 34 calls match: hidden states within 0.62% (median), 1.06% at worst
+[10:14:16] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.11 at worst
+[10:14:47] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.44% (median), 0.65% at worst
+[10:15:20] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.05 (median), 0.09 at worst
+[10:15:52] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.04 (median), 0.07 at worst
+[10:16:23] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.84% (median), 0.97% at worst
+[10:16:55] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 33 calls match: hidden states within 0.62% (median), 0.97% at worst
+[10:17:26] agreed: Small server 1 layers [7,8), the first validator says pass, we find: 35 calls match: hidden states within 0.64% (median), 1.02% at worst
+[10:17:58] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 37 calls match: hidden states within 0.44% (median), 0.78% at worst
+[10:18:27] weights written on chain at block 8765964: uid 15 46.1%, uid 14 53.9%. So far: {'listed': 123, 'replayed': 37, 'agreed': 37, 'too_kind': 0, 'too_hard': 0}
+[10:18:58] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.46% (median), 0.71% at worst
+[10:19:30] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[10:20:02] agreed: Small server 1 layers [19,20), the first validator says pass, we find: 33 calls match: hidden states within 0.35% (median), 0.67% at worst
+[10:20:33] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.07 at worst
+[10:21:05] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 33 calls match: hidden states within 0.54% (median), 0.97% at worst
+[10:21:36] agreed: Small server 2 layers [19,20), the first validator says pass, we find: 35 calls match: hidden states within 0.38% (median), 0.68% at worst
+[10:22:08] agreed: Small server 1 layers [7,8), the first validator says pass, we find: 33 calls match: hidden states within 0.59% (median), 1.02% at worst
+[10:22:40] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.09 at worst
+[10:23:12] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 33 calls match: hidden states within 0.68% (median), 1.16% at worst
+[10:23:43] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 33 calls match: hidden states within 0.64% (median), 1.01% at worst
+[10:24:15] agreed: Small server 1 layers [2,3), the first validator says pass, we find: 35 calls match: hidden states within 0.73% (median), 1.05% at worst
+[10:24:47] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.09 at worst
+[10:25:19] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 36 calls match: hidden states within 0.30% (median), 0.70% at worst
+[10:25:51] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.10 at worst
+[10:26:23] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.07 at worst
+[10:26:54] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.04 (median), 0.09 at worst
+[10:27:26] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.10 at worst
+[10:27:58] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.59% (median), 1.07% at worst
+[10:28:30] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.06 (median), 0.08 at worst
+[10:29:02] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.06 (median), 0.12 at worst
+[10:29:33] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.08 at worst
+[10:30:05] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 34 calls match: hidden states within 0.84% (median), 0.99% at worst
+[10:30:36] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 33 calls match: hidden states within 0.49% (median), 0.71% at worst
+[10:31:08] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.09 at worst
+[10:31:40] agreed: Small server 1 layers [19,20), the first validator says pass, we find: 39 calls match: hidden states within 0.42% (median), 0.69% at worst
+[10:32:12] agreed: Small server 2 layers [18,19), the first validator says pass, we find: 33 calls match: hidden states within 0.30% (median), 0.69% at worst
+[10:32:43] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 31 calls match: hidden states within 0.68% (median), 1.11% at worst
+[10:33:15] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.82% (median), 0.95% at worst
+[10:33:46] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 36 calls match: hidden states within 0.48% (median), 0.81% at worst
+[10:34:18] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 38 calls match: hidden states within 0.60% (median), 0.90% at worst
+[10:34:50] agreed: Small server 1 layers [0,1), the first validator says pass, we find: 34 calls match: hidden states within 0.02% (median), 0.38% at worst
+[10:35:21] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 36 calls match: hidden states within 0.60% (median), 0.97% at worst
+[10:35:53] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.11 at worst
+[10:36:25] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 34 calls match: hidden states within 0.41% (median), 0.88% at worst
+[10:36:56] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.10 at worst
+[10:37:28] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.44% (median), 0.75% at worst
+[10:38:00] agreed: Small server 1 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.56% (median), 0.86% at worst
+[10:38:32] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 33 calls match: hidden states within 0.47% (median), 0.68% at worst
+[10:39:03] agreed: Small server 1 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.55% (median), 0.94% at worst
+[10:39:35] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.06 (median), 0.08 at worst
+[10:40:06] agreed: Small server 1 layers [4,5), the first validator says pass, we find: 34 calls match: hidden states within 0.62% (median), 1.04% at worst
+[10:40:38] agreed: Small server 2 layers [18,19), the first validator says pass, we find: 35 calls match: hidden states within 0.31% (median), 0.76% at worst
+[10:41:16] weights written on chain at block 8766078: uid 15 47.8%, uid 14 52.2%. So far: {'listed': 257, 'replayed': 79, 'agreed': 79, 'too_kind': 0, 'too_hard': 0}
+[10:41:47] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.09 at worst
+[10:42:18] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 38 calls match: hidden states within 0.51% (median), 0.78% at worst
+[10:42:50] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 35 calls match: hidden states within 0.50% (median), 0.78% at worst
+[10:43:21] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 33 calls match: hidden states within 0.30% (median), 0.86% at worst
+[10:43:53] agreed: Small server 1 layers [5,6), the first validator says pass, we find: 37 calls match: hidden states within 0.63% (median), 0.96% at worst
+[10:44:24] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 39 calls match: hidden states within 0.54% (median), 0.82% at worst
+[10:44:57] agreed: Small server 1 layers [22,23), the first validator says pass, we find: 36 calls match: hidden states within 0.31% (median), 0.73% at worst
+[10:45:29] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.05 (median), 0.08 at worst
+[10:46:00] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.48% (median), 0.75% at worst
+[10:46:32] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.09 at worst
+[10:47:04] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 39 calls match: hidden states within 0.51% (median), 0.78% at worst
+[10:47:35] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.06 (median), 0.07 at worst
+[10:48:08] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.04 (median), 0.07 at worst
+[10:48:39] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 34 calls match: hidden states within 0.02% (median), 0.20% at worst
+[10:49:11] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 20 words match: logits within 0.05 (median), 0.08 at worst
+[10:49:43] agreed: Small server 2 layers [19,20), the first validator says pass, we find: 34 calls match: hidden states within 0.42% (median), 0.75% at worst
+[10:50:14] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 34 calls match: hidden states within 0.86% (median), 0.98% at worst
+[10:50:46] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 34 calls match: hidden states within 0.44% (median), 0.64% at worst
+[10:51:18] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 35 calls match: hidden states within 0.74% (median), 1.21% at worst
+[10:51:50] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.08 at worst
+[10:52:21] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 9 words match: logits within 0.05 (median), 0.08 at worst
+[10:52:53] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 34 calls match: hidden states within 0.63% (median), 0.98% at worst
+[10:53:24] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.09 at worst
+[10:53:56] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 39 calls match: hidden states within 0.48% (median), 0.76% at worst
+[10:54:28] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.09 at worst
+[10:55:00] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 36 calls match: hidden states within 0.59% (median), 0.97% at worst
+[10:55:31] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 34 calls match: hidden states within 0.48% (median), 0.75% at worst
+[10:56:03] agreed: Small server 2 layers [15,16), the first validator says pass, we find: 34 calls match: hidden states within 0.48% (median), 0.81% at worst
+[10:56:34] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 33 calls match: hidden states within 0.41% (median), 0.81% at worst
+[10:57:06] agreed: Small server 2 layers [21,22), the first validator says pass, we find: 33 calls match: hidden states within 0.26% (median), 0.82% at worst
+[10:57:38] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.07 at worst
+[10:58:10] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 36 calls match: hidden states within 0.64% (median), 0.98% at worst
+[10:58:41] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 33 calls match: hidden states within 0.31% (median), 0.75% at worst
+[10:59:13] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 37 calls match: hidden states within 0.51% (median), 0.77% at worst
+[10:59:44] agreed: Small server 1 layers [19,20), the first validator says pass, we find: 39 calls match: hidden states within 0.45% (median), 0.68% at worst
+[11:00:16] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 39 calls match: hidden states within 0.85% (median), 1.06% at worst
+[11:00:48] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.06 (median), 0.10 at worst
+[11:01:20] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 39 calls match: hidden states within 0.64% (median), 1.06% at worst
+[11:01:52] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.09 at worst
+[11:02:23] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 34 calls match: hidden states within 0.71% (median), 0.99% at worst
+[11:02:55] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.06 (median), 0.09 at worst
+[11:03:27] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 35 calls match: hidden states within 0.52% (median), 0.91% at worst
+[11:04:03] weights written on chain at block 8766192: uid 15 46.3%, uid 14 53.7%. So far: {'listed': 388, 'replayed': 121, 'agreed': 121, 'too_kind': 0, 'too_hard': 0}
+[11:04:35] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.06 (median), 0.08 at worst
+[11:05:06] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.61% (median), 1.04% at worst
+[11:05:38] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 36 calls match: hidden states within 0.46% (median), 0.69% at worst
+[11:06:09] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 34 calls match: hidden states within 0.86% (median), 0.96% at worst
+[11:06:41] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[11:07:12] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 39 calls match: hidden states within 0.64% (median), 0.95% at worst
+[11:07:45] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[11:08:16] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 34 calls match: hidden states within 0.70% (median), 0.98% at worst
+[11:08:47] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 36 calls match: hidden states within 0.19% (median), 0.51% at worst
+[11:09:19] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.47% (median), 0.70% at worst
+[11:09:50] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 37 calls match: hidden states within 0.27% (median), 0.52% at worst
+[11:10:22] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 34 calls match: hidden states within 0.72% (median), 1.04% at worst
+[11:10:54] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 34 calls match: hidden states within 0.31% (median), 0.69% at worst
+[11:11:26] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 37 calls match: hidden states within 0.56% (median), 0.81% at worst
+[11:11:57] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 35 calls match: hidden states within 0.48% (median), 0.81% at worst
+[11:12:29] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.64% (median), 0.97% at worst
+[11:13:00] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[11:13:32] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 34 calls match: hidden states within 0.50% (median), 0.78% at worst
+[11:14:04] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.06 at worst
+[11:14:36] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.54% (median), 1.05% at worst
+[11:15:08] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.08 at worst
+[11:15:39] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.83% (median), 1.00% at worst
+[11:16:11] agreed: Small server 1 layers [21,22), the first validator says pass, we find: 36 calls match: hidden states within 0.28% (median), 0.86% at worst
+[11:16:42] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.84% (median), 0.98% at worst
+[11:17:15] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.04 (median), 0.08 at worst
+[11:17:46] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.62% (median), 0.94% at worst
+[11:18:18] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 39 calls match: hidden states within 0.40% (median), 0.68% at worst
+[11:18:49] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 35 calls match: hidden states within 0.51% (median), 0.96% at worst
+[11:19:21] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.06 (median), 0.08 at worst
+[11:19:52] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 35 calls match: hidden states within 0.63% (median), 0.99% at worst
+[11:20:25] agreed: Small server 1 layers [16,17), the first validator says pass, we find: 39 calls match: hidden states within 0.44% (median), 0.81% at worst
+[11:20:56] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 33 calls match: hidden states within 0.55% (median), 0.79% at worst
+[11:21:28] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.08 at worst
+[11:21:59] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 35 calls match: hidden states within 0.64% (median), 1.14% at worst
+[11:22:31] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.06 (median), 0.09 at worst
+[11:23:03] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.54% (median), 0.93% at worst
+[11:23:36] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.08 at worst
+[11:24:07] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.55% (median), 0.90% at worst
+[11:24:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.08 at worst
+[11:25:10] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 36 calls match: hidden states within 0.63% (median), 1.03% at worst
+[11:25:42] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.08 at worst
+[11:26:13] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 33 calls match: hidden states within 0.49% (median), 0.73% at worst
+[11:26:52] weights written on chain at block 8766306: uid 15 40.7%, uid 14 59.3%. So far: {'listed': 519, 'replayed': 163, 'agreed': 163, 'too_kind': 0, 'too_hard': 0}
+[11:27:23] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.09 at worst
+[11:27:55] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 34 calls match: hidden states within 0.46% (median), 0.75% at worst
+[11:28:26] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 35 calls match: hidden states within 0.52% (median), 0.84% at worst
+[11:28:58] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 33 calls match: hidden states within 0.65% (median), 1.11% at worst
+[11:29:30] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 37 calls match: hidden states within 0.47% (median), 0.72% at worst
+[11:30:01] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 35 calls match: hidden states within 0.77% (median), 1.08% at worst
+[11:30:33] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.11 at worst
+[11:31:05] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 37 calls match: hidden states within 0.61% (median), 1.03% at worst
+[11:31:37] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.11 at worst
+[11:32:09] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 33 calls match: hidden states within 0.52% (median), 0.73% at worst
+[11:32:40] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 37 calls match: hidden states within 0.48% (median), 0.89% at worst
+[11:33:12] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 35 calls match: hidden states within 0.65% (median), 1.01% at worst
+[11:33:44] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[11:34:16] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 39 calls match: hidden states within 0.67% (median), 1.13% at worst
+[11:34:47] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 34 calls match: hidden states within 0.27% (median), 0.49% at worst
+[11:35:19] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 35 calls match: hidden states within 0.70% (median), 1.20% at worst
+[11:35:50] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.06 at worst
+[11:36:22] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 36 calls match: hidden states within 0.66% (median), 0.96% at worst
+[11:36:54] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 39 calls match: hidden states within 0.27% (median), 0.53% at worst
+[11:37:26] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 36 calls match: hidden states within 0.84% (median), 1.00% at worst
+[11:37:57] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.07 at worst
+[11:38:29] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 38 calls match: hidden states within 0.62% (median), 0.99% at worst
+[11:39:01] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.06 (median), 0.09 at worst
+[11:39:32] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 34 calls match: hidden states within 0.02% (median), 0.66% at worst
+[11:40:04] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 35 calls match: hidden states within 0.32% (median), 0.66% at worst
+[11:40:36] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 37 calls match: hidden states within 0.63% (median), 1.17% at worst
+[11:41:07] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 39 calls match: hidden states within 0.28% (median), 0.44% at worst
+[11:41:39] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 34 calls match: hidden states within 0.74% (median), 1.20% at worst
+[11:42:11] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.07 at worst
+[11:42:42] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.59% (median), 0.89% at worst
+[11:43:14] agreed: Small server 1 layers [19,20), the first validator says pass, we find: 34 calls match: hidden states within 0.39% (median), 0.66% at worst
+[11:43:46] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.44% (median), 0.64% at worst
+[11:44:17] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.05 (median), 0.08 at worst
+[11:44:49] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 38 calls match: hidden states within 0.72% (median), 1.11% at worst
+[11:45:21] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.04 (median), 0.06 at worst
+[11:45:52] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 36 calls match: hidden states within 0.66% (median), 1.18% at worst
+[11:46:25] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[11:46:56] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 39 calls match: hidden states within 0.57% (median), 0.94% at worst
+[11:47:28] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.09 at worst
+[11:48:00] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 35 calls match: hidden states within 0.70% (median), 1.00% at worst
+[11:48:32] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.07 at worst
+[11:49:03] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.09 at worst
+[11:49:40] weights written on chain at block 8766420: uid 15 38.7%, uid 14 61.3%. So far: {'listed': 651, 'replayed': 205, 'agreed': 205, 'too_kind': 0, 'too_hard': 0}
+[11:50:11] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 38 calls match: hidden states within 0.50% (median), 0.77% at worst
+[11:50:43] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 39 calls match: hidden states within 0.52% (median), 0.76% at worst
+[11:51:14] agreed: Small server 1 layers [22,23), the first validator says pass, we find: 35 calls match: hidden states within 0.31% (median), 0.73% at worst
+[11:51:46] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.04 (median), 0.06 at worst
+[11:52:17] agreed: Small server 1 layers [0,1), the first validator says pass, we find: 33 calls match: hidden states within 0.02% (median), 0.47% at worst
+[11:52:49] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.06 at worst
+[11:53:21] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 36 calls match: hidden states within 0.53% (median), 0.92% at worst
+[11:53:53] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 36 calls match: hidden states within 0.44% (median), 0.79% at worst
+[11:54:24] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 34 calls match: hidden states within 0.50% (median), 0.73% at worst
+[11:54:56] agreed: Small server 2 layers [19,20), the first validator says pass, we find: 36 calls match: hidden states within 0.41% (median), 0.70% at worst
+[11:55:28] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 38 calls match: hidden states within 0.46% (median), 0.75% at worst
+[11:55:59] agreed: Small server 2 layers [22,23), the first validator says pass, we find: 37 calls match: hidden states within 0.42% (median), 0.73% at worst
+[11:56:32] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 39 calls match: hidden states within 0.48% (median), 0.78% at worst
+[11:57:04] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.18 at worst
+[11:57:35] agreed: Small server 1 layers [0,1), the first validator says pass, we find: 35 calls match: hidden states within 0.02% (median), 0.44% at worst
+[11:58:07] agreed: Small server 2 layers [20,21), the first validator says pass, we find: 36 calls match: hidden states within 0.30% (median), 0.66% at worst
+[11:58:38] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 35 calls match: hidden states within 0.67% (median), 1.02% at worst
+[11:59:10] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 37 calls match: hidden states within 0.66% (median), 1.16% at worst
+[11:59:42] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 36 calls match: hidden states within 0.48% (median), 0.76% at worst
+[12:00:14] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.09 at worst
+[12:00:46] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 39 calls match: hidden states within 0.55% (median), 0.72% at worst
+[12:01:17] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.10 at worst
+[12:01:49] agreed: Small server 1 layers [6,7), the first validator says pass, we find: 36 calls match: hidden states within 0.56% (median), 0.90% at worst
+[12:02:20] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.07 (median), 0.16 at worst
+[12:02:53] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.11 at worst
+[12:03:25] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.10 at worst
+[12:03:56] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.44% (median), 0.80% at worst
+[12:04:28] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 36 calls match: hidden states within 0.46% (median), 0.80% at worst
+[12:05:00] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.09 at worst
+[12:05:31] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.06 (median), 0.08 at worst
+[12:06:03] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 34 calls match: hidden states within 0.51% (median), 0.82% at worst
+[12:06:35] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[12:07:07] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 36 calls match: hidden states within 0.52% (median), 0.93% at worst
+[12:07:38] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.10 at worst
+[12:08:10] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.06 (median), 0.06 at worst
+[12:08:42] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[12:09:14] agreed: Small server 1 layers [4,5), the first validator says pass, we find: 35 calls match: hidden states within 0.61% (median), 0.97% at worst
+[12:09:45] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.07 at worst
+[12:10:17] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 36 calls match: hidden states within 0.61% (median), 1.02% at worst
+[12:10:48] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 39 calls match: hidden states within 0.63% (median), 0.99% at worst
+[12:11:20] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.09 at worst
+[12:11:52] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 39 calls match: hidden states within 0.54% (median), 0.85% at worst
+[12:12:27] weights written on chain at block 8766534: uid 15 43.8%, uid 14 56.2%. So far: {'listed': 782, 'replayed': 247, 'agreed': 247, 'too_kind': 0, 'too_hard': 0}
+[12:12:58] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 33 calls match: hidden states within 0.33% (median), 0.61% at worst
+[12:13:30] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 35 calls match: hidden states within 0.66% (median), 1.15% at worst
+[12:14:02] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.09 at worst
+[12:14:33] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 37 calls match: hidden states within 0.63% (median), 0.97% at worst
+[12:15:05] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.09 at worst
+[12:15:37] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.63% (median), 0.99% at worst
+[12:16:09] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 39 calls match: hidden states within 0.30% (median), 0.73% at worst
+[12:16:40] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 35 calls match: hidden states within 0.55% (median), 0.97% at worst
+[12:17:12] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 34 calls match: hidden states within 0.55% (median), 0.99% at worst
+[12:17:43] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.59% (median), 0.89% at worst
+[12:18:15] agreed: Small server 1 layers [21,22), the first validator says pass, we find: 35 calls match: hidden states within 0.24% (median), 0.82% at worst
+[12:18:46] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.07 at worst
+[12:19:19] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[12:19:50] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 39 calls match: hidden states within 0.63% (median), 1.15% at worst
+[12:20:22] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 38 calls match: hidden states within 0.52% (median), 0.81% at worst
+[12:20:53] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 36 calls match: hidden states within 0.02% (median), 0.17% at worst
+[12:21:25] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 34 calls match: hidden states within 0.06% (median), 0.47% at worst
+[12:21:56] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.47% (median), 0.80% at worst
+[12:22:29] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 34 calls match: hidden states within 0.23% (median), 0.43% at worst
+[12:23:00] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 39 calls match: hidden states within 0.47% (median), 0.87% at worst
+[12:23:32] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.11 at worst
+[12:24:04] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 34 calls match: hidden states within 0.57% (median), 1.01% at worst
+[12:24:35] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.08 at worst
+[12:25:07] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 33 calls match: hidden states within 0.02% (median), 0.17% at worst
+[12:25:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.07 at worst
+[12:26:11] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 36 calls match: hidden states within 0.55% (median), 0.90% at worst
+[12:26:42] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.09 at worst
+[12:27:14] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 34 calls match: hidden states within 0.48% (median), 0.73% at worst
+[12:27:46] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.07 at worst
+[12:28:17] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 35 calls match: hidden states within 0.66% (median), 1.15% at worst
+[12:28:50] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.12 at worst
+[12:29:21] agreed: Small server 2 layers [18,19), the first validator says pass, we find: 36 calls match: hidden states within 0.32% (median), 0.68% at worst
+[12:29:53] agreed: Small server 1 layers [4,5), the first validator says pass, we find: 39 calls match: hidden states within 0.65% (median), 1.06% at worst
+[12:30:24] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 36 calls match: hidden states within 0.64% (median), 0.99% at worst
+[12:30:56] agreed: Small server 1 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.57% (median), 0.82% at worst
+[12:31:27] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 37 calls match: hidden states within 0.85% (median), 1.08% at worst
+[12:32:00] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 38 calls match: hidden states within 0.47% (median), 0.82% at worst
+[12:32:31] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 36 calls match: hidden states within 0.51% (median), 0.73% at worst
+[12:33:03] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.04 (median), 0.06 at worst
+[12:33:34] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.61% (median), 1.04% at worst
+[12:34:06] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.04 (median), 0.06 at worst
+[12:34:38] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 9 words match: logits within 0.05 (median), 0.06 at worst
+[12:35:16] weights written on chain at block 8766648: uid 15 41.6%, uid 14 58.4%. So far: {'listed': 914, 'replayed': 289, 'agreed': 289, 'too_kind': 0, 'too_hard': 0}
+[12:35:48] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.07 at worst
+[12:36:19] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.81% (median), 0.94% at worst
+[12:36:51] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.08 at worst
+[12:37:22] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.65% (median), 1.03% at worst
+[12:37:54] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 34 calls match: hidden states within 0.36% (median), 0.68% at worst
+[12:38:25] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 35 calls match: hidden states within 0.62% (median), 1.01% at worst
+[12:38:58] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.10 at worst
+[12:39:29] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 37 calls match: hidden states within 0.44% (median), 0.74% at worst
+[12:40:01] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.10 at worst
+[12:40:33] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 35 calls match: hidden states within 0.48% (median), 0.78% at worst
+[12:41:04] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.09 at worst
+[12:41:36] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.44% (median), 0.84% at worst
+[12:42:08] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.06 (median), 0.11 at worst
+[12:42:40] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 34 calls match: hidden states within 0.83% (median), 0.98% at worst
+[12:43:11] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.06 at worst
+[12:43:43] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 36 calls match: hidden states within 0.62% (median), 1.06% at worst
+[12:44:15] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[12:44:46] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 36 calls match: hidden states within 0.41% (median), 0.73% at worst
+[12:45:19] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[12:45:50] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.55% (median), 0.88% at worst
+[12:46:22] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 34 calls match: hidden states within 0.33% (median), 0.72% at worst
+[12:46:53] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 34 calls match: hidden states within 0.55% (median), 0.86% at worst
+[12:47:25] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.09 at worst
+[12:47:56] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 33 calls match: hidden states within 0.54% (median), 0.90% at worst
+[12:48:29] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.10 at worst
+[12:49:00] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 34 calls match: hidden states within 0.62% (median), 1.06% at worst
+[12:49:32] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 38 calls match: hidden states within 0.35% (median), 0.64% at worst
+[12:50:03] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 34 calls match: hidden states within 0.61% (median), 1.04% at worst
+[12:50:35] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 35 calls match: hidden states within 0.67% (median), 1.31% at worst
+[12:51:06] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 37 calls match: hidden states within 0.68% (median), 1.04% at worst
+[12:51:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.09 at worst
+[12:52:10] agreed: Small server 2 layers [13,14), the first validator says pass, we find: 39 calls match: hidden states within 0.27% (median), 0.50% at worst
+[12:52:42] agreed: Small server 1 layers [16,17), the first validator says pass, we find: 39 calls match: hidden states within 0.41% (median), 0.66% at worst
+[12:53:13] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 36 calls match: hidden states within 0.02% (median), 0.28% at worst
+[12:53:45] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.11 at worst
+[12:54:17] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.48% (median), 0.70% at worst
+[12:54:49] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[12:55:21] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 36 calls match: hidden states within 0.62% (median), 0.97% at worst
+[12:55:52] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.09 at worst
+[12:56:24] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 34 calls match: hidden states within 0.43% (median), 0.68% at worst
+[12:56:55] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[12:57:27] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 34 calls match: hidden states within 0.47% (median), 0.72% at worst
+[12:58:03] weights written on chain at block 8766762: uid 15 39.4%, uid 14 60.6%. So far: {'listed': 1045, 'replayed': 331, 'agreed': 331, 'too_kind': 0, 'too_hard': 0}
+[12:58:35] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 35 calls match: hidden states within 0.27% (median), 0.70% at worst
+[12:59:06] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 36 calls match: hidden states within 0.74% (median), 1.38% at worst
+[12:59:38] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.08 at worst
+[13:00:09] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 37 calls match: hidden states within 0.78% (median), 1.10% at worst
+[13:00:41] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 9 words match: logits within 0.06 (median), 0.10 at worst
+[13:01:12] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 39 calls match: hidden states within 0.02% (median), 0.84% at worst
+[13:01:44] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.09 at worst
+[13:02:16] agreed: Small server 2 layers [19,20), the first validator says pass, we find: 36 calls match: hidden states within 0.38% (median), 0.75% at worst
+[13:02:48] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.07 at worst
+[13:03:19] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 35 calls match: hidden states within 0.75% (median), 1.18% at worst
+[13:03:50] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 36 calls match: hidden states within 0.49% (median), 0.96% at worst
+[13:04:22] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.83% (median), 0.95% at worst
+[13:04:54] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 35 calls match: hidden states within 0.69% (median), 0.95% at worst
+[13:05:26] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[13:05:57] agreed: Small server 1 layers [0,1), the first validator says pass, we find: 35 calls match: hidden states within 0.02% (median), 0.64% at worst
+[13:06:29] agreed: Small server 2 layers [15,16), the first validator says pass, we find: 37 calls match: hidden states within 0.50% (median), 0.85% at worst
+[13:07:00] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 39 calls match: hidden states within 0.63% (median), 1.00% at worst
+[13:07:32] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.07 at worst
+[13:08:05] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.09 at worst
+[13:08:36] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 37 calls match: hidden states within 0.57% (median), 0.80% at worst
+[13:09:08] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[13:09:40] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.07 at worst
+[13:10:11] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 37 calls match: hidden states within 0.47% (median), 0.68% at worst
+[13:10:43] agreed: Small server 2 layers [16,17), the first validator says pass, we find: 35 calls match: hidden states within 0.41% (median), 0.75% at worst
+[13:11:15] agreed: Small server 1 layers [21,22), the first validator says pass, we find: 35 calls match: hidden states within 0.30% (median), 0.82% at worst
+[13:11:47] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 36 calls match: hidden states within 0.80% (median), 0.97% at worst
+[13:12:18] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 34 calls match: hidden states within 0.54% (median), 0.97% at worst
+[13:12:50] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 33 calls match: hidden states within 0.62% (median), 1.05% at worst
+[13:13:21] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 37 calls match: hidden states within 0.78% (median), 1.09% at worst
+[13:13:53] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.09 at worst
+[13:14:25] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 34 calls match: hidden states within 0.35% (median), 0.64% at worst
+[13:14:57] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.55% (median), 0.83% at worst
+[13:15:29] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.06 at worst
+[13:16:00] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.07 at worst
+[13:16:32] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.13 at worst
+[13:17:04] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.05 (median), 0.09 at worst
+[13:17:36] agreed: Small server 1 layers [0,1), the first validator says pass, we find: 39 calls match: hidden states within 0.02% (median), 0.81% at worst
+[13:18:08] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 33 calls match: hidden states within 0.44% (median), 0.73% at worst
+[13:18:39] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 39 calls match: hidden states within 0.28% (median), 0.65% at worst
+[13:19:11] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 39 calls match: hidden states within 0.54% (median), 0.92% at worst
+[13:19:42] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 34 calls match: hidden states within 0.32% (median), 0.68% at worst
+[13:20:14] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.06 (median), 0.08 at worst
+[13:20:52] weights written on chain at block 8766876: uid 15 42.1%, uid 14 57.9%. So far: {'listed': 1176, 'replayed': 373, 'agreed': 373, 'too_kind': 0, 'too_hard': 0}
+[13:21:23] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 36 calls match: hidden states within 0.53% (median), 0.95% at worst
+[13:21:55] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.06 at worst
+[13:22:26] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 36 calls match: hidden states within 0.44% (median), 0.72% at worst
+[13:22:58] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 34 calls match: hidden states within 0.65% (median), 1.01% at worst
+[13:23:29] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.46% (median), 0.80% at worst
+[13:24:01] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 38 calls match: hidden states within 0.53% (median), 0.86% at worst
+[13:24:33] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 37 calls match: hidden states within 0.49% (median), 0.65% at worst
+[13:25:04] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 36 calls match: hidden states within 0.44% (median), 0.70% at worst
+[13:25:36] agreed: Small server 1 layers [16,17), the first validator says pass, we find: 35 calls match: hidden states within 0.43% (median), 0.87% at worst
+[13:26:07] agreed: Small server 2 layers [20,21), the first validator says pass, we find: 36 calls match: hidden states within 0.33% (median), 0.64% at worst
+[13:26:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.11 at worst
+[13:27:11] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 35 calls match: hidden states within 0.43% (median), 0.80% at worst
+[13:27:43] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 34 calls match: hidden states within 0.52% (median), 0.87% at worst
+[13:28:14] agreed: Small server 2 layers [18,19), the first validator says pass, we find: 36 calls match: hidden states within 0.31% (median), 0.77% at worst
+[13:28:46] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 36 calls match: hidden states within 0.53% (median), 1.04% at worst
+[13:29:17] agreed: Small server 2 layers [19,20), the first validator says pass, we find: 33 calls match: hidden states within 0.38% (median), 0.79% at worst
+[13:29:49] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.10 at worst
+[13:30:20] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 33 calls match: hidden states within 0.02% (median), 0.67% at worst
+[13:30:53] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 36 calls match: hidden states within 0.38% (median), 0.68% at worst
+[13:31:24] agreed: Small server 2 layers [17,18), the first validator says pass, we find: 33 calls match: hidden states within 0.32% (median), 0.72% at worst
+[13:31:56] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.08 at worst
+[13:32:27] agreed: Small server 2 layers [13,14), the first validator says pass, we find: 36 calls match: hidden states within 0.02% (median), 0.52% at worst
+[13:32:59] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.05 (median), 0.09 at worst
+[13:33:31] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.05 (median), 0.06 at worst
+[13:34:03] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[13:34:35] agreed: Small server 2 layers [16,17), the first validator says pass, we find: 34 calls match: hidden states within 0.44% (median), 0.75% at worst
+[13:35:06] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.09 at worst
+[13:35:38] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 34 calls match: hidden states within 0.68% (median), 1.01% at worst
+[13:36:09] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 34 calls match: hidden states within 0.80% (median), 0.98% at worst
+[13:36:41] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 34 calls match: hidden states within 0.44% (median), 0.71% at worst
+[13:37:14] agreed: Small server 1 layers [14,15), the first validator says pass, we find: 37 calls match: hidden states within 0.45% (median), 0.65% at worst
+[13:37:45] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 33 calls match: hidden states within 0.60% (median), 1.08% at worst
+[13:38:17] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.08 at worst
+[13:38:48] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 36 calls match: hidden states within 0.68% (median), 1.01% at worst
+[13:39:20] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 36 calls match: hidden states within 0.33% (median), 0.73% at worst
+[13:39:51] agreed: Small server 2 layers [13,14), the first validator says pass, we find: 35 calls match: hidden states within 0.12% (median), 0.49% at worst
+[13:40:24] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.08 at worst
+[13:40:55] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 34 calls match: hidden states within 0.76% (median), 1.12% at worst
+[13:41:27] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.07 at worst
+[13:41:58] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 33 calls match: hidden states within 0.02% (median), 0.81% at worst
+[13:42:30] agreed: Small server 1 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.55% (median), 0.82% at worst
+[13:43:01] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.46% (median), 0.73% at worst
+[13:43:39] weights written on chain at block 8766990: uid 15 42.4%, uid 14 57.6%. So far: {'listed': 1308, 'replayed': 415, 'agreed': 415, 'too_kind': 0, 'too_hard': 0}
+[13:44:11] agreed: Small server 1 layers [21,22), the first validator says pass, we find: 33 calls match: hidden states within 0.39% (median), 0.82% at worst
+[13:44:42] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 37 calls match: hidden states within 0.69% (median), 1.18% at worst
+[13:45:14] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.04 (median), 0.08 at worst
+[13:45:45] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 39 calls match: hidden states within 0.66% (median), 1.04% at worst
+[13:46:17] agreed: Small server 1 layers [21,22), the first validator says pass, we find: 34 calls match: hidden states within 0.29% (median), 0.82% at worst
+[13:46:48] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.46% (median), 0.73% at worst
+[13:47:21] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.09 at worst
+[13:47:52] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 38 calls match: hidden states within 0.66% (median), 1.02% at worst
+[13:48:24] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.10 at worst
+[13:48:56] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.04 (median), 0.07 at worst
+[13:49:28] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.08 at worst
+[13:49:59] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 38 calls match: hidden states within 0.61% (median), 1.05% at worst
+[13:50:32] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 36 calls match: hidden states within 0.44% (median), 0.68% at worst
+[13:51:03] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 34 calls match: hidden states within 0.59% (median), 1.02% at worst
+[13:51:35] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.04 (median), 0.08 at worst
+[13:52:07] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.04 (median), 0.08 at worst
+[13:52:38] agreed: Small server 1 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.56% (median), 0.98% at worst
+[13:53:10] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 36 calls match: hidden states within 0.68% (median), 0.91% at worst
+[13:53:42] agreed: Small server 1 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.64% (median), 1.01% at worst
+[13:54:13] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 35 calls match: hidden states within 0.62% (median), 0.99% at worst
+[13:54:45] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 34 calls match: hidden states within 0.69% (median), 1.07% at worst
+[13:55:17] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.10 at worst
+[13:55:48] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 34 calls match: hidden states within 0.53% (median), 0.97% at worst
+[13:56:20] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 39 calls match: hidden states within 0.56% (median), 0.90% at worst
+[13:56:52] agreed: Small server 1 layers [20,21), the first validator says pass, we find: 39 calls match: hidden states within 0.27% (median), 0.74% at worst
+[13:57:24] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 39 calls match: hidden states within 0.63% (median), 1.08% at worst
+[13:57:55] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 34 calls match: hidden states within 0.45% (median), 0.70% at worst
+[13:58:27] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 33 calls match: hidden states within 0.54% (median), 0.91% at worst
+[13:58:58] agreed: Small server 1 layers [5,6), the first validator says pass, we find: 35 calls match: hidden states within 0.59% (median), 1.00% at worst
+[13:59:30] agreed: Small server 2 layers [22,23), the first validator says pass, we find: 39 calls match: hidden states within 0.34% (median), 0.73% at worst
+[14:00:02] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.05 (median), 0.09 at worst
+[14:00:34] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 36 calls match: hidden states within 0.66% (median), 1.05% at worst
+[14:01:05] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.04 (median), 0.11 at worst
+[14:01:37] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 33 calls match: hidden states within 0.61% (median), 1.02% at worst
+[14:02:09] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.07 (median), 0.10 at worst
+[14:02:40] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 34 calls match: hidden states within 0.61% (median), 0.94% at worst
+[14:03:12] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 35 calls match: hidden states within 0.36% (median), 0.69% at worst
+[14:03:44] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.09 at worst
+[14:04:15] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 37 calls match: hidden states within 0.52% (median), 0.89% at worst
+[14:04:47] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.04 (median), 0.09 at worst
+[14:05:19] agreed: Small server 1 layers [7,8), the first validator says pass, we find: 39 calls match: hidden states within 0.67% (median), 1.09% at worst
+[14:05:50] agreed: Small server 2 layers [5,6), the first validator says pass, we find: 33 calls match: hidden states within 0.61% (median), 1.03% at worst
+[14:06:27] weights written on chain at block 8767104: uid 15 43.6%, uid 14 56.4%. So far: {'listed': 1443, 'replayed': 457, 'agreed': 457, 'too_kind': 0, 'too_hard': 0}
+[14:06:59] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.09 at worst
+[14:07:30] agreed: Small server 2 layers [22,23), the first validator says pass, we find: 34 calls match: hidden states within 0.30% (median), 0.73% at worst
+[14:08:02] agreed: Small server 1 layers [5,6), the first validator says pass, we find: 39 calls match: hidden states within 0.68% (median), 0.98% at worst
+[14:08:33] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.06 (median), 0.09 at worst
+[14:09:05] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 37 calls match: hidden states within 0.75% (median), 1.25% at worst
+[14:09:36] agreed: Small server 2 layers [3,4), the first validator says pass, we find: 35 calls match: hidden states within 0.64% (median), 1.05% at worst
+[14:10:09] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.11 at worst
+[14:10:40] agreed: Small server 2 layers [13,14), the first validator says pass, we find: 35 calls match: hidden states within 0.10% (median), 0.49% at worst
+[14:11:12] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[14:11:43] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.06 at worst
+[14:12:15] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.81% (median), 0.97% at worst
+[14:12:46] agreed: Small server 2 layers [15,16), the first validator says pass, we find: 35 calls match: hidden states within 0.48% (median), 0.78% at worst
+[14:13:19] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.06 (median), 0.10 at worst
+[14:13:50] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 36 calls match: hidden states within 0.80% (median), 0.95% at worst
+[14:14:22] agreed: Small server 1 layers [15,16), the first validator says pass, we find: 36 calls match: hidden states within 0.52% (median), 0.81% at worst
+[14:14:53] agreed: Small server 2 layers [19,20), the first validator says pass, we find: 34 calls match: hidden states within 0.39% (median), 0.81% at worst
+[14:15:25] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.06 at worst
+[14:15:56] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 34 calls match: hidden states within 0.45% (median), 0.82% at worst
+[14:16:29] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.11 at worst
+[14:17:00] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 35 calls match: hidden states within 0.61% (median), 0.80% at worst
+[14:17:32] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.05 (median), 0.08 at worst
+[14:18:03] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.06 at worst
+[14:18:35] agreed: Small server 1 layers [16,17), the first validator says pass, we find: 34 calls match: hidden states within 0.42% (median), 0.69% at worst
+[14:19:06] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 39 calls match: hidden states within 0.02% (median), 0.96% at worst
+[14:19:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[14:20:10] agreed: Small server 2 layers [10,11), the first validator says pass, we find: 37 calls match: hidden states within 0.47% (median), 0.74% at worst
+[14:20:42] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.04 (median), 0.06 at worst
+[14:21:14] agreed: Small server 2 layers [21,22), the first validator says pass, we find: 37 calls match: hidden states within 0.26% (median), 0.82% at worst
+[14:21:46] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.06 (median), 0.11 at worst
+[14:22:17] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 36 calls match: hidden states within 0.63% (median), 1.10% at worst
+[14:22:49] agreed: Small server 1 layers [5,6), the first validator says pass, we find: 36 calls match: hidden states within 0.62% (median), 1.06% at worst
+[14:23:21] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.07 at worst
+[14:23:53] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 7 words match: logits within 0.05 (median), 0.07 at worst
+[14:24:24] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.06 (median), 0.08 at worst
+[14:24:56] agreed: Small server 1 layers [8,9), the first validator says pass, we find: 35 calls match: hidden states within 0.50% (median), 0.80% at worst
+[14:25:27] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 35 calls match: hidden states within 0.26% (median), 0.73% at worst
+[14:26:00] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 34 calls match: hidden states within 0.83% (median), 0.96% at worst
+[14:26:32] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.10 at worst
+[14:27:03] agreed: Small server 1 layers [2,3), the first validator says pass, we find: 34 calls match: hidden states within 0.62% (median), 1.03% at worst
+[14:27:35] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.09 at worst
+[14:28:06] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 38 calls match: hidden states within 0.37% (median), 0.67% at worst
+[14:28:38] agreed: Small server 2 layers [4,5), the first validator says pass, we find: 35 calls match: hidden states within 0.66% (median), 0.96% at worst
+[14:29:15] weights written on chain at block 8767218: uid 15 43.9%, uid 14 56.1%. So far: {'listed': 1576, 'replayed': 499, 'agreed': 499, 'too_kind': 0, 'too_hard': 0}
+[14:29:46] agreed: Small server 1 layers [11,12), the first validator says pass, we find: 33 calls match: hidden states within 0.54% (median), 1.05% at worst
+[14:30:18] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 35 calls match: hidden states within 0.02% (median), 0.60% at worst
+[14:30:49] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.07 at worst
+[14:31:21] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 18 words match: logits within 0.05 (median), 0.07 at worst
+[14:31:52] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.05 (median), 0.08 at worst
+[14:32:24] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 36 calls match: hidden states within 0.53% (median), 0.86% at worst
+[14:32:56] agreed: Small server 1 layers [19,20), the first validator says pass, we find: 39 calls match: hidden states within 0.40% (median), 0.75% at worst
+[14:33:28] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.05 (median), 0.07 at worst
+[14:34:00] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 36 calls match: hidden states within 0.32% (median), 0.64% at worst
+[14:34:31] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 36 calls match: hidden states within 0.58% (median), 1.35% at worst
+[14:35:03] agreed: Small server 1 layers [3,4), the first validator says pass, we find: 35 calls match: hidden states within 0.67% (median), 1.07% at worst
+[14:35:34] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.47% (median), 0.71% at worst
+[14:36:06] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 36 calls match: hidden states within 0.80% (median), 0.98% at worst
+[14:36:38] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 34 calls match: hidden states within 0.44% (median), 0.65% at worst
+[14:37:10] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 36 calls match: hidden states within 0.48% (median), 0.87% at worst
+[14:37:41] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 35 calls match: hidden states within 0.02% (median), 0.17% at worst
+[14:38:12] agreed: Small server 1 layers [1,2), the first validator says pass, we find: 35 calls match: hidden states within 0.81% (median), 1.26% at worst
+[14:38:44] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 16 words match: logits within 0.06 (median), 0.07 at worst
+[14:39:17] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 35 calls match: hidden states within 0.35% (median), 0.67% at worst
+[14:39:48] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 35 calls match: hidden states within 0.51% (median), 0.96% at worst
+[14:40:20] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.05 (median), 0.08 at worst
+[14:40:51] agreed: Small server 2 layers [0,1), the first validator says pass, we find: 36 calls match: hidden states within 0.20% (median), 0.67% at worst
+[14:41:23] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 38 calls match: hidden states within 0.24% (median), 0.39% at worst
+[14:41:54] agreed: Small server 2 layers [7,8), the first validator says pass, we find: 38 calls match: hidden states within 0.61% (median), 1.03% at worst
+[14:42:26] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 10 words match: logits within 0.06 (median), 0.08 at worst
+[14:42:58] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.82% (median), 1.00% at worst
+[14:43:29] agreed: Small server 1 layers [13,14), the first validator says pass, we find: 34 calls match: hidden states within 0.17% (median), 0.36% at worst
+[14:44:01] agreed: Small server 2 layers [1,2), the first validator says pass, we find: 36 calls match: hidden states within 0.78% (median), 1.25% at worst
+[14:44:32] agreed: Small server 1 layers [16,17), the first validator says pass, we find: 35 calls match: hidden states within 0.41% (median), 0.66% at worst
+[14:45:03] agreed: Small server 2 layers [8,9), the first validator says pass, we find: 38 calls match: hidden states within 0.50% (median), 0.86% at worst
+[14:45:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 15 words match: logits within 0.06 (median), 0.10 at worst
+[14:46:11] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 38 calls match: hidden states within 0.87% (median), 1.17% at worst
+[14:46:42] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 37 calls match: hidden states within 0.34% (median), 0.67% at worst
+[14:47:14] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 36 calls match: hidden states within 0.63% (median), 1.07% at worst
+[14:47:45] agreed: Small server 1 layers [18,19), the first validator says pass, we find: 34 calls match: hidden states within 0.29% (median), 0.71% at worst
+[14:48:17] agreed: Small server 2 layers [12,13), the first validator says pass, we find: 35 calls match: hidden states within 0.81% (median), 0.98% at worst
+[14:48:49] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 11 words match: logits within 0.05 (median), 0.09 at worst
+[14:49:21] agreed: Small server 2 layers [6,7), the first validator says pass, we find: 39 calls match: hidden states within 0.59% (median), 1.00% at worst
+[14:49:53] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 19 words match: logits within 0.05 (median), 0.09 at worst
+[14:50:25] agreed: Small server 2 layers [11,12), the first validator says pass, we find: 35 calls match: hidden states within 0.53% (median), 1.04% at worst
+[14:50:56] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 14 words match: logits within 0.06 (median), 0.10 at worst
+[14:51:28] agreed: Small server 2 layers [16,17), the first validator says pass, we find: 33 calls match: hidden states within 0.44% (median), 0.77% at worst
+[14:52:04] weights written on chain at block 8767332: uid 15 42.8%, uid 14 57.2%. So far: {'listed': 1708, 'replayed': 541, 'agreed': 541, 'too_kind': 0, 'too_hard': 0}
+[14:52:35] agreed: Small server 1 layers [9,10), the first validator says pass, we find: 33 calls match: hidden states within 0.45% (median), 0.71% at worst
+[14:53:07] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 17 words match: logits within 0.06 (median), 0.08 at worst
+[14:53:39] agreed: Small server 1 layers [23,24), the first validator says pass, we find: 13 words match: logits within 0.06 (median), 0.08 at worst
+[14:54:10] agreed: Small server 2 layers [2,3), the first validator says pass, we find: 36 calls match: hidden states within 0.67% (median), 1.10% at worst
+[14:54:42] agreed: Small server 1 layers [17,18), the first validator says pass, we find: 36 calls match: hidden states within 0.35% (median), 0.67% at worst
+[14:55:13] agreed: Small server 2 layers [9,10), the first validator says pass, we find: 35 calls match: hidden states within 0.47% (median), 0.69% at worst
+[14:55:45] agreed: Small server 1 layers [12,13), the first validator says pass, we find: 39 calls match: hidden states within 0.87% (median), 1.09% at worst
+[14:56:17] agreed: Small server 2 layers [23,24), the first validator says pass, we find: 12 words match: logits within 0.05 (median), 0.10 at worst
+[14:56:49] agreed: Small server 1 layers [10,11), the first validator says pass, we find: 39 calls match: hidden states within 0.49% (median), 0.97% at worst
+[14:57:20] agreed: Small server 2 layers [20,21), the first validator says pass, we find: 34 calls match: hidden states within 0.28% (median), 0.68% at worst

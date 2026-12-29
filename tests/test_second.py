@@ -56,12 +56,12 @@ async def main():
             ok, _, seen = second.replay(*unpack_work(pack_work(damaged(real.work(d["no"])))))
             assert not ok, d
         friend, victim = Ledger(), Ledger()
-        for x in (friend, victim):
-            x.listed({**audits[0], "hotkey": "friend", "uid": 5, "paid": 100.0}), x.listed({**audits[0], "hotkey": "other", "uid": 6, "paid": 100.0})
+        for x, said in ((friend, {"status": "pass", "paid": 100.0}), (victim, {"status": "fail", "paid": 0.0, "owed": 100.0})):
+            x.listed({**audits[0], "hotkey": "friend", "uid": 5, **said}), x.listed({**audits[0], "hotkey": "other", "uid": 6, "paid": 100.0})
             assert x.replayed({**audits[0], "hotkey": "other"}, True, False)
         assert not friend.replayed({"hotkey": "friend", "status": "pass"}, False, False) and friend.totals["too_kind"] == 1
         assert not victim.replayed({"hotkey": "friend", "status": "fail"}, True, False) and victim.totals["too_hard"] == 1
-        assert list(friend.epoch(60)) == [6] and sorted(victim.epoch(60)) == [5, 6]
+        assert list(friend.epoch(60)) == [6] and (kept := victim.epoch(60)) and kept[5] == kept[6]
         print("  PASS  work that the first validator should have refused gets no weight, and who it bans for nothing keeps its own")
 
         lazy = Ledger()
