@@ -38,6 +38,20 @@ certaines écoles la ferment toute seule, et le PC quitterait le réseau.
 
 Pendant un test, `s` passe au suivant.
 
+## Quel modèle avec combien de PC ?
+
+C'est la mémoire libre qui décide, pas la carte graphique (cette version calcule sur le processeur). Un PC sert de validateur, les autres portent le modèle.
+
+| PC | Avec 16 Go chacun | Avec 32 Go chacun |
+|---|---|---|
+| 4 | Qwen3.5 35B | Qwen3.5 122B |
+| 7 | Qwen3.5 122B | Qwen3.5 397B |
+| 15 | Qwen3.5 397B, et deux fois le 122B | GLM 5.3 (753 milliards), et deux fois le 397B |
+| 20 | Qwen3.5 397B, en meilleure qualité | GLM 5.3 (753 milliards), et deux fois le 397B |
+
+C'est un calcul, pas une promesse. Les nombres de ces modèles sont réduits à 2, 3 ou 4 bits pour tenir ; le rapport le dit. Il faut environ autant de disque
+libre que de mémoire prêtée.
+
 ## Tout est propre, quoi qu'il arrive
 
 Sur un PC, tout est dans un seul dossier, `blin-mission-…`, sur son disque local. Il disparaît :
