@@ -59,10 +59,18 @@ jobs:
         run: |
           curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
           mkdir door mission-out
-          for d in pilot:8790 chief:8791; do
-            nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:${d#*:}" > "${d%:*}.log" 2>&1 &
-            for _ in $(seq 60); do sleep 1; ! grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "${d%:*}.log" > "door/${d%:*}" || break; done
-            [ -s "door/${d%:*}" ] || { cat "${d%:*}.log"; exit 1; }
+          for d in pilot:8790 chief:8791; do  # a tunnel whose name nobody knows after a minute never works: we ask for another
+            log="${d%:*}.log"; at=
+            for _ in 1 2 3 4 5; do
+              nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:${d#*:}" > "$log" 2>&1 & me=$!
+              for _ in $(seq 20); do sleep 3
+                at=$(grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "$log") || continue
+                [ "$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/")" = 502 ] && break 2  # it is there, and nothing runs behind it yet
+              done
+              echo "no answer from $at"; tail -n 5 "$log"; kill $me; at=; sleep 5
+            done
+            [ -n "$at" ] || exit 1
+            echo "$at" | tee "door/${d%:*}"
           done
           openssl rand -hex 10 | tee mission-out/code > door/code
       - uses: actions/upload-artifact@v7
@@ -80,6 +88,8 @@ jobs:
           assert m["name"] == os.environ["MODEL"] and m["ok"], m.get("error", "it was not run")
           assert all(a["right"] for a in m["answers"]) and not m["audits"]["failed"], (m["answers"], m["audits"])
           EOF
+      - if: always()
+        run: tail -n 15 pilot.log chief.log validator.log
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: results, path: "mission-out/20*", if-no-files-found: ignore, retention-days: 14}
