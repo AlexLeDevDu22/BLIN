@@ -665,6 +665,9 @@ the model computes them again:
 | Work that the second validator has not looked at | no weight |
 | A record of an audit | 0.45 MB for one layer and 37 passes |
 
+**On another computer, with another chip.** 24 audits of work done by an Apple GPU, sent to a small Arm computer that has its own copy of the model: it accepted the 24 honest
+ones and refused the same 24 with made-up numbers. **48 verdicts right of 48**, 0.07 s each on two of its cores.
+
 ## 18. What it costs to read (29 December)
 
 A giant reads its customers' texts by 512 words at once. On a layer of DeepSeek V4 Flash at its true size (section 12), a word read that way takes 0.22 ms, a word written among three
