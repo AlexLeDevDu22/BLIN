@@ -191,9 +191,9 @@ function showCrew() {
   awake = k === 1; stir();
   world?.fill(floors(awake ? share(model, crew) : holds), awake);
   $("held").replaceChildren(...crew.map((m, i) => { const s = document.createElement("i"); s.className = m; s.style.flexGrow = holds[i]; return s; }), Object.assign(document.createElement("i"), {style: `flex-grow:${model.layers * (1 - k)}`}));
-  document.querySelectorAll("[data-add]").forEach((b) => { b.disabled = awake; b.querySelector("span").textContent = `+${plural(fits(model, b.dataset.add), "layer")}`; });
+  document.querySelectorAll("[data-add]").forEach((b) => { const n = fits(model, b.dataset.add); b.disabled = awake || !n; b.querySelector("span").textContent = n ? `+${plural(n, "layer")}` : "too small"; });
   $("fill").hidden = awake; $("again").hidden = !crew.length;
-  $("woken").innerHTML = awake ? `<b>Awake.</b> ${crew.length} machines hold ${model.name}. None could alone.`
+  $("woken").innerHTML = awake ? `<b>Awake.</b> ${crew.length} machines hold ${model.name}. None could alone. <a href="/simulation/#${Object.keys(MODELS).find((k) => MODELS[k] === model)}">See how fast it answers</a>`
     : crew.length ? `${plural(crew.length, "machine")}, <b>${giga(k * size(model))}</b> of ${giga(size(model))}.` : `Asleep. It needs <b>${giga(size(model))}</b>. Add machines.`;
   return k;
 }
@@ -207,7 +207,7 @@ function add(kind) {
 function stop() { clearInterval(filling); filling = 0; }
 function restart() { stop(); crew = []; showCrew(); }
 document.querySelectorAll("[data-add]").forEach((b) => { b.onclick = () => { stop(); add(b.dataset.add); }; });
-$("fill").onclick = () => { stop(); filling = setInterval(() => { const r = Math.random(); add(r < 0.16 ? "studio" : r < 0.55 ? "gpu" : r < 0.75 ? "mini" : "gaming"); }, 150); };
+$("fill").onclick = () => { stop(); filling = setInterval(() => { const r = Math.random(), kind = r < 0.16 ? "studio" : r < 0.55 ? "gpu" : r < 0.75 ? "mini" : "gaming"; if (fits(model, kind)) add(kind); }, 150); };
 $("again").onclick = restart;
 for (const b of document.querySelectorAll("[data-model]")) b.onclick = () => {
   model = MODELS[b.dataset.model]; restart(); showNetwork();

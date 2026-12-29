@@ -1,0 +1,52 @@
+/* The page /simulation: the choices on the left, what they give on the right. Colors and letters come from style.css */
+body { font-size: 17px; }
+header { position: static; }
+header a, main { pointer-events: auto; }
+main { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 18px clamp(32px, 5vw, 88px); padding: 0 var(--side) 64px; max-width: 1640px; margin: 0 auto; align-items: start; }
+h1 { grid-column: 1 / -1; font-size: clamp(32px, 3.4vw, 54px); max-width: none; }
+.b200 { --kind: #F58AB4; } .h200 { --kind: #5CD6B0; } .gpu { --kind: #4FBDF7; } .gaming { --kind: #AD87FA; } .studio { --kind: #F5E6C7; } .mini { --kind: #FF8F54; }
+
+form { display: grid; gap: 20px; }
+fieldset { border: 0; padding: 0; min-width: 0; }
+legend, .slide { font: 700 19px/1.2 var(--sign); color: var(--ivory); }
+legend { padding: 0; margin-bottom: 8px; }
+#ais label { display: flex; justify-content: space-between; gap: 12px; padding: 4px 12px; margin: 0 -12px; border-radius: 9px; cursor: pointer; color: var(--muted); }
+#ais label:hover { color: var(--text); } #ais label:has(:checked) { background: #13233A; color: var(--text); box-shadow: inset 3px 0 var(--gold); }
+#ais label, #places label { position: relative; } #ais input, #places input { position: absolute; opacity: 0; pointer-events: none; }
+label:has(:focus-visible) { outline: 3px solid var(--gold); outline-offset: 2px; }
+#ais b { font-size: 19px; line-height: 1.35; } #ais small { font-size: 15px; align-self: center; white-space: nowrap; }
+.kind { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 12px; padding: 2px 0; }
+.kind i { width: 12px; height: 24px; border-radius: 3px; background: var(--kind); opacity: .3; } .kind.in i { opacity: 1; }
+.kind span { color: var(--muted); } .kind.in span { color: var(--text); } .kind small { display: inline; color: var(--muted); font-size: 14px; margin-left: 6px; white-space: nowrap; }
+.kind div { display: flex; align-items: center; background: #13233A; border-radius: 9px; }
+.kind button { width: 40px; height: 36px; font: 700 22px/1 var(--sign); color: var(--ivory); border-radius: 9px; } .kind button:hover:enabled { background: #22395A; } .kind button:disabled { opacity: .3; cursor: default; }
+.kind output { min-width: 1.6em; text-align: center; font: 700 19px/1 var(--sign); color: var(--ivory); }
+#places div { display: flex; flex-wrap: wrap; gap: 6px; }
+#places label { padding: 6px 11px; border-radius: 9px; background: #13233A; color: var(--muted); font-size: 16px; cursor: pointer; } #places label:hover { color: var(--text); }
+#places label:has(:checked) { background: var(--ivory); color: var(--ink); }
+.slide { display: grid; grid-template-columns: 1fr auto; } .slide output { color: var(--gold); }
+.slide input { grid-column: 1 / -1; width: 100%; height: 36px; }
+.slide input::-webkit-slider-thumb { width: 26px; height: 26px; margin-top: -9px; box-shadow: 0 0 0 5px #EDBE4F40; } .slide input::-moz-range-thumb { width: 26px; height: 26px; box-shadow: 0 0 0 5px #EDBE4F40; }
+
+#result { display: grid; gap: 20px; }
+#speed { position: sticky; top: 0; z-index: 1; background: var(--deep); padding: 10px 0 6px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px clamp(24px, 3vw, 52px); align-items: end; }
+#each { color: var(--muted); line-height: 1.25; } #each b { display: block; font-size: clamp(84px, 10.5vw, 168px); line-height: .86; letter-spacing: -.02em; color: var(--gold); font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+#answer { height: 6.75em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; max-width: 34em; font: 700 clamp(18px, 1.7vw, 25px)/1.35 var(--sign); color: var(--ivory); mask: linear-gradient(transparent, #000 40%); }
+figure { min-width: 0; }
+figure canvas { display: block; width: 100%; } #trip canvas { height: clamp(170px, 24vh, 250px); } #crowd canvas { height: 104px; }
+figcaption { margin-top: 8px; color: var(--muted); font-size: 16px; max-width: 52em; } figcaption b { color: var(--ivory); }
+#trip .button { margin-top: 12px; }
+#network { font-size: clamp(28px, 2.7vw, 44px); max-width: none; }
+#result dl { margin-top: -8px; } #result dd { font-size: clamp(30px, 3.2vw, 52px); }
+#result .note { max-width: 46em; } #result .note b { color: var(--text); font-family: var(--body); }
+#result.short #each b { color: #3A5478; } #result.short #answer, #result.short #crowd, #result.short #network, #result.short dl { visibility: hidden; }
+
+@media (max-width: 800px) {
+  header { padding: 14px var(--side); }
+  main { grid-template-columns: minmax(0, 1fr); padding-top: 4px; gap: 22px; }
+  form, #result { display: contents; } #speed { order: 1; } #trip { order: 2; } #kinds { order: 3; } #places { order: 4; } .slide { order: 5; } #crowd { order: 6; } #network { order: 7; } #result dl { order: 8; } #result .note { order: 9; }
+  #ais legend { display: none; } #ais div { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side) 3px; }
+  #ais label { flex: none; flex-direction: column; gap: 0; margin: 0; background: #0D1B2F; } #ais label:has(:checked) { box-shadow: inset 0 -3px var(--gold); } #ais small { align-self: start; }
+  #speed { grid-template-columns: minmax(0, 1fr); } #each { display: flex; align-items: end; gap: 12px; } #each b { margin: 0; } #answer { height: 4.1em; }
+  #crowd canvas { height: 96px; } #places label { padding: 6px 9px; font-size: 15px; }
+}

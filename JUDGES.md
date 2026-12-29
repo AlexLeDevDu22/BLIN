@@ -7,7 +7,7 @@ a part of it again, and pays only what has been checked. **2026 Bittensor Global
 
 | Minute | Open or run | What you see |
 |---|---|---|
-| 1 | [blin.garinio.com](https://blin.garinio.com) | the idea |
+| 1 | [blin.garinio.com](https://blin.garinio.com), then [/simulation](https://blin.garinio.com/simulation/) | the idea, then what it would give: pick a giant, its machines, and see how fast it answers (calculated) |
 | 2 | [blin.garinio.com/network](https://blin.garinio.com/network) | the subnet now: words crossing the machines, audits, weights, the other validators' verdicts |
 | 3 | [the tests](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml) | a real model cut in pieces, cheats and a lying validator, on GitHub's computers, x86 and Arm, at every push |
 | 4 and 5 | `uv sync && scripts/build_engine.sh && uv run python scripts/verify.py` | real work of the testnet **computed again on your computer**, the counters added up, and the chain read without a key |
@@ -59,6 +59,8 @@ Building the engine takes a few more minutes the first time, and the small model
 
 ### Scalability and sustainability (10 %)
 
+- **What a line would give**, calculated: DeepSeek V4 Pro on 8 NVIDIA B200 in one city, 25 tokens per second for each of 16 people at once; a thousand such lines, 24.2 billion tokens a day.
+  [Try others](https://blin.garinio.com/simulation/), and read [how we count](docs/SIMULATION.md).
 - **Nothing grows with the network**: regions of 500 machines at most, each with its relay. One process relays the work of about 575 machines (measured).
 - **A hundred thousand machines** played on the validator's own code and a virtual clock: 76.7 billion words a day (simulated): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
 

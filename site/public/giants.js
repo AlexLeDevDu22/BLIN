@@ -3,10 +3,11 @@
 
 // Read in the header of the published files, as our engine loads them (scripts/giants.py, 23 December 2026). experts: GB of the
 // experts, of which each token chooses a few per layer. rest: GB that every pass reads. active: parameters that one token uses.
+// together: layers that cannot be cut from one another
 export const MODELS = {
   kimi: {name: "Kimi K3.1 Pro", by: "Moonshot AI", params: 2780e9, active: 104e9, experts: 1451, rest: 109, chosen: [16, 896], layers: 93, width: 7168},
   deepseek: {name: "DeepSeek V4 Pro", by: "DeepSeek", params: 1599e9, active: 49e9, experts: 840, rest: 25, chosen: [6, 384], layers: 61, width: 7168},
-  glm: {name: "GLM 5.3", by: "Z.ai", params: 753e9, active: 40e9, experts: 786, rest: 17, chosen: [8, 256], layers: 78, width: 6144},
+  glm: {name: "GLM 5.3", by: "Z.ai", params: 753e9, active: 40e9, experts: 786, rest: 17, chosen: [8, 256], layers: 78, width: 6144, together: 4},
 };
 export const size = (model) => model.experts + model.rest;  // GB
 // gb: memory it has. lends: what we ask of it. gbs: memory speed, GB/s. tf: computing, TFLOPS in single precision (makers' figures)
@@ -20,15 +21,15 @@ export const read = (model) => model.rest + model.experts * model.chosen[0] / mo
 /** What a layer costs a machine, next to the others. */
 const work = (model, kind) => read(model) / MACHINES[kind].gbs + 2 * model.active / 1e12 / MACHINES[kind].tf;
 /** Layers that a machine can hold: a layer is not cut in two. */
-export const fits = (model, kind) => Math.floor(MACHINES[kind].lends / (size(model) / model.layers));
+export const fits = (model, kind, n = model.together ?? 1) => Math.floor(MACHINES[kind].lends / (size(model) / model.layers * n)) * n;
 /** Shares the layers out: each one goes to the machine that would end first, among those with room. */
 export function share(model, machines) {
   const got = machines.map(() => 0), room = machines.map((m) => fits(model, m)), ms = machines.map((m) => work(model, m));
-  for (let left = model.layers; left; left--) {
-    let best = -1;
+  for (let left = model.layers, n; left; left -= n) {
+    let best = -1; n = Math.min(left, model.together ?? 1);
     for (let i = 0; i < got.length; i++) if (got[i] < room[i] && (best < 0 || (got[i] + 1) * ms[i] < (got[best] + 1) * ms[best])) best = i;
     if (best < 0) return null;  // not enough room for the whole model
-    got[best]++;
+    got[best] += n;
   }
   return got;
 }

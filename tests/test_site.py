@@ -5,6 +5,7 @@
 import itertools
 import json
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -25,7 +26,7 @@ const out = {{}};
 for (const [k, m] of Object.entries(MODELS)) {{
   const need = Object.fromEntries(Object.keys(MACHINES).map((x) => [x, Math.ceil(m.layers / fits(m, x))]));
   out[k] = {{...m, size: size(m), read: read(m), need, alone: Object.keys(MACHINES).map((x) => share(m, [x])),
-    just: Object.entries(need).map(([x, n]) => [share(m, Array(n).fill(x)), share(m, Array(n - 1).fill(x))]),
+    just: Object.entries(need).filter(([, n]) => n < 1e3).map(([x, n]) => [share(m, Array(n).fill(x)), share(m, Array(n - 1).fill(x))]),
     net: [1e2, 1e3, 1e4, 1e5].map((n) => network(m, n))}};
 }}
 out.land = LAND; out.hop = HOP; out.fits = Object.fromEntries(Object.keys(MACHINES).map((x) => [x, fits(MODELS.kimi, x)]));
@@ -149,6 +150,59 @@ def in_line(prof: dict, lends: float) -> int:
     return many
 
 
+SPEED = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"""
+import {{AIS, KEPT, KINDS, PLACES, line, reads, takes}} from "{SITE}/speed.js";
+const many = (o) => Object.entries(o).flatMap(([k, n]) => Array(n).fill(KINDS[k])), city = PLACES.city;
+const lines = {{kimi: {{b200: 12}}, deepseek: {{b200: 8}}, glm: {{h200: 7}}, flash: {{h200: 3}}, qwen: {{gaming: 10}}, oss: {{gaming: 3}}}}, out = {{AIS, KEPT, lines: {{}}, start: lines}};
+for (const [k, l] of Object.entries(lines)) out.lines[k] = {{reads: reads(AIS[k], 1), by: [1, 4, 16, 64, 256].map((n) => line(AIS[k], many(l), city, n)),
+  lends: many(l).map((m) => m.lends), near: line(AIS[k], many(l), PLACES.room, 1).each, far: line(AIS[k], many(l), PLACES.world, 1).each,
+  few: line(AIS[k], many(l).slice(0, Math.ceil((AIS[k].experts + AIS[k].rest) / many(l)[0].lends) - 1), city, 1)}};
+const v4 = {{active: 13e9, chosen: [6, 256], layers: 43, state: 0.1126, pieces: [3, ...Array(40).fill(1)], wide: 16384, drafts: true, experts: 148, rest: 6.6}};
+// a layer of 3.569 GB, of which a word reads 0.227, on an M5: 166 GB/s seen for one word, 4.2 TFLOPS
+const x = (3.569 - 0.227) / (1 - 6 / 256), one = {{active: 13e9 / 43, chosen: [6, 256], experts: x, rest: 0.227 - x * 6 / 256}};
+out.m5 = Object.fromEntries({json.dumps([int(n) for n in json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]])}.map((n) => [n, takes(one, {{gbs: 166 / 0.7, tf: 4.2}}, n)]));
+out.lampas = line(AIS.deepseek, many({{gpu: 11}}), {{ms: 12.6, gbit: 1}}, 1).each; out.shard = line(v4, many({{gaming: 6}}), {{ms: 10, gbit: 1}}, 1).each;
+console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
+
+
+def test_simulation():
+    """The page /simulation counts with the published files, holds the models it says, and docs/SIMULATION.md quotes it."""
+    ladder = next(m for m in json.loads((ROOT / "mission/ladder.json").read_text()) if m["name"] == "Qwen3.5 397B")["files"][0]["prof"]
+    for k, prof in {**{k: giants()[f] for k, f in FILES.items()}, "flash": giants()[FLASH], "qwen": ladder}.items():
+        ai, gb = SPEED["AIS"][k], 1.048576e-3
+        edges = [0, *(i for i in range(1, prof["n_layer"]) if prof["cuts"][i]), prof["n_layer"]]
+        assert ai["pieces"] == [b - a for a, b in itertools.pairwise(edges)], k
+        for said, real in ((ai["experts"] + ai["rest"], (sum(prof["layer_mib"]) + prof["embed_mib"] + prof["head_mib"]) * gb), (SPEED["lines"][k]["reads"], sum(prof["reads_mib"]) * gb),
+                           (ai["state"], sum(prof["ctx_mib"]) / prof["n_seq"] * gb), (ai["wide"], statistics.median(sum(p[1] for p in c) for c in prof["cuts"] if c))):
+            assert abs(said / real - 1) < 0.015, (k, said, real)
+    doc, readme, guide = ((ROOT / p).read_text() for p in ("docs/SIMULATION.md", "README.md", "JUDGES.md"))
+    for k, r in SPEED["lines"].items():
+        ai, by = SPEED["AIS"][k], r["by"]
+        for one in by:
+            assert sum(one["layers"]) == ai["layers"] and sum(ai["pieces"]) == ai["layers"]
+            for n, lends in zip(one["layers"], r["lends"], strict=True):  # the layers and everyone's conversation fit
+                assert n * (ai["experts"] + ai["rest"] + ai["state"] * one["served"]) / ai["layers"] <= lends * 1.0001, k
+            assert one["pass"] >= sum(one["stages"]) and one["together"] <= one["served"]
+        assert r["few"] is None, f"{k} fits in fewer GB than it weighs"
+        assert all(a["each"] >= b["each"] * 0.999 and a["all"] <= b["all"] * 1.001 for a, b in itertools.pairwise(by)), k  # a crowd slows each person, not the line
+        assert r["near"] > by[0]["each"] > r["far"], k
+        day = by[2]["all"] * 1000 * 86400 * SPEED["KEPT"] / 1e9
+        speed = [f"{v:.0f}" if v >= 10 else f"{v:.1f}" for v in (by[0]["each"], by[2]["each"], by[2]["all"])]
+        (kind, n), = SPEED["start"][k].items()
+        name = {"b200": "NVIDIA B200", "h200": "NVIDIA H200", "gaming": "RTX 5090"}[kind]
+        assert re.search(rf"^\| {re.escape(ai['name'])}[^|]*\| {n} {name} \| {' [|] '.join(speed)} \| {day:.1f} billion \|$", doc, re.M), (k, speed, f"{day:.1f}")
+        assert re.search(rf"^\| {re.escape(ai['name'])} \|[^|]*\| {n} {name} \| {speed[1]} tokens/s \| {day:.1f} billion", readme, re.M), k
+        assert f"{k}: {{{kind}: {n}}}" in (SITE / "simulation.js").read_text(), k  # the page begins with the same line
+        if k == "deepseek":
+            assert f"DeepSeek V4 Pro on {n} {name} in one city, {speed[1]} tokens per second for each of 16 people at once; a thousand such lines, {day:.1f} billion" in guide
+            assert f"A line of {n} {name} in one city would write DeepSeek V4 Pro at {speed[1]} tokens per second for each of 16" in (ROOT / "docs/PROPOSAL.md").read_text()
+    timed = json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]
+    assert all(abs(SPEED["m5"][n] / ms - 1) < 0.25 for n, ms in timed.items() if n != "1") and f"| {timed['1']:.1f} ms | {SPEED['m5']['1']:.1f} ms |" in doc
+    assert f"| 17.8 tokens/s | {SPEED['lampas']:.0f} |" in doc and f"| 30 tokens/s | {SPEED['shard']:.0f} |" in doc
+    page = (SITE / "simulation/index.html").read_text()
+    assert "Calculated, not measured: no AI runs on this page." in page and 'href="/speed.js"' in page and 'href="/giants.js"' in page
+
+
 def test_giants_doc():
     lends = {"studio": 460, "mini": 115, "gpu": 88, "gaming": 29}  # site/public/giants.js
     p = giants()[FLASH]
@@ -157,7 +211,10 @@ def test_giants_doc():
         assert f"[{m['name']}](" in GIANTS and re.search(rf"\| {m['size']:,} GB \| {m['read']:.0f} GB \| {m['layers']} \|", GIANTS), k
     for i, kind in enumerate(("studio", "mini", "gpu", "gaming")):
         row = [r for r in GIANTS.splitlines() if r.startswith("| ") and "GB/s |" in r][i]
-        assert row.endswith("| " + " | ".join(str(m["need"][kind]) for m in M.values()) + f" | {in_line(giants()[FLASH], lends[kind]) or 'too small'} |"), row
+        need = {k: M[k]["need"][kind] if in_line(giants()[f], lends[kind]) else "too small" for k, f in FILES.items()}
+        if kind == "gaming":
+            need["deepseek"] = f"{(M['deepseek']['layers'] - 3 + 1) // 2} and a larger one"  # its first three layers go together
+        assert row.endswith("| " + " | ".join(str(n) for n in need.values()) + f" | {in_line(giants()[FLASH], lends[kind]) or 'too small'} |"), (need, row)
     rows = re.findall(r"^\| ([\d,]+) \| (.+?) \| ([\d,]+) \| ([\d,]+) \| ([\d.]+) (million|billion) \| ([\d.]+) \| ([\d.]+) \|$", GIANTS, re.M)
     assert len(rows) == 12
     for n, name, lines, people, tokens, unit, full, alone in rows:
@@ -168,6 +225,6 @@ def test_giants_doc():
 
 
 if __name__ == "__main__":
-    for test in (test_model, test_page, test_game, test_steps, test_place, test_land, test_giants_doc):
+    for test in (test_model, test_page, test_simulation, test_game, test_steps, test_place, test_land, test_giants_doc):
         test()
         print("ok", test.__name__)

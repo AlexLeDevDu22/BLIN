@@ -6,16 +6,32 @@
 [![Bittensor testnet, NetUID 733](https://img.shields.io/badge/Bittensor%20testnet-NetUID%20733-1f6feb)](https://blin.garinio.com/network)
 [![MIT](https://img.shields.io/badge/license-MIT-1f6feb)](LICENSE)
 
-**[For judges](JUDGES.md)** | **[The network, live](https://blin.garinio.com/network)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
+**[For judges](JUDGES.md)** | **[Simulation: build a line](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
 **[Market and go-to-market](docs/PROPOSAL.md#5-market-and-go-to-market)** | **[Join with your machine](#join-the-test-network)**
 
 The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is a Bittensor subnet that cuts such a
 model by layers. Each machine holds a part, a few of them answer together over the internet, and each earns for the layers it computes, **once validators have computed
-some of its work again**. The whole mechanism runs on the testnet today, with a small model; the giants are the next step.
+some of its work again**. The whole mechanism runs on the testnet today, [live](https://blin.garinio.com/network), with a small model; the giants are the next step.
 
 Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon), **Track 1: Build a Subnet**.
 
 [![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
+
+## What a line would give
+
+**[Build your own line](https://blin.garinio.com/simulation/)**: pick the AI, the machines, how far apart they are and how many people ask at once, and watch the words come at that speed.
+
+| Open model | Parameters | One line of machines | Each of 16 people at once | 1,000 such lines, a day |
+|---|---|---|---:|---:|
+| Kimi K3.1 Pro | 2.78 trillion | 12 NVIDIA B200 | 9.1 tokens/s | 8.8 billion tokens |
+| DeepSeek V4 Pro | 1.6 trillion | 8 NVIDIA B200 | 25 tokens/s | 24.2 billion |
+| GLM 5.3 | 753 billion | 7 NVIDIA H200 | 19 tokens/s | 18.6 billion |
+| DeepSeek V4.1 Flash | 748 billion | 3 NVIDIA H200 | 31 tokens/s | 29.9 billion |
+| Qwen3.5 397B | 397 billion | 10 RTX 5090 | 26 tokens/s | 25.5 billion |
+| gpt-oss 120B | 117 billion | 3 RTX 5090 | 38 tokens/s | 36.5 billion |
+
+Machines in the same city. **Calculated, not measured**: no giant has answered on BLIN yet. The time of a layer follows the ones we timed at their true size, and for one person two real lines built by other teams
+are faster than what we count. People read about 5 tokens per second. The formula and its limits: [docs/SIMULATION.md](docs/SIMULATION.md).
 
 ## Do not believe us: compute it again
 
@@ -53,7 +69,7 @@ refused, adds up the counters below, and reads on chain who writes the weights. 
 | GLM 5.3         | 753 billion   | 803 GB   | 2 workstations of 512 GB, or 10 GPUs of 96 GB |
 
 With 10,000 machines, the network would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
-tokens a day. This is a simulation, with its assumptions and its limits: [docs/GIANTS.md](docs/GIANTS.md).
+tokens a day. This is a simulation with more modest machines, its assumptions and its limits: [docs/GIANTS.md](docs/GIANTS.md).
 
 ## How it works
 
@@ -163,6 +179,7 @@ A validator can already run several, one for each model it serves: [docs/ARCHITE
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | [PROPOSAL.md](docs/PROPOSAL.md)           | the project in short: solution, architecture, what we build on, Bittensor, roadmap                                   |
 | [MODELS.md](docs/MODELS.md)               | the open models that BLIN can serve, counted on Hugging Face                                                         |
+| [SIMULATION.md](docs/SIMULATION.md)       | how fast a line of your choice would answer: the formula, compared with real measures                                |
 | [GIANTS.md](docs/GIANTS.md)               | the largest open models: machines needed, what a network gives, the formula                                          |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md)   | how it works, and why                                                                                                |
 | [INCENTIVE.md](docs/INCENTIVE.md)         | what is paid, every attack we know, and its defence                                                                  |
@@ -216,8 +233,8 @@ Each simulated device is a container with its own CPU share, memory and network 
 ([docker/compose.yml](docker/compose.yml)): a workstation, a GPU server, a server without a GPU, a mini PC, an old PC
 and an old server, ten times slower than the first. Every device finds the validator on chain, as a real one would. On a fanless laptop,
 `BLIN_SIM_SCALE=4 scripts/demo.sh up` makes every device 4 times slower, which keeps it cool longer.
-On a Mac, `demo.sh` also lends the Mac's GPU to the simulated devices, which Docker cannot do: about 50
-tokens per second on a MacBook Air instead of 21 (`BLIN_ENGINE=off scripts/demo.sh up` to do without).
+On a Mac, `demo.sh` also lends the Mac's GPU to the simulated devices, which Docker cannot do
+(`BLIN_ENGINE=off scripts/demo.sh up` to do without).
 
 **Your own programs** can use the network too: it speaks the language of OpenAI's API, so most software that lets you
 choose an address works as it is.

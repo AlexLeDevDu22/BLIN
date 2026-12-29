@@ -1,7 +1,8 @@
 # What each optimization brings
 
 BLIN was measured before the first optimization, then after each one: the same six devices, the same ten questions, the
-same model (Qwen3.5-0.8B, 8 bits). Each step keeps all those before it.
+same model (Qwen3.5-0.8B, 8 bits). Each step keeps all those before it. **What counts here is the gain of each step**: the speeds are those of small devices.
+How fast a giant would answer on large machines is calculated in [SIMULATION.md](SIMULATION.md): [build a line](https://blin.garinio.com/simulation/).
 
 ![Four curves, from the start to the last optimization](perf/curve.jpg)
 

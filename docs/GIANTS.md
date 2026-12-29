@@ -30,13 +30,15 @@ A machine lends nine tenths of its memory. A layer is not cut in two.
 | One kind of machine | Memory speed | Kimi K3.1 Pro | DeepSeek V4 Pro | GLM 5.3 | DeepSeek V4.1 Flash |
 |---|---|---|---|---|---|
 | 512 GB workstation (Mac Studio M5 Ultra) | 1,200 GB/s | 4 | 2 | 2 | 1 |
-| 128 GB AI mini PC (DGX Spark) | 273 GB/s | 16 | 8 | 8 | 3 |
+| 128 GB AI mini PC (DGX Spark) | 273 GB/s | 16 | 8 | 10 | 3 |
 | 96 GB GPU workstation (RTX PRO 6000) | 1,792 GB/s | 19 | 11 | 10 | 5 |
-| 32 GB gaming PC (RTX 5090) | 1,792 GB/s | 93 | 31 | 39 | too small |
+| 32 GB gaming PC (RTX 5090) | 1,792 GB/s | 93 | 29 and a larger one | too small | too small |
 
-DeepSeek V4.1 Flash is cut in nine places only, between groups of layers that share a memory: the largest group weighs 44 GB.
+Some layers cannot be separated: the first three of DeepSeek V4 Pro (42 GB), those of GLM 5.3 four by four (41 GB), and those of DeepSeek V4.1 Flash,
+which is cut in nine places only (the largest group weighs 44 GB).
 
 A real line mixes them. The planner gives each machine the layers that it can hold and compute in time.
+**[Build your own line](https://blin.garinio.com/simulation/)** and see how fast it would answer ([SIMULATION.md](SIMULATION.md)).
 
 ## What a network gives
 

@@ -21,7 +21,8 @@ loads only the layers its memory allows; a few of them form a *line* that holds 
 internet: 4 workstations of 512 GB for Kimi K3.1 Pro, or 19 GPUs of 96 GB. Thousands of machines make thousands of lines. Miners are
 paid for the work a validator has checked, not for the hardware they declare.
 
-With 10,000 machines, BLIN would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
+A line of 8 NVIDIA B200 in one city would write DeepSeek V4 Pro at 25 tokens per second for each of 16 people at once. This is calculated: [try other
+machines and models](https://blin.garinio.com/simulation/), [how we count](SIMULATION.md). With 10,000 more modest machines, BLIN would keep 1,025 copies of Kimi K3.1 Pro awake, answer 22,500 people at once and write 1.7 billion
 tokens a day. This is a simulation: [GIANTS.md](GIANTS.md) gives its assumptions and its limits. What runs today is the method, on a small
 model.
 
@@ -83,14 +84,14 @@ Research and projects we learned from. We use their ideas, not their code:
 
 ### What it gives
 
-Six simulated devices running the real engine, before and after nine optimizations:
+Nine optimizations, measured on the same six simulated devices running the real engine:
 
-| | Start | Now |
-|---|---:|---:|
-| One user, tokens per second | 9.5 | 27.0 |
-| Every place taken, tokens per second in all | 56 | 147 |
-| First word of an answer to 500 words | 4.07 s | 0.87 s |
-| First word of the next question of a chat | 2.58 s | 0.18 s |
+| | Gain |
+|---|---:|
+| Words per second, for one user | 2.8 times |
+| Words per second, every place taken | 2.6 times |
+| First word of an answer to 500 words | 4.7 times sooner |
+| First word of the next question of a chat | 14 times sooner |
 
 The nine, one by one: planner, CPU kernels, MTP speculation, prompt lookup, adaptive draft length, int8 on the wire, chunked
 prefill, continuous batching, conversation cache. Direct links between machines came after. Details: [ARCHITECTURE.md](ARCHITECTURE.md),

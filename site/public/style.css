@@ -131,6 +131,7 @@ footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }
   dl { gap: 10px 26px; } dd { font-size: 30px; }
   .pin { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
 }
+@media (max-width: 480px) { header nav { gap: 14px; font-size: 17px; } header nav a[href$=".mp4"] { display: none; } }  /* the film has its button below */
 @media (max-width: 350px) { .brand { gap: 8px; font-size: 21px; } header nav { gap: 14px; } }
 @media (max-height: 740px) { #install .pin { gap: 10px; padding: 72px var(--side) 20px; } #install h2 { font-size: 40px; } #install .get { gap: 12px; } #install h3 { margin-bottom: 6px; } #install footer { margin-top: 0; } }
 @media (max-height: 560px) { .pin { padding-top: 64px; } h2 { font-size: 40px; } }
