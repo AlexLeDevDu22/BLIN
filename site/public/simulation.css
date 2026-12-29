@@ -26,17 +26,17 @@ legend { padding: 0; margin-bottom: 6px; font: 700 19px/1.2 var(--sign); color: 
 #answer { height: 4.2em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.4; color: var(--text); mask: linear-gradient(transparent, #000 60%); }
 #network { font-size: clamp(17px, 1.45vw, 22px); line-height: 1.3; color: var(--muted); } #network b { color: var(--ivory); }
 figure { min-width: 0; } figure canvas { display: block; width: 100%; } figcaption { color: var(--muted); font-size: 15px; }
-#crowd { flex: 1; min-height: 130px; display: flex; flex-direction: column; gap: 4px; } #crowd canvas { flex: 1; min-height: 0; height: 0; }
-#trip canvas { height: clamp(92px, 15vh, 150px); }
+#crowd { flex: 1; min-height: 136px; display: flex; align-items: end; } #crowd canvas { position: absolute; inset: -80px 0 0; height: calc(100% + 80px); z-index: -1; pointer-events: none; }
+#total b, #o-people { text-shadow: 0 0 44px #EDBE4F59; } #network, #each, #answer, #trip figcaption, #crowd figcaption { text-shadow: 0 0 10px var(--deep), 0 0 4px var(--deep); }
+#trip canvas { height: clamp(110px, 19vh, 200px); }
 #trip figcaption { display: grid; grid-template-columns: 1fr auto; gap: 2px 20px; margin-bottom: 10px; } #trip h2 { font-size: clamp(20px, 1.75vw, 28px); max-width: none; line-height: 1.2; }
 #hint { grid-column: 1 / -1; line-height: 1.4; }
 #back { grid-area: 1 / 2; align-self: center; padding: 3px 14px; border-radius: 8px; background: var(--gold); color: var(--ink); font: 700 16px/1.4 var(--sign); } #back:hover { background: #F8D683; }
-#kinds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px 8px; }
-.kind { display: flex; align-items: center; background: #0D1B2F; border-radius: 9px; color: var(--muted); padding-left: 9px; } .kind.in { background: #1B304E; color: var(--ivory); }
-.kind span { flex: 1; font: 700 clamp(14px, 1.15vw, 17px)/1.15 var(--sign); white-space: nowrap; } .kind small { display: block; font: 500 12px/1.2 var(--body); color: var(--muted); }
-.kind button { width: clamp(26px, 2.3vw, 36px); height: 38px; font: 700 21px/1 var(--sign); color: var(--ivory); border-radius: 9px; } .kind button:hover:enabled { background: #2B4569; } .kind button:disabled { opacity: .3; cursor: default; }
-.kind output { min-width: 1.3em; text-align: center; font: 700 18px/1 var(--sign); }
-#result.short #total b { color: #3A5478; } #result.short :is(#answer, #crowd) { visibility: hidden; }
+#kinds { display: flex; flex-wrap: wrap; gap: 0 clamp(12px, 1.5vw, 26px); }
+.kind { display: flex; align-items: center; color: var(--muted); font: 700 clamp(15px, 1.15vw, 18px)/1 var(--sign); white-space: nowrap; } .kind.in { color: var(--gold); }
+.kind:not(.in) :is(output, button:first-of-type) { display: none; } .kind output { min-width: 1.4em; text-align: center; font-size: 1.25em; }
+.kind button { width: 34px; height: 34px; font: 700 21px/1 var(--sign); color: var(--ivory); border-radius: 50%; } .kind button:hover:enabled { background: #EDBE4F33; } .kind button:disabled { opacity: .3; cursor: default; }
+#result.short #total b { color: #3A5478; } #result.short #answer { visibility: hidden; }
 
 @media (min-width: 1241px) { body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: max(100svh, 690px); } }
 @media (max-width: 1240px) {
@@ -44,6 +44,6 @@ figure { min-width: 0; } figure canvas { display: block; width: 100%; } figcapti
   .slide { order: 1; } #ais { order: 2; } #speed { order: 3; } #network { order: 4; } #crowd { order: 5; } #trip { order: 6; } #kinds { order: 7; } .note { order: 8; }
   #ais legend { display: none; } #ais div { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side) 3px; }
   #ais label { flex: none; flex-direction: column; align-items: start; gap: 0; margin: 0; padding: 6px 12px; background: #0D1B2F; } #ais label:has(:checked) { box-shadow: inset 0 -3px var(--gold); }
-  #crowd canvas { flex: none; height: 190px; } #speed { grid-template-columns: minmax(0, 1fr); gap: 14px; } #one { justify-self: start; }
-  #kinds { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } .kind button { width: 40px; height: 44px; }
+  #crowd { position: relative; height: 300px; } #crowd canvas { inset: 0 auto auto calc(-1 * var(--side)); width: 100vw; height: 100%; } #speed { grid-template-columns: minmax(0, 1fr); gap: 14px; } #one { justify-self: start; }
+  .kind button { width: 44px; height: 44px; }
 }

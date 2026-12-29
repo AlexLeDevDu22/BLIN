@@ -1,5 +1,6 @@
 // The page /simulation: an AI and a crowd, the lines that the router makes for them, and what speed.js calculates. No AI runs: the words only show the speed.
 import {AIS, KEPT, KINDS, cut, network, piece, router} from "./speed.js";
+import {galaxy} from "./galaxy.js";
 
 const $ = (id) => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
@@ -32,7 +33,7 @@ for (const [k, ai] of Object.entries(AIS).sort(([, a], [, b]) => b.params - a.pa
 }
 const rows = Object.entries(KINDS).map(([k, m]) => {
   const n = make("output"), step = (d, text) => make("button", {type: "button", textContent: text, ariaLabel: `${d > 0 ? "Add" : "Remove"} one ${m.name}`, onclick: () => { now.own ??= {...chosen}; now.own[k] = (now.own[k] ?? 0) + d; show(); }});
-  const less = step(-1, "−"), more = step(1, "+"), row = make("div", {className: "kind"}, make("span", {}, m.name.replace("NVIDIA ", ""), make("small", {textContent: `${m.gb} GB`})), less, n, more);
+  const less = step(-1, "−"), more = step(1, "+"), row = make("div", {className: "kind", title: `${m.gb} GB of memory`}, make("span", {}, m.name.replace("NVIDIA ", "")), less, n, more);
   $("kinds").append(row); return {k, n, less, more, row};
 });
 $("people").oninput = (e) => { const n = 10 ** +e.target.value; now.people = +n.toPrecision(n < 100 ? 1 + (n >= 10) : 2); show(); };
@@ -56,7 +57,7 @@ function show() {
     $("each").replaceChildren(make("b", {textContent: `${said(got.each)} tokens per second`}), " for each person");
     $("network").replaceChildren(make("b", {textContent: plural(now.people, "person", "people")}), " answered at once by ", make("b", {textContent: plural(got.lines, "line")}), ", ", make("b", {textContent: plural(got.machines, "machine")}), ". ", make("b", {textContent: large(got.total * 86400 * KEPT)}), " tokens a day.");
   } else { $("each").replaceChildren("No answer"); $("network").textContent = "This line does not hold the AI: it cannot answer."; }
-  people(); size(); if (calm) { shown = got?.total ?? 0; count(0); $("answer").textContent = got ? TEXT : ""; draw(0); }
+  people(); size(); if (calm) { shown = got?.total ?? 0; count(0); $("answer").textContent = got ? TEXT : ""; draw(0); stars(9000, 1); }
 }
 /** What the visitor's line changes, next to the router's. */
 function compare(ai, has, router) {
@@ -79,60 +80,43 @@ function write(dt) {
   for (; owed >= 1; owed--) { answer.append(written && written % TOKENS.length === 0 ? " " : "", TOKENS[written++ % TOKENS.length]); while (answer.childNodes.length > 260) answer.firstChild.remove(); }
 }
 
-// ---- everyone's answers, small, at the same speed: each token is a dash. Only the new ones are drawn
-const all = $("crowd").querySelector("canvas"), dashes = all.getContext("2d"), LONG = 150;  // tokens of an answer
-let cells = [], grid = {};
+// ---- everyone: a light for each person, behind the page
+const sky = $("crowd").querySelector("canvas"), crowd = galaxy(sky, calm);
 function people() {
-  const w = all.clientWidth, h = all.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2); let n = got ? Math.min(now.people, Math.floor(w * h / 760)) : 0;
-  all.width = w * dpr; all.height = h * dpr; dashes.setTransform(dpr, 0, 0, dpr, 0, 0); if (!n) { cells = []; $("everyone").textContent = ""; return; }
-  let cols = Math.min(n, Math.max(1, Math.round(Math.sqrt(n * w / h / 1.5)))); if (n < now.people) n = cols * Math.floor(n / cols);
-  const lines = Math.ceil(n / cols), cw = Math.min(w / cols, 260), ch = Math.min(h / lines, 150), gap = Math.min(14, cw * 0.16), pad = Math.min(10, cw * 0.09);
-  const row = Math.max(1.8, Math.min(8, (ch - gap - pad * 2) / Math.ceil(Math.sqrt(LONG * 5 * (ch - gap) / (cw - gap) / 2)))); grid = {row, thick: Math.max(1, row * 0.42), one: Math.max(1.4, (cw - gap - pad * 2) * Math.floor((ch - gap - pad * 2) / row) / LONG * 0.92)};
-  const fit = Math.min(LONG, 0.95 * Math.floor((ch - gap - pad * 2) / row) * (cw - gap - pad * 2) / grid.one / 0.9), old = cells;
-  cells = [...Array(n).keys()].map((i) => ({x: i % cols * cw + pad, y: Math.floor(i / cols) * ch + pad, w: cw - gap - pad * 2, h: ch - gap - pad * 2, pad, n: 0, to: old[i]?.to < fit ? old[i].to : (i * 0.618 % 1) * fit, at: 0, r: 0}));
-  cells.forEach(page); for (const c of cells) while (c.n < Math.floor(c.to)) { const n = c.n; dash(c); if (c.n <= n) break; }
-  $("everyone").textContent = now.people === 1 ? "The page of the one person who asks, written at its true speed." : `Each page is a person, answered at the true speed.${n < now.people ? ` ${whole(n)} of the ${whole(now.people)} fit here.` : ""}`;
+  crowd?.set(got ? now.people : 0, got ? now.people / got.lines : 1);
+  $("everyone").textContent = !got || !crowd ? "" : now.people === 1 ? "This light is the one person who asks." : got.lines === 1 ? "Each light is a person. One line answers them all." : "Each light is a person. Each cluster is a line of machines.";
 }
-function page(c) { dashes.clearRect(c.x - c.pad - 0.5, c.y - c.pad - 0.5, c.w + c.pad * 2 + 1, c.h + c.pad * 2 + 1); dashes.fillStyle = c === cells[0] ? "#33301F" : "#101E33"; dashes.beginPath(); dashes.roundRect(c.x - c.pad, c.y - c.pad, c.w + c.pad * 2, c.h + c.pad * 2, Math.min(7, c.pad)); dashes.fill(); }
-const width = (n) => grid.one * (0.45 + 0.9 * (Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1));
-function dash(c) {
-  const w = Math.min(width(c.n), c.w); if (c.at + w > c.w) { c.at = 0; c.r++; }
-  if ((c.r + 1) * grid.row > c.h + 0.5 || c.n >= LONG) { page(c); c.r = c.at = c.n = 0; c.to %= 1; return; }
-  dashes.fillStyle = c === cells[0] ? "#EDBE4F" : "#8FA5C2"; dashes.fillRect(c.x + c.at, c.y + c.r * grid.row, Math.max(0.8, w - grid.thick * 0.7), grid.thick); c.at += w; c.n++;
-}
-function everyone(dt) { for (const c of cells) { c.to += dt * got.each; while (c.n < Math.floor(c.to)) { const n = c.n; dash(c); if (c.n <= n) break; } } }
+function stars(t, dt) { if (!crowd) return; const a = sky.getBoundingClientRect(), b = $("crowd").getBoundingClientRect(); crowd.draw(t, dt, {x: b.x - a.x + b.width / 2, y: b.y - a.y + b.height * 0.46, half: Math.min(b.width * 0.56, b.height * 1.9), high: b.y - a.y, low: b.y - a.y + b.height - 24}); }
 
-// ---- the line: the AI is a row of layers, each machine holds some of them, and a wave of light is the words that cross them all
-const LOOP = 5200, WAKE = 0.13;  // ms that a wave takes to cross the drawing; the part of it that it leaves lit
+// ---- the line: each layer is a sheet of glass, each machine holds some of them, and the words are a light that goes through them all
+const LOOP = 5200, WAKE = 0.16, DYE = [[255, 143, 84], [240, 120, 170], [160, 125, 250], [79, 189, 247]];  // ms that a light takes to cross the drawing; the part of it that it leaves lit; the colours along the line
 const canvas = $("trip").querySelector("canvas"), g = canvas.getContext("2d"), sign = getComputedStyle(document.documentElement).getPropertyValue("--sign");
-let boxes = [], bars = [], still = null, tall = 0;
+let boxes = [], sheets = [], still = null, bright = null, tall = 0, lean = 0;
+const dye = (k) => { const x = Math.min(0.999, k) * (DYE.length - 1), i = Math.floor(x); return DYE[i].map((v, c) => Math.round(v + (DYE[i + 1][c] - v) * (x - i))); };
+const wave = (x, t) => tall / 2 + 12 + Math.sin(x / 95 - t / 900) * tall * 0.09;
+function sheet(c, {x, w}) { c.beginPath(); c.moveTo(x, lean + 4); c.lineTo(x + w, 4); c.lineTo(x + w, tall - lean); c.lineTo(x, tall); c.closePath(); }
+function layer(paint) { const e = make("canvas", {width: canvas.width, height: canvas.height}), c = e.getContext("2d"); c.scale(canvas.width / canvas.clientWidth, canvas.width / canvas.clientWidth); paint(c); return e; }
 function size() {
-  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), n = kinds.length; canvas.width = w * dpr; canvas.height = h * dpr; boxes = []; bars = []; tall = h - 28;
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), n = kinds.length; canvas.width = w * dpr; canvas.height = h * dpr; boxes = []; sheets = []; tall = h - 26; lean = tall * 0.2; still = null; if (!w || !h || !n) return;
   const ai = AIS[now.ai], layers = got?.layers ?? kinds.map((k) => Math.max(1, Math.min(ai.layers, Math.floor(KINDS[k].lends / ((ai.experts + ai.rest) / ai.layers))))), sum = got ? ai.layers : Math.max(ai.layers, layers.reduce((s, x) => s + x, 0));
-  const gap = n > 1 ? Math.min(30, w * 0.24 / (n - 1)) : 0, edge = Math.min(9, w / n * 0.1), one = (w - gap * (n - 1) - edge * 2 * n) / sum; let x = 0;
-  kinds.forEach((k, i) => {
-    const b = {k, x, w: layers[i] * one + edge * 2, layers: layers[i]}; boxes.push(b);
-    for (let l = 0; l < layers[i]; l++) bars.push({x: x + edge + l * one + one * 0.16, w: Math.max(1, one * 0.68)});
-    x += b.w + gap;
-  });
-  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h); g.textAlign = "center"; g.lineWidth = 1;
-  boxes.forEach((b, i) => {
-    const next = boxes[i + 1]; if (next) { g.fillStyle = "#2B4569"; g.fillRect(b.x + b.w, tall / 2 - 1, next.x - b.x - b.w, 2); }
-    g.fillStyle = "#0F1D31"; g.strokeStyle = "#2B4569"; g.beginPath(); g.roundRect(b.x + 0.5, 0.5, b.w - 1, tall - 1, Math.min(10, b.w / 4)); g.fill(); g.stroke();
-  });
-  g.fillStyle = got ? "#34557F" : "#22344E"; for (const b of bars) g.fillRect(b.x, 12, b.w, tall - 24);
-  g.font = `700 15px ${sign}`; g.fillStyle = "#A9B9CE"; const word = boxes[0]?.w > 74 ? " layers" : "";
-  if (got && n < 30) for (const b of boxes) g.fillText(b.layers + word, b.x + b.w / 2, h - 7);
-  still = make("canvas", {width: canvas.width, height: canvas.height}); if (still.width && still.height) still.getContext("2d").drawImage(canvas, 0, 0);
+  const gap = n > 1 ? Math.min(34, w * 0.3 / (n - 1)) : 0, one = (w - gap * (n - 1)) / (sum + n * 0.6); let x = 0;
+  layers.forEach((many, i) => { boxes.push({x, w: (many + 0.6) * one, layers: many}); for (let l = 0; l < many; l++) sheets.push({x: x + l * one, w: Math.max(2, one * 1.5), c: dye(x / w + l * one / w), first: l === 0}); x += (many + 0.6) * one + gap; });
+  const glass = (c, top, low, edge) => { for (const s of sheets) { const f = c.createLinearGradient(0, 0, 0, tall), rgb = s.c.join(); f.addColorStop(0, `rgba(${rgb},${top})`); f.addColorStop(1, `rgba(${rgb},${low})`); c.fillStyle = f; sheet(c, s); c.fill(); c.strokeStyle = `rgba(${rgb},${edge})`; c.lineWidth = 1; c.stroke(); } };
+  still = layer((c) => { if (got) glass(c, 0.34, 0.06, 0.55); else glass(c, 0.1, 0.02, 0.2); c.font = `700 14px ${sign}`; c.fillStyle = "#A9B9CE"; c.textAlign = "center"; if (got && n < 30) for (const b of boxes) c.fillText(b.layers + (b.w > 74 ? " layers" : ""), b.x + b.w / 2, h - 5); });
+  bright = layer((c) => glass(c, 0.95, 0.5, 1));
 }
 function draw(t) {
-  const w = canvas.clientWidth, h = canvas.clientHeight; if (!still?.width || !still.height) return;
-  g.clearRect(0, 0, w, h); g.drawImage(still, 0, 0, w, h); if (!got || calm) return;
-  const waves = Math.max(1, Math.min(4, kinds.length, Math.round(got.pass / got.slowest)));
+  const w = canvas.clientWidth, h = canvas.clientHeight, d = canvas.width / w; g.setTransform(d, 0, 0, d, 0, 0); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, w, h); if (!still) return;
+  g.drawImage(still, 0, 0, w, h); if (!got || calm) return;
+  const waves = Math.max(1, Math.min(3, kinds.length, Math.round(got.pass / got.slowest))); g.globalCompositeOperation = "lighter"; g.lineCap = "round";
   for (let i = 0; i < waves; i++) {
     const head = ((t / LOOP + i / waves) % 1) * (1 + WAKE) * w, lit = (x) => { const back = (head - x) / (WAKE * w); return back < 0 || back > 1 ? 0 : (1 - back) ** 2; };
-    for (const b of bars) { const a = lit(b.x); if (a > 0.01) { g.globalAlpha = a; g.fillStyle = "#EDBE4F"; g.fillRect(b.x, 12, b.w, tall - 24); } }
-    boxes.forEach((b, j) => { const next = boxes[j + 1], a = next && lit(b.x + b.w); if (a > 0.01) { g.globalAlpha = a; g.fillStyle = "#F8D683"; g.fillRect(b.x + b.w, tall / 2 - 1.5, Math.min(next.x, head) - b.x - b.w, 3); } });
+    for (const s of sheets) { const a = lit(s.x); if (a > 0.02) { g.globalAlpha = a * 0.6; g.drawImage(bright, s.x * d, 0, s.w * d, canvas.height, s.x, 0, s.w, h); } }
+    for (let j = 0; j < 26; j++) {  // the thread of light, that thins out behind
+      const x1 = head - j * WAKE * w / 26, x0 = x1 - WAKE * w / 26, a = (1 - j / 26) ** 1.6; if (x0 > w || x1 < 0) continue;
+      for (const [wide, much] of [[16, 0.1], [7, 0.25], [2.4, 1]]) { g.globalAlpha = a * much; g.strokeStyle = wide < 3 ? "#FFF3D6" : "#EDBE4F"; g.lineWidth = wide * (0.4 + 0.6 * a); g.beginPath(); g.moveTo(x0, wave(x0, t)); g.lineTo(x1, wave(x1, t)); g.stroke(); }
+    }
+    const y = wave(head, t), halo = g.createRadialGradient(head, y, 0, head, y, 44); halo.addColorStop(0, "rgba(255,226,150,.9)"); halo.addColorStop(0.2, "rgba(237,190,79,.35)"); halo.addColorStop(1, "rgba(237,190,79,0)"); g.globalAlpha = 1; g.fillStyle = halo; g.fillRect(head - 44, y - 44, 88, 88);
   }
   g.globalAlpha = 1;
 }
@@ -140,8 +124,8 @@ function draw(t) {
 let last = 0;
 function tick(t) {
   const dt = Math.min(0.25, (t - last) / 1000); last = t; count(dt);
-  if (got) { write(dt); everyone(dt); } draw(t); requestAnimationFrame(tick);
+  if (got) write(dt); stars(t, dt); draw(t); requestAnimationFrame(tick);
 }
-new ResizeObserver(() => { people(); size(); if (calm) draw(0); }).observe($("result"));
+new ResizeObserver(() => { size(); if (calm) { draw(0); stars(9000, 1); } }).observe($("result"));
 show(); ais.scrollLeft = document.querySelector("#ais :checked").parentNode.offsetLeft - 20;  // on a phone, the AIs are a row that scrolls
 if (!calm) requestAnimationFrame(tick);
