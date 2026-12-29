@@ -5,6 +5,12 @@
 [![tests](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml)
 [![Bittensor testnet, NetUID 733](https://img.shields.io/badge/Bittensor%20testnet-NetUID%20733-1f6feb)](https://blin.garinio.com/network)
 [![MIT](https://img.shields.io/badge/license-MIT-1f6feb)](LICENSE)
+[![Website](https://img.shields.io/badge/website-blin.garinio.com-EDBE4F)](https://blin.garinio.com)
+[![Simulation: build a line](https://img.shields.io/badge/simulation-build%20a%20line-EDBE4F)](https://blin.garinio.com/simulation/)
+[![Film, 4 min](https://img.shields.io/badge/film-4%20min-EDBE4F)](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)
+[![App Store](https://img.shields.io/badge/App%20Store-BLIN-0D96F6?logo=apple&logoColor=white)](https://apps.apple.com/app/blin-miner/id6849986822)
+[![254 of the 300 most downloaded open models can be cut](https://img.shields.io/badge/open%20models-254%20of%20300-2ea44f)](docs/MODELS.md)
+[![For judges](https://img.shields.io/badge/for%20judges-start%20here-2ea44f)](JUDGES.md)
 
 **[For judges](JUDGES.md)** | **[Simulation: build a line](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
 **[Market and go-to-market](docs/PROPOSAL.md#5-market-and-go-to-market)** | **[Join with your machine](#join-the-test-network)**
