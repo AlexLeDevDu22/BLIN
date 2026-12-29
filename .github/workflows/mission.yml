@@ -118,3 +118,14 @@ jobs:
           gh release view mission-kit >/dev/null 2>&1 || gh release create mission-kit --prerelease --title "Kit of a mission" \
             --notes "What a computer needs to lend its memory to BLIN for an hour, and to be left as it was: see mission/README.md."
           gh release upload mission-kit kits/* --clobber
+      - name: the command without the key, on a computer that has nothing of ours
+        run: |
+          docker run -d --name pc -v /goinfre ubuntu:22.04 sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y curl ca-certificates >/dev/null 2>&1
+            curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/mission/start.sh | sh -s nobody; sleep 300'
+          for _ in $(seq 90); do ! docker logs pc 2>&1 | grep -q "no answer from the pilot" || break; sleep 2; done
+          docker logs pc 2>&1 | grep "take the key out"
+          docker logs pc 2>&1 | grep -m1 "no answer from the pilot"
+          docker exec pc sh -c 'kill -TERM $(cat /goinfre/blin-mission-0/pid)'
+          for _ in $(seq 30); do sleep 1; left=$(docker exec pc ls -A /goinfre); [ -n "$left" ] || break; done
+          [ -z "$left" ] || { echo "WRONG: $left stays"; exit 1; }
+          echo "ok    it came from the internet, looked for the pilot, and left nothing"
