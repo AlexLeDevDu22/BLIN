@@ -193,6 +193,8 @@ class Exam:
             if len(v.router.workers) != seen:
                 seen, last = len(v.router.workers), time.time()
             await asyncio.sleep(0.2)
+        if len(v.router.workers) < n:
+            say("absent", here=[w.hotkey for w in v.router.workers])
         if not v.router.workers:
             raise RuntimeError("no machine reached the validator")
         self.step("load", "The validator cuts the model in parts and gives one to each machine, which downloads only that part.")

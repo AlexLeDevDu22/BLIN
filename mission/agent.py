@@ -143,7 +143,7 @@ class Child:
 
 
 class Agent:
-    def __init__(self, code: str, at: str | None, home: Path, base: int, label: str | None):
+    def __init__(self, code: str, at: str, home: Path, base: int, label: str | None):
         self.code, self.at, self.home, self.base, self.label = code, at, home, base, label
         self.id, self.seed = secrets.token_hex(4), secrets.token_bytes(32)
         from bittensor.wallet import Keypair
@@ -179,6 +179,16 @@ class Agent:
     def hear_tunnel(self, line: str):
         if m := re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line):
             self.public = m[0]
+
+    def dig(self, program: str):
+        """Cloudflare gives such an address for free, but not too many at a time to the same building: it is asked again."""
+        while not self.over and not self.public:
+            self.tunnel = Child([program, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.base + 1}"], self.hear_tunnel)
+            for _ in range(30):
+                time.sleep(1)
+                if self.public or self.over:
+                    return
+            self.quiet("tunnel")
 
     def quiet(self, *which: str):
         for name in which:
@@ -244,7 +254,7 @@ class Agent:
         elif op == "tell" and self.chief:
             self.chief.tell(o["what"])
         elif op == "tunnel" and not self.tunnel and (program := shutil.which("cloudflared", path=f"{Path(sys.argv[0]).parent.parent}/bin:{os.environ['PATH']}")):
-            self.tunnel = Child([program, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.base + 1}"], self.hear_tunnel)
+            threading.Thread(target=self.dig, args=(program,), daemon=True).start()
         elif op == "lend":
             self.quiet("chief")
             self.order = o
@@ -270,45 +280,31 @@ class Agent:
                 "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "speed": self.speed, "public": self.public, "done": self.done,
                 "port": self.base, "crashed": bool(self.chief and self.chief.p.poll()), "log": list(self.log)[-6:]}
 
-    def addresses(self) -> list[str]:
-        if self.at:
-            return [self.at]
-        try:
-            return wire.look_up(self.code)
-        except Exception as e:
-            self.why = "" if "404" in str(e) else f"{type(e).__name__}: {e}"
-            return []
-
     def talk(self):
         """Tells the pilot what it does and obeys, until it is over."""
-        where, known, orders = None, [], ThreadPoolExecutor(1)
+        there, orders = False, ThreadPoolExecutor(1)
         while not self.over:
-            if not where:
-                known = self.addresses()
-            for url in [where] if where else known:
-                some = []
-                while len(some) < min(len(self.said), 400) and sum(map(len, some)) < 3e6:
-                    some.append(self.said[len(some)])
-                try:
-                    told = wire.post(url, self.code, self.state() | {"said": some})
-                except Exception as e:
-                    where, self.why = None, f"the pilot does not answer ({type(e).__name__})"
-                    continue
+            some = []
+            while len(some) < min(len(self.said), 400) and sum(map(len, some)) < 3e6:
+                some.append(self.said[len(some)])
+            try:
+                told = wire.post(self.at, self.code, self.state() | {"said": some})
+            except Exception as e:
+                there, self.why = False, f"no answer from the pilot yet ({e})"
+            else:
                 for _ in some:
                     self.said.popleft()
-                if not where:
+                if not there:
                     self.why = ""
-                where, self.heard, self.news = url, time.time(), told.get("news", {})
+                there, self.heard, self.news = True, time.time(), told.get("news", {})
                 for o in told["orders"]:
                     if o["no"] > self.done:
                         self.done = o["no"]
                         orders.submit(self.safely, o) if o["op"] != "wipe" else self.obey(o)
-                break
-            since = time.time() - (self.heard or self.started)
-            if since > (LOST_S if self.heard else NEVER_S):
+            if time.time() - (self.heard or self.started) > (LOST_S if self.heard else NEVER_S):
                 self.over = True
-            time.sleep(RETRY if where else 3)
-        self.leave(where)
+            time.sleep(RETRY if there else 3)
+        self.leave(there)
 
     def safely(self, o: dict):
         try:
@@ -317,7 +313,7 @@ class Agent:
             self.why = f"{o['op']}: {type(e).__name__} {e}"
             self.speed = self.speed or (0 if o["op"] == "fetch" else None)
 
-    def leave(self, where: str | None):
+    def leave(self, there: bool):
         """Nothing stays: no program, no file. The folder that holds this very program goes with the rest."""
         self.doing = "removing BLIN"
         self.quiet("miner", "chief", "tunnel")
@@ -329,9 +325,9 @@ class Agent:
             time.sleep(0.5)
         left = sum(1 for _ in self.home.rglob("*")) + 1 if self.home.exists() else 0
         self.doing = "clean" if not left else f"{left} files could not be deleted in {self.home}"
-        for _ in range(3 if where else 0):
+        for _ in range(3 if there else 0):
             try:
-                wire.post(where, self.code, {"id": self.id, "key": self.key, "clean": not left, "doing": self.doing}, timeout=5)
+                wire.post(self.at, self.code, {"id": self.id, "key": self.key, "clean": not left, "doing": self.doing}, timeout=5)
                 break
             except Exception:
                 time.sleep(1)
@@ -433,7 +429,7 @@ def lend(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--code", default=os.environ.get("BLIN_CODE"))
-    ap.add_argument("--at", default=os.environ.get("BLIN_AT"), help="address of the pilot, when it cannot be looked up")
+    ap.add_argument("--at", default=os.environ.get("BLIN_AT", wire.SITE), help="address of the pilot, when the site does not lead to it")
     ap.add_argument("--home", type=Path, help=f"the folder that it deletes at the end; its name starts with {MARK}")
     ap.add_argument("--ports", type=int, default=8764, help="the first of the three that it opens")
     ap.add_argument("--label")
@@ -443,6 +439,7 @@ def main():
         p.add_argument(f"--{name}", type=kind)
     p.add_argument("--cheat", action="store_true")
     a = ap.parse_args()
+    wire.find_tunnels()
     if a.part == "lend":
         return lend(a)
     if not a.code:

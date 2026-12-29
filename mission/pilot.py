@@ -11,7 +11,6 @@ import base64
 import contextlib
 import json
 import os
-import re
 import secrets
 import select
 import shutil
@@ -22,6 +21,8 @@ import termios
 import time
 import traceback
 import tty
+import urllib.error
+import urllib.request
 from collections import deque
 from pathlib import Path
 
@@ -38,6 +39,8 @@ from mission import ladder, wire
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
+DOOR = Path("/opt/blin/public/m/pilot.sock")  # on the server of the site, which leads there what comes to /mission (site/Caddyfile)
+SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3")
 GONE_S = 20  # without news, a computer is away
 SETTLE_S = 45  # without a new computer, the mission starts
 WARM_MIB = 800  # what each lends to the small model: little, so that three of them are needed to hold it
@@ -86,7 +89,7 @@ class Pilot:
         self.live, self.question, self.answer, self.crowd = {}, "", "", []
         self.results, self.stage, self.chief, self.hotkey, self.up = [], None, None, None, None
         self.last_result = None
-        self.speeds, self.at, self.tunnel, self.keys = {}, [], None, deque()
+        self.speeds, self.ssh, self.keys = {}, None, deque()
         self.gb_s, self.pace = 0.05, deque(maxlen=20)  # what they download together: measured at the start, then what is seen
         self.ask_now, self.plan_text = "", ""
         self.need: dict = {}
@@ -157,6 +160,10 @@ class Pilot:
         elif kind == "crowd":
             self.crowd.append(d)
             self.say(f"{d['people']} at once: {d['tok_s']} tokens per second in all, {d['each']} for each")
+        elif kind == "absent":
+            for m in self.crew():
+                if m.d["key"] not in d["here"]:
+                    self.say(f"{m.name} did not join: {m.d.get('why') or ' | '.join(m.d.get('log', [])[-2:]) or m.d.get('doing')}")
         elif kind == "want":
             if who := self.by_key(d["key"]):
                 self.say(f"{who.name} is {'killed' if d['what'] == 'cut' else 'told to cheat'}")
@@ -194,43 +201,36 @@ class Pilot:
         return app
 
     async def open(self):
-        """This computer can be reached: on the network around it, and from anywhere through a tunnel. Its address is written where the others look."""
+        """The computers find this one at the address of the site, wherever it is: ssh brings what they say from the server to here."""
         from mission.agent import local_ip
         asyncio.create_task(uvicorn.Server(uvicorn.Config(self.app(), host="0.0.0.0", port=self.a.port, log_level="error", lifespan="off")).serve())
-        while True:
-            at = []
-            with contextlib.suppress(OSError):
-                at.append(f"http://{local_ip()}:{self.a.port}")
-            if not self.a.no_tunnel:
-                if not self.tunnel or self.tunnel.poll() is not None:
-                    self.tunnel_log = (HOME / "tunnel.log").open("w+")
-                    self.tunnel = subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.a.port}"],
-                                                   stdout=self.tunnel_log, stderr=subprocess.STDOUT)
-                if m := re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", (HOME / "tunnel.log").read_text()):
-                    at.append(m[0])
-            if at != self.at and (self.a.no_tunnel or len(at) > 1 or self.at):
-                if await asyncio.to_thread(self.publish, at):
-                    self.at = at
-            await asyncio.sleep(2 if not self.at else 15)
-
-    def on_site(self, command: str, body: str = "") -> subprocess.CompletedProcess | None:
-        """Runs a command on the server of the site, in the folder where the computers look. None: this Mac does not know the server."""
         host = (HOME / "host").read_text().strip() if (HOME / "host").exists() else ""
-        if self.a.no_tunnel or not host:
-            return None
-        return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, f"mkdir -p /opt/blin/public/m && cd /opt/blin/public/m && {command}"],
-                              input=body, text=True, capture_output=True)
+        if self.a.local or not host:
+            return self.say(f"on each computer, before the start:  export BLIN_AT=http://{local_ip()}:{self.a.port}")
+        said = False
+        while True:
+            await asyncio.to_thread(self.on_server, host, f"mkdir -p {DOOR.parent} && rm -f {DOOR}")
+            self.ssh = subprocess.Popen(["ssh", *SSH, "-N", "-o", "ExitOnForwardFailure=yes", "-R", f"{DOOR}:127.0.0.1:{self.a.port}", host],
+                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            while self.ssh.poll() is None:
+                if not said and (said := await asyncio.to_thread(self.answers)):
+                    self.say("the computers can find this Mac")
+                await asyncio.sleep(2)
+            self.say("the way through the server is cut: opening it again")
+            await asyncio.sleep(2)
 
-    def publish(self, at: list[str]) -> bool:
-        r = self.on_site(f"cat > {wire.meeting(self.code)}", json.dumps({"at": at, "sign": wire.sign(self.code, "at", json.dumps(at).encode())}))
-        if not r:
-            self.say(f"the computers must be told this address: {' or '.join(at)}")
-            return True
-        if r.returncode:
-            self.say(f"the address could not be written on the server, new try in a moment: {r.stderr.strip()[-120:]}")
-            return False
-        self.say("the computers can find this Mac")
-        return True
+    def answers(self) -> bool:
+        """Whether this program is at the end of the address of the site."""
+        try:
+            urllib.request.urlopen(urllib.request.Request(wire.SITE + "/machine", headers={"User-Agent": "BLIN"}), timeout=5)
+        except urllib.error.HTTPError as e:
+            return e.code == 405  # it only takes messages
+        except OSError:
+            pass
+        return False
+
+    def on_server(self, host: str, command: str):
+        subprocess.run(["ssh", *SSH, host, command], stdin=subprocess.DEVNULL, capture_output=True)
 
     # ---- the mission --------------------------------------------------------------------------
 
@@ -324,8 +324,9 @@ class Pilot:
             self.gb_s = sum(m.d.get("speed") or 0 for m in crowd) / 1e9
             self.say(f"All together they download {self.gb_s * 1000:.0f} MB per second.", step=True)
         self.order(self.chief, "tunnel")  # for those that are elsewhere: a phone, a computer at home
-        if not await self.until(lambda: self.chief.d.get("public"), 40):
-            self.say("no public address for the validator: only the computers of this network can join it")
+        far = [m.name for m in crowd if m is not self.chief and (m.d.get("reach") or {}).get(self.chief.d["id"]) is None]
+        if (far or self.a.phones) and not await self.until(lambda: self.chief.d.get("public"), 90):
+            self.say(f"no public address for the validator: {', '.join(far) or 'a phone'} cannot join it")
 
     async def run_stage(self, s: dict):
         crew = self.crew()
@@ -426,8 +427,6 @@ class Pilot:
         dirty = [m.name for m in self.machines.values() if m.clean is False]
         self.title = f"{sum(bool(m.clean) for m in self.machines.values())} of {len(self.machines)} computers say that nothing is left"
         self.say(self.title, step=True)
-        if not silent:  # nobody looks for this Mac any more
-            await asyncio.to_thread(self.on_site, f"rm -f {wire.meeting(self.code)}")
         if silent or dirty:
             self.say(f"to check by hand (sh start.sh clean): {', '.join(silent + dirty)}", step=True)
         self.write(silent + dirty)
@@ -564,7 +563,7 @@ class Pilot:
             for t in tasks:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            for p in (self.tunnel, awake):
+            for p in (self.ssh, awake):
                 if p:
                     p.terminate()
             print(f"\nThe report: {self.dir / 'report.md'}\nAll the numbers: {self.dir / 'results.json'}")
@@ -580,13 +579,10 @@ def main():
     ap.add_argument("--small", action="store_true", help="only the small model: a rehearsal")
     ap.add_argument("--skip", default="", help="tests to leave out: alone, reading, crowd, cut, audits, cheat")
     ap.add_argument("--port", type=int, default=wire.PORT)
-    ap.add_argument("--no-tunnel", action="store_true", help="only the network around this computer")
+    ap.add_argument("--local", action="store_true", help="without the site: only the network around this computer")
     ap.add_argument("--plain", action="store_true", help="lines of text instead of a screen")
     ap.add_argument("--yes", action="store_true", help="answer yes to everything, the cleaning included")
-    a = ap.parse_args()
-    if not a.no_tunnel and not shutil.which("cloudflared"):
-        raise SystemExit("First: brew install cloudflared")
-    asyncio.run(Pilot(a).run())
+    asyncio.run(Pilot(ap.parse_args()).run())
 
 
 if __name__ == "__main__":

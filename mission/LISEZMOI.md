@@ -2,12 +2,8 @@
 
 ## Avant, chez toi (10 minutes)
 
-1. Installe le tunnel, si ce n'est pas déjà fait :
-   ```bash
-   brew install cloudflared
-   ```
-2. Prends une clé USB d'au moins 1 Go, au format **ExFAT** (Utilitaire de disque → Effacer → ExFAT ; ça efface la clé).
-3. Prépare la clé, en remplaçant `NOM` par son nom :
+1. Prends une clé USB d'au moins 1 Go, au format **ExFAT** (Utilitaire de disque → Effacer → ExFAT ; ça efface la clé).
+2. Prépare la clé, en remplaçant `NOM` par son nom :
    ```bash
    mission/key.sh /Volumes/NOM
    ```

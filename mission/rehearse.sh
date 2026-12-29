@@ -5,14 +5,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 kits=$(cd "$1" && pwd); shift
-n=${COMPUTERS:-7} mem=${MEMORY:-1800m} t=$(mktemp -d) image=${IMAGE:-ubuntu:22.04}
+n=${COMPUTERS:-7} mem=${MEMORY:-3200m} t=$(mktemp -d) image=${IMAGE:-ubuntu:22.04}
 export BLIN_MISSION=$t/mission PYTHONPATH=.
 mkdir -p "$BLIN_MISSION" "$t/key"
 BLIN_KIT=$kits mission/key.sh "$t/key" >/dev/null
 for net in blin-mission blin-far; do docker network create $net >/dev/null; done  # the second: a computer that is elsewhere
 end() { docker rm -fv $(docker ps -aqf name=blin-pc) >/dev/null 2>&1 || true; docker network rm blin-mission blin-far >/dev/null 2>&1 || true; kill "$pilot" 2>/dev/null || true; }
 trap end EXIT
-uv run python -m mission.pilot --plain --yes --no-tunnel --expect "$n" "$@" > "$t/pilot.log" 2>&1 & pilot=$!
+uv run python -m mission.pilot --plain --yes --local --expect "$n" "$@" > "$t/pilot.log" 2>&1 & pilot=$!
 computer() {  # NUMBER COMMAND: its folder of the key is its own, so that it can be taken out
   local net=blin-mission gate; [ "$1" != "$n" ] || net=blin-far
   gate=$(docker network inspect $net -f '{{(index .IPAM.Config 0).Gateway}}')
@@ -42,6 +42,7 @@ echo "ok    a session killed by force: the program and its files are gone"
 tail -f "$t/pilot.log" & look=$!
 wait "$pilot" || true
 sleep 3; kill $look
+grep -E "did not join|no public" "$t/pilot.log" && docker logs "blin-pc$n" 2>&1 | tail -15
 bad=0
 for i in $(seq "$n"); do
   said=$(docker logs "blin-pc$i" 2>&1 | tail -4)

@@ -27,7 +27,6 @@ good = wire.sign("code", "ask", data)
 assert wire.heard("code", data, good)["id"] == "a"
 old = json.dumps({"id": "a", "t": time.time() - 2 * wire.LATE_S}).encode()
 assert refused("other", data, good) and refused("code", data + b" ", good) and refused("code", old, wire.sign("code", "ask", old))
-assert "code" not in wire.meeting("code")
 print("ok    only signed, recent messages are heard")
 
 # models

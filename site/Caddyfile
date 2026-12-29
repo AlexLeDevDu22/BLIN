@@ -24,6 +24,10 @@
 		rewrite /network /
 		reverse_proxy blin-validator:8766
 	}
+	# the pilot of a mission, while there is one: ssh brings it here from wherever it is (mission/pilot.py)
+	handle_path /mission/* {
+		reverse_proxy unix//srv/m/pilot.sock
+	}
 	handle {
 		import site
 	}
