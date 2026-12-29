@@ -13,11 +13,12 @@ for net in blin-mission blin-far; do docker network create $net >/dev/null; done
 end() { docker rm -fv $(docker ps -aqf name=blin-pc) >/dev/null 2>&1 || true; docker network rm blin-mission blin-far >/dev/null 2>&1 || true; kill "$pilot" 2>/dev/null || true; }
 trap end EXIT
 uv run python -m mission.pilot --plain --yes --local --expect "$n" "$@" > "$t/pilot.log" 2>&1 & pilot=$!
+c=0  # each has a core of its own: programs that share one wait for each other
 computer() {  # NUMBER COMMAND: its folder of the key is its own, so that it can be taken out
   local net=blin-mission gate; [ "$1" != "$n" ] || net=blin-far
   gate=$(docker network inspect $net -f '{{(index .IPAM.Config 0).Gateway}}')
   mkdir -p "$t/key-$1"; cp "$t"/key/* "$t/key-$1/"; chmod -R a+rX "$t/key-$1"
-  docker run -d --name "blin-pc$1" --hostname "pc$1" --network $net --init --memory "$mem" --user 1234:1234 -e HOME=/home/me --tmpfs /home/me:size=5m,mode=777 \
+  docker run -d --name "blin-pc$1" --hostname "pc$1" --network $net --init --memory "$mem" --cpuset-cpus $((c++ % $(nproc))) --user 1234:1234 -e HOME=/home/me --tmpfs /home/me:size=5m,mode=777 \
     --tmpfs /tmp:size=5m,mode=1777 --tmpfs /var/tmp:size=5m,mode=1777 -v /goinfre -v "$t/key-$1:/media/me/BLIN:ro" -e BLIN_AT="http://$gate:8790" "$image" sh -c "$2" >/dev/null
 }
 docker run --rm "$image" true  # the image is here before the clock starts
