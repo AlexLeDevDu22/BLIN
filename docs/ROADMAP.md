@@ -384,7 +384,7 @@ Faite en dernier, quand tout le reste est figé : elle montre le vrai produit fi
 - [ ] Check-list de soumission du §6.9 entièrement cochée — *Medium*
 - [ ] **Compteurs relevés une dernière fois** sur le testnet (heures, réponses, contrôles, écritures de poids), dans `evidence/`, le README, `JUDGES.md`, le site et le deck — *Medium*
 - [ ] **Version 0.4.0 publiée** : sans elle, les machines déjà installées gardent l'ancien moteur, sans Mistral 5 — *Medium*
-- [ ] Site et simulation vus sur Safari, sur Firefox et sur un vrai téléphone — *Medium*
+- [ ] Site et simulation vus sur Safari, sur Firefox et sur un vrai téléphone — *Medium* → *(30 déc. : vus dans WebKit, le moteur de Safari, sur le Mac : accueil et simulation, sans erreur, 60 images par seconde. Restent Firefox et un vrai téléphone)*
 - [ ] Un second validateur sur une machine qui reste allumée : aujourd'hui, c'est le Mac et le Pi — *Medium*
 - [ ] Étiquette `submission` posée sur le dépôt, tous les tests de GitHub verts ce jour-là — *Medium*
 - [ ] Validateur et appareils actifs sur le testnet jusqu'à la fin du jugement (date à relire sur HackQuest, la soumission ayant été repoussée au 19 janv.) — *Medium*
