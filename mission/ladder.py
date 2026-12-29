@@ -11,14 +11,12 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from blin import planner
-from blin.planner import CTX_PER_SEQ, Device, plan
+from blin.planner import CTX_PER_SEQ, Device, gather
 from blin.timing import Timing
 from blin.wire import Part
 
 FILE = Path(__file__).with_name("ladder.json")
 SLOTS = 8
-planner.SEARCH_MAX = 64
 
 
 def split(repo: str, name: str, quant: str, pieces: int) -> str:
@@ -57,43 +55,40 @@ def device(m: dict) -> Device:
 
 
 def lines(f: dict, machines: list[dict]) -> int:
-    """How many whole copies of this model these machines hold."""
-    if sum(m["mib"] - f["prof"]["overhead_mib"] for m in machines) < sum(f["prof"]["layer_mib"]) or not machines:
+    """How many whole copies of this model these machines hold, at least: the planner starts from such groups, then looks for better ones, which is too
+    long for a question asked at every new machine."""
+    if sum(m["mib"] - f["prof"]["overhead_mib"] for m in machines) < sum(f["prof"]["layer_mib"]):
         return 0
-    return len(plan([device(m) for m in machines], f["prof"], SLOTS)[0])
+    some = sorted(map(device, machines), key=lambda d: d.mem_mib)
+    return max(len(gather(order, f["prof"], SLOTS)[0]) for order in (some, some[::-1]))
 
 
-def best(model: dict, machines: list[dict]) -> tuple[dict, int] | None:
-    """The best file of a model that fits, and how many copies. One that leaves a machine free comes first: any may be switched off by somebody."""
+def best(model: dict, machines: list[dict], copies: int = 1) -> tuple[dict, int] | None:
+    """The best file of a model that fits this many times, and how many copies. One that leaves a machine free comes first: somebody may switch one off."""
     if not machines:
         return None
     fewer = sorted(machines, key=lambda m: m["mib"])[:-1]
     for some in (fewer, machines):
         for f in model["files"]:
-            if n := lines(f, some):
-                return f, max(n, lines(f, machines))
+            if lines(f, some) >= copies:
+                return f, lines(f, machines)
     return None
 
 
-def missing(model: dict, machines: list[dict], most: int = 200) -> int | None:
-    """How many more machines like these the smallest file of a model needs."""
-    f, like = model["files"][-1], statistics.median(m["mib"] for m in machines)
-    more = lambda n: machines + [{"id": f"more{i}", "mib": like} for i in range(n)]
-    low, high = 0, 1
-    while not lines(f, more(high)):
-        low, high = high, 2 * high
-        if high > most:
-            return None
-    while high - low > 1:
-        mid = (low + high) // 2
-        low, high = (low, mid) if lines(f, more(mid)) else (mid, high)
-    return high
+def missing(machines: list[dict], most: int = 60) -> tuple[dict, int] | None:
+    """The next model that they would hold with more machines like these, and how many more."""
+    like, some = statistics.median(m["mib"] for m in machines), list(machines)
+    beyond = [m for m in ladder() if not best(m, machines)]
+    for n in range(1, most + 1):
+        some.append({"id": f"more{n}", "mib": like})
+        if there := [m for m in beyond if lines(m["files"][-1], some)]:
+            return there[-1], n
+    return None
 
 
 def choose(machines: list[dict], gb_s: float, hours: float) -> list[dict]:
     """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together."""
-    fits = [(m, *b) for m in ladder()[1:] if (b := best(m, machines))]
-    twice, top = [x for x in fits if x[2] > 1][-1:], fits[-1:]
+    twice, top = ([(m, *b) for m in ladder()[1:] if (b := best(m, machines, copies))][-1:] for copies in (2, 1))
     some = twice + [x for x in top if not twice or x[0] is not twice[0][0]]
     minutes = lambda f, n: f["gb"] * n / max(gb_s, 1e-3) / 60 + 8
     while some and sum(minutes(f, n) for _, f, n in some) > hours * 60 and len(some) > 1:

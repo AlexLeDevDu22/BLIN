@@ -55,12 +55,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  models:  # what each file of the ladder costs, read in its first megabytes
+  # The ladder of models, when the message of the commit has [models]: what each file costs, read in its first megabytes...
+  models:
+    if: contains(github.event.head_commit.message, '[models]')
     needs: kit
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: {name: kit-x86_64, path: kits}
       - run: |
@@ -69,6 +70,29 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: ladder, path: kit/app/mission/ladder.json, retention-days: 3}
+
+  # ... then real layers of the giants, loaded by the engine of the kit: no computer here could hold one whole
+  layers:
+    needs: models
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {model: Qwen3.5 122B, quant: UD-Q2_K_XL}
+          - {model: DeepSeek V4 Flash, quant: UD-Q2_K_XL}
+          - {model: Qwen3.5 397B, quant: UD-IQ2_XXS}
+          - {model: GLM 5.3, quant: UD-Q2_K_XL}
+    name: layers, ${{ matrix.model }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: kit-x86_64, path: kits}
+      - uses: actions/download-artifact@v8
+        with: {name: ladder, path: ladder}
+      - run: |
+          mkdir kit && tar -xzf kits/kit-linux-x86_64.tar.gz -C kit && cp ladder/ladder.json kit/app/mission/ && df -h / && free -g
+          cd kit/app && PYTHONPATH=. BLIN_MODELS=$PWD/models ../python/bin/python3 -m mission.ladder try "${{ matrix.model }}" "${{ matrix.quant }}"
 
   release:
     if: github.ref == 'refs/heads/main'

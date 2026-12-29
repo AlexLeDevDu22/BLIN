@@ -1,0 +1,74 @@
+# La mission, pas à pas
+
+## Avant, chez toi (10 minutes)
+
+1. Installe le tunnel, si ce n'est pas déjà fait :
+   ```bash
+   brew install cloudflared
+   ```
+2. Prends une clé USB d'au moins 1 Go, au format **ExFAT** (Utilitaire de disque → Effacer → ExFAT ; ça efface la clé).
+3. Prépare la clé, en remplaçant `NOM` par son nom :
+   ```bash
+   mission/key.sh /Volumes/NOM
+   ```
+   Le script affiche les deux commandes à taper sur les PC, avec et sans clé. Garde-les en photo.
+
+## Sur place
+
+**1. Sur le Mac**, dans le dossier du projet, branché au secteur :
+```bash
+uv run python -m mission.pilot
+```
+
+**2. Sur chaque PC**, ouvre un terminal, branche la clé, et tape :
+```bash
+sh /media/*/*/start.sh
+```
+Quand « You can take the key out » s'affiche (quelques secondes), retire la clé et passe au suivant. Ne ferme pas le terminal, et ne verrouille pas la session :
+certaines écoles la ferment toute seule, et le PC quitterait le réseau.
+
+**3. C'est tout.** 45 secondes après le dernier PC, la mission commence seule. (Entrée : commencer tout de suite.)
+
+| Ce qui se passe | Durée |
+|---|---|
+| Les PC se cherchent entre eux ; l'un devient le validateur | 1 min |
+| Petit modèle : tous les tests, avec un PC tué en pleine réponse et un tricheur | 3 min |
+| Le plus gros modèle qui tient deux fois, puis le plus gros qui tient | surtout le téléchargement : l'écran donne le temps restant |
+| L'écran dit combien de PC de plus il faudrait pour le modèle suivant | |
+
+**4. À la fin**, le Mac pose une question :
+- `a` : tu as ajouté des PC, il regarde s'ils permettent un modèle plus gros ;
+- `f` : terminé. Puis `y` : tous les PC s'arrêtent, rendent leur mémoire et effacent tout. L'écran dit « 20 of 20 computers say that nothing is left ».
+
+Pendant un test, `s` passe au suivant.
+
+## Tout est propre, quoi qu'il arrive
+
+Sur un PC, tout est dans un seul dossier, `blin-mission-…`, sur son disque local. Il disparaît :
+- quand tu confirmes sur le Mac ;
+- si tu fais Ctrl-C, fermes le terminal ou la session ;
+- si le Mac ne répond plus depuis 45 minutes.
+
+Seul cas à vérifier à la main : un PC éteint de force. Avec la clé, au retour : `sh /media/*/*/start.sh clean`.
+Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
+
+## Ajouter d'autres machines
+
+- **Raspberry Pi** : la même commande que les PC (avec ou sans clé).
+- **Un Mac** : `uv run python -m mission.agent --code LE_CODE` (le code est dans le fichier `code` de la clé). Pas sur le Mac qui pilote : il a déjà du travail.
+- **iPhone** : lance le pilote avec `--phones`, puis, dans l'app, Réglages → « Another test network », tape l'adresse `map` affichée par le Mac. Il ne prend part qu'aux petits modèles.
+- **Android** : il n'y a pas d'application.
+
+## Si quelque chose bloque
+
+| Problème | Solution |
+|---|---|
+| `/media/*/*/start.sh` introuvable | Ouvre la clé dans les fichiers, clic droit → ouvrir un terminal, puis `sh start.sh` |
+| La clé est interdite sur les PC | La commande sans clé, donnée par `key.sh` |
+| « No folder with 3 GB free » | `BLIN_DISK=/un/dossier/local sh /media/*/*/start.sh` |
+| Un PC n'apparaît pas sur le Mac | Son terminal dit pourquoi, en bas |
+| Une étape est trop longue | `s` sur le Mac |
+
+Les résultats sont dans `.localnet/mission/DATE/` : `report.md` pour lire, `results.json` pour tout. Les noms des PC n'y sont pas.
+
+Options utiles : `--hours 1` (temps total, 2 par défaut), `--expect 20` (partir dès que 20 PC sont là), `--small` (répéter avec le petit modèle seulement).

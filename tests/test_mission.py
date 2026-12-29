@@ -1,0 +1,58 @@
+"""A mission (mission/): orders are only taken from those who know the code, the models chosen fit, and only our own folder can be deleted.
+The whole of it, from the USB key to the last file deleted, is tried by mission/rehearse.sh.
+
+    PYTHONPATH=. python tests/test_mission.py
+"""
+
+import json
+import subprocess
+import sys
+import time
+
+from blin.planner import plan
+from mission import ladder, wire
+
+
+def refused(*said) -> bool:
+    try:
+        wire.heard(*said)
+    except PermissionError:
+        return True
+    return False
+
+
+# messages
+data = json.dumps({"id": "a", "t": time.time()}).encode()
+good = wire.sign("code", "ask", data)
+assert wire.heard("code", data, good)["id"] == "a"
+old = json.dumps({"id": "a", "t": time.time() - 2 * wire.LATE_S}).encode()
+assert refused("other", data, good) and refused("code", data + b" ", good) and refused("code", old, wire.sign("code", "ask", old))
+assert "code" not in wire.meeting("code")
+print("ok    only signed, recent messages are heard")
+
+# models
+crowd = lambda n, gb: [{"id": str(i), "mib": gb * 1024} for i in range(n)]
+sizes = [m["params_b"] for m in ladder.ladder()]
+assert sizes == sorted(sizes)
+last = 0
+for n in (3, 6, 12, 20):
+    chosen = ladder.choose(crowd(n, 13), gb_s=1.0, hours=9)
+    top = chosen[-1]
+    assert chosen[0]["name"] == ladder.ladder()[0]["name"] and top["params_b"] >= last, (n, chosen)
+    assert top["gb"] * top["lines"] < n * 13 * 1.074, (n, top)
+    last = top["params_b"]
+    print(f"ok    {n} machines of 13 GB: " + ", ".join(f"{s['name']} {s['quant']} x{s['lines']}" for s in chosen))
+assert len(ladder.choose(crowd(20, 28), gb_s=0.01, hours=0.1)) == 2  # no time: the largest only
+few = crowd(4, 13)
+nxt, more = ladder.missing(few)
+assert not ladder.best(nxt, few) and ladder.lines(nxt["files"][-1], few + [{"id": f"x{i}", "mib": 13 * 1024} for i in range(more)])
+print(f"ok    4 machines of 13 GB: with {more} more, {nxt['name']}")
+f = next(f for m in ladder.ladder() if m["name"] == "Qwen3.5 122B" for f in m["files"] if f["quant"] == "Q3_K_M")
+made = [(ladder.lines(f, crowd(n, 13)), len(plan([ladder.device(m) for m in crowd(n, 13)], f["prof"], ladder.SLOTS)[0])) for n in (3, 5, 6, 12)]
+assert all(quick <= real and bool(quick) == bool(real) for quick, real in made), made
+print(f"ok    what we say fits, the planner of the network finds too: {made}")
+
+# the folder that is deleted
+r = subprocess.run([sys.executable, "-m", "mission.agent", "--code", "x", "--home", "/tmp"], capture_output=True, text=True)
+assert r.returncode and "must start with" in r.stderr, r
+print("ok    a folder that is not ours cannot be given to delete")

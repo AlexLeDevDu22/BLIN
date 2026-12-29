@@ -279,7 +279,9 @@ class Exam:
         serve = {w.hotkey for c in v.router.chains() for w in c}
         self.step("audit", "The validator draws a layer of each machine and computes it again, to check that nobody cheats.")
         v.hold, v.router.testing = False, True
-        await self.until(lambda: all(v.known(hk).audits_ok or v.known(hk).audits_failed for hk in serve), self.stage.get("audit_s", 240))
+        each = statistics.median(v.prof["layer_mib"]) / 80  # seconds: the validator downloads the layer that it computes again
+        wait = min(120 + len(serve) * each, 900)
+        await self.until(lambda: all(v.known(hk).audits_ok or v.known(hk).audits_failed for hk in serve), wait)
         v.router.testing = False
         self.found["audits"] = {"machines": len(serve), "passed": sum(v.known(hk).audits_ok > 0 for hk in serve), "failed": sum(v.known(hk).audits_failed > 0 for hk in serve),
                                 "audits": v.totals["audits"], "seconds": round(time.time() - t0)}
@@ -312,7 +314,7 @@ class Exam:
                 if test.__name__ in self.stage.get("skip", ()):
                     continue
                 try:
-                    await asyncio.wait_for(test(), self.stage.get("test_s", 900))
+                    await asyncio.wait_for(test(), 1200)
                 except Exception as e:  # the others are still worth measuring
                     self.found.setdefault("errors", []).append(f"{test.__name__}: {type(e).__name__} {getattr(e, 'detail', e)}")
                     say("event", text=self.found["errors"][-1], what="warn")

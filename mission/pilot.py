@@ -20,6 +20,7 @@ import subprocess
 import sys
 import termios
 import time
+import traceback
 import tty
 from collections import deque
 from pathlib import Path
@@ -212,14 +213,19 @@ class Pilot:
                     self.at = at
             await asyncio.sleep(2 if not self.at else 15)
 
-    def publish(self, at: list[str]) -> bool:
-        host = os.environ.get("BLIN_SITE_HOST") or ((HOME / "host").read_text().strip() if (HOME / "host").exists() else "")
+    def on_site(self, command: str, body: str = "") -> subprocess.CompletedProcess | None:
+        """Runs a command on the server of the site, in the folder where the computers look. None: this Mac does not know the server."""
+        host = (HOME / "host").read_text().strip() if (HOME / "host").exists() else ""
         if self.a.no_tunnel or not host:
+            return None
+        return subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, f"mkdir -p /opt/blin/public/m && cd /opt/blin/public/m && {command}"],
+                              input=body, text=True, capture_output=True)
+
+    def publish(self, at: list[str]) -> bool:
+        r = self.on_site(f"cat > {wire.meeting(self.code)}", json.dumps({"at": at, "sign": wire.sign(self.code, "at", json.dumps(at).encode())}))
+        if not r:
             self.say(f"the computers must be told this address: {' or '.join(at)}")
             return True
-        body = json.dumps({"at": at, "sign": wire.sign(self.code, "at", json.dumps(at).encode())})
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, f"mkdir -p /opt/blin/public/m && cat > /opt/blin/public/m/{wire.meeting(self.code)}"],
-                           input=body, text=True, capture_output=True)
         if r.returncode:
             self.say(f"the address could not be written on the server, new try in a moment: {r.stderr.strip()[-120:]}")
             return False
@@ -283,10 +289,9 @@ class Pilot:
             return self.detail
         fits = [m for m in ladder.ladder() if ladder.best(m, some)]
         text = f"Together they have {sum(m['mib'] for m in some) / 1024:.0f} GB of free memory: enough for {fits[-1]['name']}." if fits else "Not enough memory for a model yet."
-        if nxt := next((m for m in ladder.ladder() if not fits or m["params_b"] > fits[-1]["params_b"]), None):
-            n = ladder.missing(nxt, some)
-            self.need = {"name": nxt["name"], "params_b": nxt["params_b"], "more": n}
-            text += f" With {n} more like these: {nxt['name']} ({nxt['params_b']:g} billion numbers)." if n else ""
+        if more := ladder.missing(some):
+            self.need = {"name": more[0]["name"], "params_b": more[0]["params_b"], "more": more[1]}
+            text += f" With {more[1]} more like these: {more[0]['name']} ({more[0]['params_b']:g} billion numbers)."
         return text
 
     async def pick(self):
@@ -324,7 +329,7 @@ class Pilot:
         self.title, small = f"Starting {s['name']}", s["params_b"] < 5
         self.order(self.chief, "chief", stage={**{k: s[k] for k in ("model", "quant")}, "secret": self.code, "machines": len(crew), "keys": [m.d["key"] for m in crew],
                                                "speeds": self.speeds, "slots": ladder.SLOTS, "cheat": small, "phones": self.phones if self.a.phones else None,
-                                               "load_s": max(self.a.hours * 3600 - (time.time() - self.t0), 1800), "audit_s": 120 if small else 300,
+                                               "load_s": max(self.a.hours * 3600 - (time.time() - self.t0), 1800),
                                                "skip": self.a.skip.split(",")})
         if not await self.until(lambda: self.up or self.chief.d.get("crashed") or not self.chief.here, 300) or not self.up:
             return self.lost(s, "the validator did not start: " + " | ".join(self.chief.d.get("log", [])[-3:]))
@@ -413,6 +418,8 @@ class Pilot:
         dirty = [m.name for m in self.machines.values() if m.clean is False]
         self.title = f"{sum(bool(m.clean) for m in self.machines.values())} of {len(self.machines)} computers say that nothing is left"
         self.say(self.title, step=True)
+        if not silent:  # nobody looks for this Mac any more
+            await asyncio.to_thread(self.on_site, f"rm -f {wire.meeting(self.code)}")
         if silent or dirty:
             self.say(f"to check by hand (sh start.sh clean): {', '.join(silent + dirty)}", step=True)
         self.write(silent + dirty)
@@ -538,7 +545,11 @@ class Pilot:
                 self.title = "Looking for the computers that are still there"
                 await asyncio.sleep(25)
             else:
-                await self.mission()
+                try:
+                    await self.mission()
+                except Exception as e:  # whatever happens here, the computers are cleaned
+                    self.log_file.write(traceback.format_exc())
+                    self.say(f"the mission stopped: {type(e).__name__} {e}", step=True)
             await self.clean()
             await self.confirm("Enter: close", "\n", "\n")
         finally:
