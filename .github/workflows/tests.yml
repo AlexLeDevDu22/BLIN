@@ -43,20 +43,28 @@ jobs:
     runs-on: ubuntu-24.04
     container: nvidia/cuda:13.0.3-devel-ubuntu24.04
     timeout-minutes: 60
+    env: {CMAKE_ARGS: -DCMAKE_CUDA_ARCHITECTURES=75, BLIN_PORTABLE: 1}  # one kind of card, any processor: the next run may be on another
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq git curl
+      - run: apt-get update -qq && apt-get install -y -qq git curl cmake ninja-build
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: built
-        with:
-          path: engines/llamacpp/build/blin-shard
-          key: engine-nvidia-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh', 'scripts/new_card.sh') }}
-      - if: steps.built.outputs.cache-hit != 'true'
+        with: &built
+          path: |
+            engines/llamacpp/build
+            vendor/llama.cpp
+          key: engine-nvidia-2-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh') }}
+      - name: build it, as if there were a card
         run: |
           git config --global --add safe.directory '*'
-          printf '#!/bin/sh\n' > /usr/local/bin/nvidia-smi && chmod +x /usr/local/bin/nvidia-smi  # as if there were one
-          QUESTIONS=5 CMAKE_ARGS="-DCMAKE_CUDA_ARCHITECTURES=75" bash scripts/new_card.sh || { tail -n 80 ~/card.txt.long; exit 1; }
-          ldd engines/llamacpp/build/blin-shard | grep -i cuda
+          printf '#!/bin/sh\n' > /usr/local/bin/nvidia-smi && chmod +x /usr/local/bin/nvidia-smi
+          ln -s /usr/local/cuda/lib64/stubs/libcuda.so /usr/lib/x86_64-linux-gnu/libcuda.so.1  # it comes with the driver of a card. This one says that there is none
+          scripts/build_engine.sh
+          ldd engines/llamacpp/build/blin-shard | grep -i "cuda\|not found"
+      - uses: actions/cache/save@v6
+        if: steps.built.outputs.cache-hit != 'true'
+        with: *built
+      - run: QUESTIONS=5 bash scripts/new_card.sh || { tail -n 80 ~/card.txt.long; exit 1; }
 
   test:
     needs: engine
