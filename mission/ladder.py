@@ -1,0 +1,165 @@
+"""The models that a mission may run, from the smallest to the largest, and which of them these machines can hold together.
+
+    PYTHONPATH=. python -m mission.ladder write           asks the engine what each file costs (mission/ladder.json): it only reads their first megabytes
+    PYTHONPATH=. python -m mission.ladder try NAME QUANT  loads real layers of one of them: the first, one in the middle, the last, and computes with them
+"""
+
+import json
+import statistics
+import sys
+import time
+from functools import lru_cache
+from pathlib import Path
+
+from blin import planner
+from blin.planner import CTX_PER_SEQ, Device, plan
+from blin.timing import Timing
+from blin.wire import Part
+
+FILE = Path(__file__).with_name("ladder.json")
+SLOTS = 8
+planner.SEARCH_MAX = 64
+
+
+def split(repo: str, name: str, quant: str, pieces: int) -> str:
+    folder = f"{quant}/" if pieces > 1 else ""
+    return f"{repo}/{folder}{name}-{quant}" + (f"-00001-of-{pieces:05}" if pieces > 1 else "") + ".gguf"
+
+
+# (name, billions of numbers, who made it, [(quant, file), the best first])
+MODELS = [
+    ("Qwen3.5 0.8B", 0.8, "Alibaba", [("Q8_0", "ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf")]),
+    ("Qwen3.5 35B", 35, "Alibaba", [(q, split("unsloth/Qwen3.5-35B-A3B-GGUF", "Qwen3.5-35B-A3B", q, 1)) for q in ("Q8_0", "Q4_K_M", "UD-Q2_K_XL")]),
+    ("Qwen3.5 122B", 122, "Alibaba", [(q, split("unsloth/Qwen3.5-122B-A10B-GGUF", "Qwen3.5-122B-A10B", q, n)) for q, n in (("Q8_0", 4), ("Q4_K_M", 3), ("Q3_K_M", 3), ("UD-Q2_K_XL", 1))]),
+    ("DeepSeek V4 Flash", 291, "DeepSeek", [(q, split("unsloth/DeepSeek-V4-Flash-GGUF", "DeepSeek-V4-Flash", q, n)) for q, n in (("UD-Q4_K_XL", 5), ("UD-Q3_K_M", 4), ("UD-Q2_K_XL", 3))]),
+    ("Qwen3.5 397B", 397, "Alibaba", [(q, split("unsloth/Qwen3.5-397B-A17B-GGUF", "Qwen3.5-397B-A17B", q, n)) for q, n in (("Q4_K_M", 6), ("Q3_K_M", 5), ("UD-IQ2_XXS", 4))]),
+    ("GLM 5.3", 753, "Zhipu", [(q, split("unsloth/GLM-5.3-GGUF", "GLM-5.3", q, n)) for q, n in (("UD-Q4_K_XL", 11), ("UD-Q3_K_XL", 9), ("UD-Q2_K_XL", 7))]),
+    ("DeepSeek V4 Pro", 1599, "DeepSeek", [(q, f"6block/DeepSeek-V4-Pro-0813-GGUF/DeepSeek-V4-Pro-0813-{q}-00001-of-{n:05}.gguf") for q, n in (("Q3_K_M", 18), ("Q2_K", 14))]),
+    ("Kimi K3.1 Pro", 2780, "Moonshot", [("Q2_K", "DevQuasar/moonshotai.Kimi-K3.1-Pro-GGUF/Q2_K/moonshotai.Kimi-K3.1-Pro-Q2_K-00001-of-00033.gguf")]),
+]
+
+
+@lru_cache
+def ladder() -> list[dict]:
+    """The models, each with its files, the best first: {"name", "params_b", "maker", "files": [{"model", "quant", "gb", "prof"}]}."""
+    known = json.loads(FILE.read_text())
+    for m in known:
+        for f in m["files"]:
+            f["prof"]["cuts"] = [c and [Part(*x) for x in c] for c in f["prof"]["cuts"]]
+    return known
+
+
+def device(m: dict) -> Device:
+    """A machine as the planner sees it, before it holds anything: only its memory counts here. m: {"id", "mib"}."""
+    _, *rest = Timing("moe").usual(True, 3)
+    return Device(m["id"], m["mib"], 20.0, 1.0, *rest, port=True, at=(0.1, 0.0, 0.0))
+
+
+def lines(f: dict, machines: list[dict]) -> int:
+    """How many whole copies of this model these machines hold."""
+    if sum(m["mib"] - f["prof"]["overhead_mib"] for m in machines) < sum(f["prof"]["layer_mib"]) or not machines:
+        return 0
+    return len(plan([device(m) for m in machines], f["prof"], SLOTS)[0])
+
+
+def best(model: dict, machines: list[dict]) -> tuple[dict, int] | None:
+    """The best file of a model that fits, and how many copies. One that leaves a machine free comes first: any may be switched off by somebody."""
+    if not machines:
+        return None
+    fewer = sorted(machines, key=lambda m: m["mib"])[:-1]
+    for some in (fewer, machines):
+        for f in model["files"]:
+            if n := lines(f, some):
+                return f, max(n, lines(f, machines))
+    return None
+
+
+def missing(model: dict, machines: list[dict], most: int = 200) -> int | None:
+    """How many more machines like these the smallest file of a model needs."""
+    f, like = model["files"][-1], statistics.median(m["mib"] for m in machines)
+    more = lambda n: machines + [{"id": f"more{i}", "mib": like} for i in range(n)]
+    low, high = 0, 1
+    while not lines(f, more(high)):
+        low, high = high, 2 * high
+        if high > most:
+            return None
+    while high - low > 1:
+        mid = (low + high) // 2
+        low, high = (low, mid) if lines(f, more(mid)) else (mid, high)
+    return high
+
+
+def choose(machines: list[dict], gb_s: float, hours: float) -> list[dict]:
+    """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together."""
+    fits = [(m, *b) for m in ladder()[1:] if (b := best(m, machines))]
+    twice, top = [x for x in fits if x[2] > 1][-1:], fits[-1:]
+    some = twice + [x for x in top if not twice or x[0] is not twice[0][0]]
+    minutes = lambda f, n: f["gb"] * n / max(gb_s, 1e-3) / 60 + 8
+    while some and sum(minutes(f, n) for _, f, n in some) > hours * 60 and len(some) > 1:
+        some.pop(0)
+    first = ladder()[0]
+    return [{"name": m["name"], "params_b": m["params_b"], "maker": m["maker"], "model": f["model"], "quant": f["quant"], "gb": f["gb"], "lines": n,
+             "minutes": round(minutes(f, n))} for m, f, n in [(first, first["files"][0], 1), *some]]
+
+
+def write():
+    from blin.engines import model_profile
+    from blin.weights import files, pinned
+    out = []
+    for name, params, maker, some in MODELS:
+        made = []
+        for quant, path in some:
+            try:
+                model, kind = pinned(path, quant)
+                prof = model_profile(model, kind, CTX_PER_SEQ * SLOTS, SLOTS)
+                gb = sum(f.size for f in files(model, kind)[0]) / 1e9
+                made.append({"model": model, "quant": kind, "gb": round(gb, 1), "prof": {k: round(v, 2) if isinstance(v, float) else [round(x, 2) for x in v]
+                             if k.endswith("_mib") and isinstance(v, list) else v for k, v in prof.items()}})
+                print(f"{name:20} {quant:12} {gb:7.1f} GB  {prof['n_layer']:3} layers of {statistics.median(prof['layer_mib']):6.0f} MiB  head {prof['head_mib']:6.0f}  "
+                      f"overhead {prof['overhead_mib']:5.0f}  cuts {sum(bool(c) for c in prof['cuts'])}", flush=True)
+            except Exception as e:
+                print(f"{name:20} {quant:12} cannot be used: {type(e).__name__} {e}", flush=True)
+        if made:
+            out.append({"name": name, "params_b": params, "maker": maker, "files": made})
+    FILE.write_text(json.dumps(out, separators=(",", ":")) + "\n")
+
+
+def attempt(name: str, quant: str) -> bool:
+    """Real layers of a real file, on this computer."""
+    import numpy as np
+
+    from blin.engines import LlamaCppShard, gguf_path
+    model = next(m for m in ladder() if m["name"] == name)
+    f = next(f for f in model["files"] if f["quant"] == quant)
+    p, good = f["prof"], True
+    ends = [l for l in range(1, p["n_layer"]) if p["cuts"][l]] + [p["n_layer"]]
+    middle = max(i for i in range(len(ends) - 1) if ends[i] <= p["n_layer"] * 2 // 3)
+    for l0, l1 in ((0, ends[0]), (ends[middle], ends[middle + 1]), (ends[-2], ends[-1])):
+        try:
+            t0 = time.time()
+            path = gguf_path(f["model"], f["quant"], (l0, l1))
+            t1 = time.time()
+            e = LlamaCppShard(path, l0, l1, n_ctx=CTX_PER_SEQ * 2, gpu_layers=0, n_seq=2, draft_vocab=32768)
+            x = np.arange(100, 164, dtype=np.int32) if e.first else np.random.default_rng(0).normal(0, 0.1, (64, e.w_in)).astype(np.float32)
+            y = e.forward(0, 0, x, "k" if e.last else "h")
+            t2 = time.perf_counter()
+            for i in range(8):
+                y = e.forward(0, 64 + i, x[:1], "k" if e.last else "h")
+            ms = (time.perf_counter() - t2) * 1000 / 8
+            fine = bool(np.isfinite(y).all()) and float(np.abs(y).max()) > 0
+            print(f"{'ok   ' if fine else 'WRONG'} {name} {quant} layers [{l0},{l1}): downloaded in {t1 - t0:.0f} s, {ms:.1f} ms for a word", flush=True)
+            e.close()
+            good &= fine
+        except Exception as e:
+            print(f"FAILED {name} {quant} layers [{l0},{l1}): {type(e).__name__} {e}", flush=True)
+            good = False
+    return good
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["write"]:
+        write()
+    elif sys.argv[1:2] == ["try"]:
+        sys.exit(not attempt(*sys.argv[2:4]))
+    else:
+        sys.exit(__doc__)

@@ -1,0 +1,562 @@
+"""The pilot of a mission: one command on one computer, and everything else happens by itself (mission/README.md).
+
+    uv run python -m mission.pilot            waits for the computers, measures, chooses the models, runs the tests, notes everything, then cleans
+    uv run python -m mission.pilot clean      only asks the computers that are still there to remove everything
+
+It runs no part of the model. It says to each computer what to do (mission/agent.py), one of them being the validator (mission/chief.py)."""
+
+import argparse
+import asyncio
+import base64
+import contextlib
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import statistics
+import subprocess
+import sys
+import termios
+import time
+import tty
+from collections import deque
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, Request, Response
+from rich.columns import Columns
+from rich.console import Console, Group
+from rich.live import Live
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from mission import ladder, wire
+
+ROOT = Path(__file__).resolve().parent.parent
+HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
+GONE_S = 20  # without news, a computer is away
+SETTLE_S = 45  # without a new computer, the mission starts
+WARM_MIB = 700  # what each lends to the small model: little, so that they need each other
+SHARE = 0.96  # of the free memory of a computer that the choice of a model counts on: it changes while it works
+
+
+def code() -> str:
+    f = HOME / "code"
+    if not f.exists():
+        HOME.mkdir(parents=True, exist_ok=True)
+        f.write_text(secrets.token_urlsafe(15) + "\n")
+        f.chmod(0o600)
+    return f.read_text().strip()
+
+
+class Machine:
+    def __init__(self, no: int):
+        self.no, self.d, self.t, self.orders, self.sent, self.clean = no, {}, 0.0, [], 0, None
+
+    @property
+    def here(self) -> bool:
+        return time.time() - self.t < GONE_S and self.clean is None
+
+    @property
+    def ready(self) -> bool:
+        return self.here and bool(self.d.get("facts"))
+
+    @property
+    def name(self) -> str:
+        return (self.d.get("facts") or {}).get("host") or f"PC {self.no}"
+
+    @property
+    def mib(self) -> float:
+        return min(self.d.get("free_mib", 0) * SHARE, self.d.get("disk_mib", 0) - 3000)
+
+
+class Pilot:
+    def __init__(self, a):
+        self.a, self.code = a, code()
+        self.machines: dict[str, Machine] = {}
+        self.dir = HOME / time.strftime("%Y-%m-%d_%Hh%M")
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.log_file = (self.dir / "log.txt").open("a")
+        self.t0, self.title, self.detail = time.time(), "Waiting for the computers", "Plug the key in each computer and start the script."
+        self.events, self.steps = deque(maxlen=200), deque(maxlen=60)
+        self.live, self.question, self.answer, self.crowd = {}, "", "", []
+        self.results, self.stage, self.chief, self.hotkey, self.up = [], None, None, None, None
+        self.last_result = None
+        self.speeds, self.at, self.tunnel, self.keys = {}, [], None, deque()
+        self.gb_s, self.pace = 0.0, deque(maxlen=20)  # what they download together
+        self.ask_now, self.plan_text = "", ""
+        self.need: dict = {}
+
+    # ---- the computers ------------------------------------------------------------------------
+
+    def say(self, text: str, step=False):
+        self.events.append((time.time(), text))
+        if step:
+            self.steps.append((time.time(), text))
+        self.log_file.write(f"{time.strftime('%H:%M:%S')}  {text}\n")
+        self.log_file.flush()
+        if self.a.plain:
+            print(f"{time.strftime('%H:%M:%S')}  {text}", flush=True)
+
+    def order(self, m: Machine, op: str, **d):
+        m.sent += 1
+        m.orders.append({"op": op, "no": m.sent, **d})
+
+    def hear(self, d: dict) -> dict:
+        m = self.machines.get(d["id"])
+        if not m:
+            m = self.machines[d["id"]] = Machine(len(self.machines) + 1)
+            m.sent = d.get("done", 0)  # it obeyed a pilot before this one
+        if "clean" in d:
+            m.clean, m.t = d["clean"], time.time()
+            self.say(f"{m.name}: " + ("everything is removed" if d["clean"] else d["doing"]))
+            return {"orders": []}
+        new = not m.d.get("facts") and d.get("facts")
+        m.d, m.t = {k: v for k, v in d.items() if k != "said"}, time.time()
+        if new:
+            f = d["facts"]
+            self.say(f"{m.name} is here: {f['cpu']}, {f['cores']} cores, {f['ram_mib'] / 1024:.0f} GB of memory" + (f", {f['gpu'][0]}" if f["gpu"] else ""))
+        m.orders = [o for o in m.orders if o["no"] > d.get("done", 0)]
+        for line in d.get("said", []):
+            with contextlib.suppress(ValueError, KeyError):
+                self.told(m, json.loads(line[1:]))
+        news = {"machines": len(self.here())}
+        if self.stage:
+            news |= {"model": self.stage["name"], "tok_s": self.live.get("tok_s", 0), "n_layer": self.stage.get("n_layer")}
+        return {"orders": m.orders, "news": news}
+
+    def here(self) -> list[Machine]:
+        return [m for m in self.machines.values() if m.here]
+
+    def by_key(self, key: str) -> Machine | None:
+        return next((m for m in self.machines.values() if m.d.get("key") == key), None)
+
+    def told(self, m: Machine, d: dict):
+        """What the validator says."""
+        kind = d.pop("kind")
+        if m is not self.chief:
+            return
+        if kind == "state":
+            self.live = d
+        elif kind == "event":
+            self.say(f"validator: {d['text']}") if d["what"] not in ("audit", "probe") else self.events.append((time.time(), d["text"]))
+        elif kind == "step":
+            self.title, self.answer = d["text"], ""
+            self.say(d["text"], step=True)
+        elif kind == "question":
+            self.question, self.answer = d["text"], ""
+        elif kind == "word":
+            self.answer += d["text"]
+        elif kind == "crowd":
+            self.crowd.append(d)
+            self.say(f"{d['people']} at once: {d['tok_s']} tokens per second in all, {d['each']} for each")
+        elif kind == "want":
+            if who := self.by_key(d["key"]):
+                self.say(f"{who.name} is {'unplugged' if d['what'] == 'cut' else 'told to cheat'}")
+                self.order(who, d["what"], **({"s": 12} if d["what"] == "cut" else {}))
+        elif kind in ("cut", "cheat"):
+            self.say(f"{kind}: " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in d.items()))
+        elif kind == "evidence":
+            (self.dir / "audits").mkdir(exist_ok=True)
+            n = sum(1 for _ in (self.dir / "audits").glob("*.bin")) + 1
+            (self.dir / "audits" / f"{n}.bin").write_bytes(base64.b64decode(d["data"]))
+            about = {k: v for k, v in d["about"].items() if k not in ("name", "hotkey")} | {"file": f"{n}.bin", "model": self.stage["model"], "quant": self.stage["quant"]}
+            with (self.dir / "audits" / "list.jsonl").open("a") as f:
+                f.write(json.dumps(about) + "\n")
+        elif kind == "up":
+            self.up = d["hotkey"]
+        elif kind == "result":
+            self.last_result = d
+
+    # ---- the ways in --------------------------------------------------------------------------
+
+    def app(self) -> FastAPI:
+        app = FastAPI()
+
+        @app.post("/machine")
+        async def machine(r: Request):
+            data = await r.body()
+            try:
+                d = wire.heard(self.code, data, r.headers.get("x-blin", ""))
+            except (PermissionError, ValueError, KeyError):
+                return Response(status_code=403)
+            said = json.dumps(self.hear(d)).encode()
+            return Response(said, media_type="application/json", headers={"X-Blin": wire.sign(self.code, d["nonce"], said)})
+        return app
+
+    async def open(self):
+        """This computer can be reached: on the network around it, and from anywhere through a tunnel. Its address is written where the others look."""
+        from mission.agent import local_ip
+        asyncio.create_task(uvicorn.Server(uvicorn.Config(self.app(), host="0.0.0.0", port=self.a.port, log_level="error", lifespan="off")).serve())
+        while True:
+            at = []
+            with contextlib.suppress(OSError):
+                at.append(f"http://{local_ip()}:{self.a.port}")
+            if not self.a.no_tunnel:
+                if not self.tunnel or self.tunnel.poll() is not None:
+                    self.tunnel_log = (HOME / "tunnel.log").open("w+")
+                    self.tunnel = subprocess.Popen(["cloudflared", "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.a.port}"],
+                                                   stdout=self.tunnel_log, stderr=subprocess.STDOUT)
+                if m := re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", (HOME / "tunnel.log").read_text()):
+                    at.append(m[0])
+            if at != self.at and (self.a.no_tunnel or len(at) > 1 or self.at):
+                if await asyncio.to_thread(self.publish, at):
+                    self.at = at
+            await asyncio.sleep(2 if not self.at else 15)
+
+    def publish(self, at: list[str]) -> bool:
+        host = os.environ.get("BLIN_SITE_HOST") or ((HOME / "host").read_text().strip() if (HOME / "host").exists() else "")
+        if self.a.no_tunnel or not host:
+            self.say(f"the computers must be told this address: {' or '.join(at)}")
+            return True
+        body = json.dumps({"at": at, "sign": wire.sign(self.code, "at", json.dumps(at).encode())})
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, f"mkdir -p /opt/blin/public/m && cat > /opt/blin/public/m/{wire.meeting(self.code)}"],
+                           input=body, text=True, capture_output=True)
+        if r.returncode:
+            self.say(f"the address could not be written on the server, new try in a moment: {r.stderr.strip()[-120:]}")
+            return False
+        self.say("the computers can find this Mac")
+        return True
+
+    # ---- the mission --------------------------------------------------------------------------
+
+    async def until(self, check, seconds=float("inf"), every=0.3):
+        t0 = time.time()
+        while not (v := check()):
+            if time.time() - t0 > seconds:
+                return v
+            await asyncio.sleep(every)
+        return v
+
+    def key(self) -> str | None:
+        return self.keys.popleft() if self.keys else None
+
+    async def confirm(self, text: str, keys: str, auto: str) -> str:
+        """Waits for one of these keys. --yes answers by itself."""
+        self.ask_now = text
+        self.keys.clear()
+        if self.a.yes:
+            self.ask_now = ""
+            return auto
+        while True:
+            if (k := self.key()) and k.lower() in keys:
+                self.ask_now = ""
+                return k.lower()
+            await asyncio.sleep(0.1)
+
+    async def muster(self):
+        """Everybody is here: nobody new for a while, or Enter."""
+        last, seen = time.time(), 0
+        self.ask_now = "Enter: start now, with those that are here"
+        while True:
+            n = sum(m.ready for m in self.machines.values())
+            if n != seen:
+                seen, last = n, time.time()
+                self.detail = self.forecast()
+            if n >= max(self.a.least, 2):
+                left = SETTLE_S - (time.time() - last)
+                self.detail = f"{self.forecast()}\nStart in {max(left, 0):.0f} s if nobody else comes."
+                if left <= 0 or n >= (self.a.expect or 1e9) or self.key() == "\n":
+                    break
+            await asyncio.sleep(0.3)
+        self.ask_now = ""
+
+    def crew(self) -> list[Machine]:
+        """Those that hold the model."""
+        return [m for m in self.machines.values() if m.ready and m is not self.chief]
+
+    def machines_for(self, crew: list[Machine]) -> list[dict]:
+        return [{"id": m.d["id"], "mib": m.mib} for m in crew]
+
+    def forecast(self) -> str:
+        some = self.machines_for([m for m in self.machines.values() if m.ready])
+        some = sorted(some, key=lambda m: -m["mib"])[:-1]  # one is the validator
+        if not some:
+            return self.detail
+        fits = [m for m in ladder.ladder() if ladder.best(m, some)]
+        text = f"Together they have {sum(m['mib'] for m in some) / 1024:.0f} GB of free memory: enough for {fits[-1]['name']}." if fits else "Not enough memory for a model yet."
+        if nxt := next((m for m in ladder.ladder() if not fits or m["params_b"] > fits[-1]["params_b"]), None):
+            n = ladder.missing(nxt, some)
+            self.need = {"name": nxt["name"], "params_b": nxt["params_b"], "more": n}
+            text += f" With {n} more like these: {nxt['name']} ({nxt['params_b']:g} billion numbers)." if n else ""
+        return text
+
+    async def pick(self):
+        """The validator goes on the computer that the most others can reach directly, and among these on the one with the least memory to lend."""
+        self.title = "Who can reach whom?"
+        self.say("Each computer knocks on the door of all the others, to find the ones that talk directly.", step=True)
+        crowd = [m for m in self.machines.values() if m.ready]
+        them = [[m.d["id"], m.d["facts"]["ip"], m.d["port"]] for m in crowd]
+        for m in crowd:
+            self.order(m, "knock", them=[t for t in them if t[0] != m.d["id"]])
+        await self.until(lambda: all(len(m.d.get("reach") or {}) >= len(crowd) - 1 or not m.here for m in crowd), 60)
+        crowd = [m for m in crowd if m.here]
+        ways = [ms for m in crowd for ms in (m.d.get("reach") or {}).values()]
+        ok = [ms for ms in ways if ms is not None]
+        self.links = {"tried": len(ways), "open": len(ok), "median_ms": round(statistics.median(ok), 2) if ok else None}
+        reached = lambda m: sum((o.d.get("reach") or {}).get(m.d["id"]) is not None for o in crowd if o is not m)
+        most = max(map(reached, crowd))
+        self.chief = min((m for m in crowd if reached(m) == most), key=lambda m: m.mib)
+        self.say(f"{len(ok)} direct ways out of {len(ways)}" + (f", {self.links['median_ms']} ms each" if ok else "") + f". {self.chief.name} becomes the validator.", step=True)
+        self.order(self.chief, "tunnel")  # for those that are elsewhere: a phone, a computer at home
+        if not await self.until(lambda: self.chief.d.get("public"), 40):
+            self.say("no public address for the validator: only the computers of this network can join it")
+
+    async def run_stage(self, s: dict):
+        crew = self.crew()
+        self.stage, self.live, self.crowd, self.question, self.answer, self.up, self.last_result = s, {}, [], "", "", None, None
+        self.say(f"{s['name']}: {s['params_b']:g} billion numbers, {s['gb']:.0f} GB, on {len(crew)} machines", step=True)
+        self.title, small = f"Starting {s['name']}", s["params_b"] < 5
+        self.order(self.chief, "chief", stage={**{k: s[k] for k in ("model", "quant")}, "secret": self.code, "machines": len(crew), "keys": [m.d["key"] for m in crew],
+                                               "speeds": self.speeds, "slots": ladder.SLOTS, "cheat": small, "phones": self.a.phones, "audit_s": 120 if small else 300,
+                                               "skip": self.a.skip.split(",")})
+        if not await self.until(lambda: self.up or self.chief.d.get("crashed") or not self.chief.here, 300) or not self.up:
+            return self.lost(s, "the validator did not start: " + " | ".join(self.chief.d.get("log", [])[-3:]))
+        ip, port = self.chief.d["facts"]["ip"], self.chief.d["port"] + 1
+        for m in crew:
+            near = (m.d.get("reach") or {}).get(self.chief.d["id"]) is not None
+            url = f"ws://{ip}:{port}/ws" if near else (self.chief.d.get("public") or f"http://{ip}:{port}").replace("http", "ws", 1) + "/ws"
+            self.order(m, "lend", url=url, hotkey=self.up, model=s["model"], label=m.name, **({"lend_mib": WARM_MIB} if small else {}))
+        self.dashboard = self.chief.d.get("public") or f"http://{ip}:{port}"
+        told = {m.d["key"] for m in crew}
+        while not self.last_result:
+            if not self.chief.here or self.chief.d.get("crashed"):
+                await asyncio.sleep(3)
+                if not self.last_result:
+                    return self.lost(s, f"the validator, {self.chief.name}, stopped: " + " | ".join(self.chief.d.get("log", [])[-3:]))
+            if new := {m.d["key"] for m in self.crew()} - told:  # they wait for the next model, but are known
+                told |= new
+                self.order(self.chief, "tell", what={"keys": [*new]})
+            if self.key() == "s":
+                return self.lost(s, "skipped")
+            await asyncio.sleep(0.3)
+        r = {k: v for k, v in s.items()} | self.last_result
+        if r["ok"]:
+            self.speeds |= r.pop("speeds")
+        self.keep(r)
+        self.say(f"{s['name']}: done" if r["ok"] else f"{s['name']}: {r['error']}", step=True)
+
+    def lost(self, s: dict, why: str):
+        self.say(f"{s['name']}: {why}", step=True)
+        self.keep({**s, "ok": False, "error": why})
+
+    def keep(self, r: dict):
+        r["when"] = time.strftime("%H:%M")
+        self.results.append(r)
+        self.stage = None
+        for m in self.here():
+            self.order(m, "idle")
+        self.write()
+
+    async def rate(self):
+        """What all of them download in a second, from what each says."""
+        was, t = {}, time.time()
+        while True:
+            await asyncio.sleep(3)
+            now = {m.d["id"]: m.d.get("got", (0, 0))[0] for m in self.crew() if m.d.get("got")}
+            made, dt = sum(max(v - was.get(k, 0), 0) for k, v in now.items()), time.time() - t
+            was, t = now, time.time()
+            self.pace.append(made / dt / 1e9)
+            self.gb_s = max(self.gb_s, statistics.mean(list(self.pace)[-3:]))
+
+    async def mission(self):
+        await self.muster()
+        await self.pick()
+        done = set()
+        first = ladder.ladder()[0]
+        await self.run_stage({"name": first["name"], "params_b": first["params_b"], "maker": first["maker"], **{k: first["files"][0][k] for k in ("model", "quant", "gb")},
+                              "minutes": 5, "lines": None})
+        done.add(first["name"])
+        while True:
+            await asyncio.sleep(4)  # their memory is free again
+            if not self.chief.here:
+                await self.pick()
+            crew = self.machines_for(self.crew())
+            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.05), self.a.hours) if s["name"] not in done]
+            if todo and not self.a.small:
+                self.say("Next: " + ", then ".join(f"{s['name']} ({s['quant']}, {s['gb']:.0f} GB, {s['lines']} cop{'ies' if s['lines'] > 1 else 'y'}, about {s['minutes']} min)" for s in todo), step=True)
+                done.add(todo[0]["name"])
+                await self.run_stage(todo[0])
+                continue
+            self.title, self.detail = "All the models that fit have been tested", self.forecast()
+            self.say(self.detail, step=True)
+            if await self.confirm("f: finish and clean the computers      a: I added computers, look again", "fa", "f") == "f":
+                break
+            await asyncio.sleep(3)
+
+    async def clean(self):
+        self.title = "Cleaning"
+        there = self.here()
+        if await self.confirm(f"y: remove everything from the {len(there)} computers now      n: leave them, and stop the pilot", "yn", "y") == "n":
+            return self.say("nothing was removed: `python -m mission.pilot clean` does it later")
+        self.say("Every computer stops its programs, frees its memory and deletes its files.", step=True)
+        for m in there:
+            m.orders = []
+            self.order(m, "wipe")
+        await self.until(lambda: all(m.clean is not None for m in there), 90)
+        silent = [m.name for m in self.machines.values() if m.clean is None]
+        dirty = [m.name for m in self.machines.values() if m.clean is False]
+        self.title = f"{sum(bool(m.clean) for m in self.machines.values())} of {len(self.machines)} computers say that nothing is left"
+        self.say(self.title, step=True)
+        if silent or dirty:
+            self.say(f"to check by hand (sh start.sh clean): {', '.join(silent + dirty)}", step=True)
+        self.write(silent + dirty)
+
+    # ---- what stays ---------------------------------------------------------------------------
+
+    def write(self, unsure=None):
+        """results.json has everything, report.md what one reads. No name of a computer nor address in either: PC 1, PC 2..."""
+        crowd = [m for m in self.machines.values() if m.d.get("facts") or m.clean is not None]
+        no = {m.d.get("key"): f"PC {m.no}" for m in crowd}
+        plain = lambda v: ({no.get(k, k): plain(x) for k, x in v.items()} if isinstance(v, dict) else [plain(x) for x in v] if isinstance(v, list | tuple) else no.get(v, v) if isinstance(v, str) else v)
+        facts = [{"name": f"PC {m.no}", **{k: v for k, v in (m.d.get("facts") or {}).items() if k not in ("host", "ip")}, "validator": m is self.chief} for m in crowd]
+        total = lambda k: sum(f.get(k) or 0 for f in facts)
+        out = {"date": time.strftime("%Y-%m-%d"), "minutes": round((time.time() - self.t0) / 60), "machines": facts, "links": getattr(self, "links", None),
+               "download_gb_s": round(self.gb_s, 3), "next": self.need, "models": plain(self.results)}
+        if unsure is not None:
+            out["cleaned"] = {"sure": len(self.machines) - len(unsure), "to_check": len(unsure)}
+        (self.dir / "results.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+        rows = [f"# {len(facts)} computers, one AI at a time", "", f"{out['date']}. {total('cores')} cores, {total('ram_mib') / 1024:.0f} GB of memory, "
+                f"{total('gflops') / 1000:.1f} trillion operations per second in all. No chain: the pay of each machine was computed, not written.", "",
+                "| Model | Billions of numbers | File | Machines | Lines | Alone, tokens/s | Most, tokens/s | People at once | Layers checked | Right answers |", "|---|---:|---|---:|---|---:|---:|---:|---|---|"]
+        for r in self.results:
+            if not r.get("ok"):
+                rows.append(f"| {r['name']} | {r['params_b']:g} | {r['gb']:.0f} GB, {r['quant']} | failed: {r.get('error', '')[:120]} | | | | | | |")
+                continue
+            top, a = max(r.get("crowd") or [{"tok_s": 0, "people": 0}], key=lambda c: c["tok_s"]), r.get("audits", {})
+            rows.append(f"| {r['name']} | {r['params_b']:g} | {r['gb']:.0f} GB, {r['quant']} | {sum(r['lines'])} | {' + '.join(map(str, r['lines']))} | {r.get('alone', {}).get('tok_s', '')} | {top['tok_s']} | "
+                        f"{top['people']} | {a.get('passed', 0)} of {a.get('machines', 0)} machines, {a.get('failed', 0)} refused | {sum(x['right'] for x in r.get('answers', []))} of {len(r.get('answers', []))} |")
+        for r in self.results:
+            if r.get("ok"):
+                rows += ["", f"## {r['name']}", "", f"> {r.get('alone', {}).get('text', '').strip()}".replace("\n", "\n> "), "", f"- Loaded in {r['load_s']} s."]
+                rows += [f"- Reading: {r['reading']['tokens']} tokens in {r['reading']['seconds']} s."] if r.get("reading") else []
+                rows += [f"- A machine unplugged: {r['cut']}."] if r.get("cut") else []
+                rows += [f"- A cheater: {r['cheat']}."] if r.get("cheat") else []
+                rows += [f"- Not measured: {e}." for e in r.get("errors", [])]
+        (self.dir / "report.md").write_text("\n".join(plain(rows)) + "\n")
+
+    # ---- the screen ---------------------------------------------------------------------------
+
+    def screen(self, width: int, height: int):
+        there = [m for m in self.machines.values() if m.d.get("facts") or m.clean is not None]
+        f = [m.d["facts"] for m in there if m.here and m.d.get("facts")]
+        head = Table.grid(expand=True)
+        head.add_column(ratio=1)
+        head.add_column(justify="right")
+        head.add_row(Text("BLIN", "bold yellow") + Text("   many computers run one AI together", "dim"), Text(f"{(time.time() - self.t0) // 60:.0f} min {(time.time() - self.t0) % 60:02.0f} s", "dim"))
+        big = Table.grid(expand=True, padding=(0, 2))
+        cells = [(f"{len(f)}", "computers"), (f"{sum(x['cores'] for x in f)}", "cores"), (f"{sum(x['ram_mib'] for x in f) / 1024:.0f} GB", "memory"),
+                 (f"{sum(x['gflops'] for x in f) / 1000:.1f} T", "operations/s"), (f"{self.pace[-1] * 1000 if self.pace else 0:.0f} MB/s", "downloading"),
+                 (f"{self.live.get('tok_s', 0):.0f}", "tokens/s"), (f"{self.live.get('audits', 0)}", "audits passed"), (f"{self.live.get('caught', 0)}", "cheaters caught")]
+        for _ in cells:
+            big.add_column(justify="center")
+        big.add_row(*(Text(v, "bold") for v, _ in cells))
+        big.add_row(*(Text(k, "dim") for _, k in cells))
+        now = [Text(self.title, "bold cyan")]
+        if self.stage:
+            now.append(Text(f"{self.stage['name']}: {self.stage['params_b']:g} billion numbers, {self.stage['gb']:.0f} GB" + (f"      map: {self.dashboard}" if getattr(self, "dashboard", None) else ""), "dim"))
+            got = [m.d.get("got", (0, 0)) for m in self.crew()]
+            if (total := sum(t for _, t in got)) > sum(d for d, _ in got):
+                done, speed = sum(d for d, _ in got), statistics.mean(list(self.pace)[-5:] or [0])
+                left = f", {(total - done) / 1e9 / speed / 60:.0f} min left" if speed > 1e-3 else ""
+                now.append(Text("█" * int(40 * done / total) + "░" * (40 - int(40 * done / total)) + f"  {done / 1e9:.1f} of {total / 1e9:.1f} GB{left}", "yellow"))
+        else:
+            now.append(Text(self.detail, "dim"))
+        grid = []
+        for m in there:
+            live = self.live.get("machines", {}).get(m.d.get("key"), {})
+            part = m.d.get("layers")
+            done, total = m.d.get("got", (0, 0))
+            doing = "clean" if m.clean else "not clean" if m.clean is False else "away" if not m.here else "validator" if m is self.chief and self.stage else m.d.get("doing", "")
+            if doing.startswith("downloading") and total:
+                doing = f"{100 * done / total:.0f} %, {done / 1e9:.1f} GB"
+            elif doing == "computing" and part:
+                doing = f"layers {part[0]}-{part[1] - 1}" + (" ✓" if live.get("audits") else "")
+            color = {"clean": "green", "away": "red", "not clean": "red", "validator": "magenta"}.get(doing, "green" if "layers" in doing else "yellow" if "%" in doing else "dim")
+            grid.append(Text(f"{m.name[:12]:12} ", "bold") + Text(f"{m.d.get('free_mib', 0) / 1024:4.0f} GB ", "dim") + Text(f"{doing[:22]:22}", color))
+        rows = max(height - 27, 4)
+        parts = [head, Panel(big, border_style="dim"), Panel(Group(*now), title="now", title_align="left", border_style="cyan"),
+                 Panel(Columns(grid[:rows * max((width - 4) // 43, 1)], padding=(0, 1)), title="the computers", title_align="left", border_style="dim")]
+        if self.question:
+            parts.append(Panel(Text(self.question[:200] + "\n", "dim") + Text(self.answer[-400:]), title="a question, and the answer that they write together", title_align="left", border_style="dim"))
+        if self.results:
+            t = Table(expand=True, box=None, header_style="dim")
+            for c in ("tested", "size", "machines", "alone", "all at once", "checked"):
+                t.add_column(c)
+            for r in self.results[-5:]:
+                top = max((c["tok_s"] for c in r.get("crowd", [])), default=0)
+                t.add_row(r["name"], f"{r['gb']:.0f} GB", str(sum(r["lines"])) if r.get("ok") else "failed", f"{r.get('alone', {}).get('tok_s', 0)} tokens/s", f"{top} tokens/s",
+                          f"{r.get('audits', {}).get('passed', 0)} machines")
+            parts.append(t)
+        parts += [Text(f"{time.strftime('%H:%M:%S', time.localtime(t))}  {x}"[:width - 2], "dim") for t, x in list(self.events)[-6:]]
+        if self.ask_now:
+            parts.append(Panel(Text(self.ask_now, "bold"), border_style="yellow"))
+        return Group(*parts)
+
+    async def draw(self):
+        console = Console()
+        with Live(console=console, screen=True, auto_refresh=False) as live:
+            while True:
+                try:
+                    live.update(self.screen(*console.size), refresh=True)
+                except Exception as e:  # a drawing must not stop the mission
+                    self.log_file.write(f"screen: {type(e).__name__} {e}\n")
+                await asyncio.sleep(0.5)
+
+    async def listen(self):
+        """Keys, without Enter."""
+        fd, was = sys.stdin.fileno(), termios.tcgetattr(sys.stdin)
+        tty.setcbreak(fd)
+        try:
+            while True:
+                while select.select([fd], [], [], 0)[0]:
+                    self.keys.append(os.read(fd, 1).decode(errors="ignore"))
+                await asyncio.sleep(0.1)
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, was)
+
+    async def run(self):
+        awake = subprocess.Popen(["caffeinate", "-dis", "-w", str(os.getpid())]) if shutil.which("caffeinate") else None
+        tasks = [asyncio.create_task(c) for c in (self.open(), self.rate(), *(() if self.a.plain else (self.draw(), self.listen())))]
+        try:
+            if self.a.part == "clean":
+                self.title = "Looking for the computers that are still there"
+                await asyncio.sleep(25)
+            else:
+                await self.mission()
+            await self.clean()
+            await self.confirm("Enter: close", "\n", "\n")
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            for p in (self.tunnel, awake):
+                if p:
+                    p.terminate()
+            print(f"\nThe report: {self.dir / 'report.md'}\nAll the numbers: {self.dir / 'results.json'}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("part", nargs="?", choices=["clean"])
+    ap.add_argument("--expect", type=int, help="start as soon as this many computers are here")
+    ap.add_argument("--least", type=int, default=3, help="never start with fewer")
+    ap.add_argument("--hours", type=float, default=2.0, help="time for the tests: the models are chosen to fit in it")
+    ap.add_argument("--phones", action="store_true", help="a phone may join with the address of the map, typed in its settings")
+    ap.add_argument("--small", action="store_true", help="only the small model: a rehearsal")
+    ap.add_argument("--skip", default="", help="tests to leave out: alone, reading, crowd, cut, audits, cheat")
+    ap.add_argument("--port", type=int, default=wire.PORT)
+    ap.add_argument("--no-tunnel", action="store_true", help="only the network around this computer")
+    ap.add_argument("--plain", action="store_true", help="lines of text instead of a screen")
+    ap.add_argument("--yes", action="store_true", help="answer yes to everything, the cleaning included")
+    a = ap.parse_args()
+    if not a.no_tunnel and not shutil.which("cloudflared"):
+        raise SystemExit("First: brew install cloudflared")
+    asyncio.run(Pilot(a).run())
+
+
+if __name__ == "__main__":
+    main()

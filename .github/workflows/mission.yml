@@ -1,0 +1,90 @@
+# The kit of a mission (mission/README.md): made, tried in containers that look like the computers of a school, then published as a release.
+name: mission
+on:
+  push:
+    paths: [mission/**, blin/**, engines/**, scripts/build_engine.sh, uv.lock, .github/workflows/mission.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mission-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONPATH: .
+
+jobs:
+  kit:
+    name: kit, ${{ matrix.arch }}
+    strategy:
+      matrix:
+        include:
+          - {arch: x86_64, os: ubuntu-24.04}
+          - {arch: aarch64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
+    container: quay.io/pypa/manylinux_2_28_${{ matrix.arch }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: git config --global --add safe.directory '*' && mission/kit.sh dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kit-${{ matrix.arch }}
+          path: dist/*
+          retention-days: 3
+
+  rehearsal:
+    needs: kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kit-*
+          path: kits
+          merge-multiple: true
+      - run: RESULTS=$PWD/results mission/rehearse.sh kits --small
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results
+          path: results
+          if-no-files-found: ignore
+          retention-days: 3
+
+  models:  # what each file of the ladder costs, read in its first megabytes
+    needs: kit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: kit-x86_64, path: kits}
+      - run: |
+          mkdir kit && tar -xzf kits/kit-linux-x86_64.tar.gz -C kit
+          PYTHONPATH=kit/app BLIN_MODELS=$PWD/models kit/python/bin/python3 -m mission.ladder write && cp kit/app/mission/ladder.json .
+      - uses: actions/upload-artifact@v7
+        with: {name: ladder, path: ladder.json, retention-days: 3}
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: rehearsal
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kit-*
+          path: kits
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view mission-kit >/dev/null 2>&1 || gh release create mission-kit --prerelease --title "Kit of a mission" \
+            --notes "What a computer needs to lend its memory to BLIN for an hour, and to be left as it was: see mission/README.md."
+          gh release upload mission-kit kits/* --clobber

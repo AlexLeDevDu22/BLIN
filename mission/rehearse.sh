@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# A mission on one Linux computer with Docker: each container is a computer of the school (Ubuntu 22.04, no tool, no administrator, a home folder of 5 MB, a
+# disk of its own), started from its own copy of the USB key, which is taken out at once. At the end nothing may be left in any of them.
+#   mission/rehearse.sh DIR_WITH_THE_KITS [options of the pilot]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+kits=$(cd "$1" && pwd); shift
+n=${COMPUTERS:-7} mem=${MEMORY:-1800m} t=$(mktemp -d) image=${IMAGE:-ubuntu:22.04}
+export BLIN_MISSION=$t/mission PYTHONPATH=.
+mkdir -p "$BLIN_MISSION" "$t/key"
+BLIN_KIT=$kits mission/key.sh "$t/key" >/dev/null
+docker network create blin-mission >/dev/null
+gate=$(docker network inspect blin-mission -f '{{(index .IPAM.Config 0).Gateway}}')
+end() { docker rm -fv $(docker ps -aqf name=blin-pc) >/dev/null 2>&1 || true; docker network rm blin-mission >/dev/null 2>&1 || true; kill "$pilot" 2>/dev/null || true; }
+trap end EXIT
+uv run python -m mission.pilot --plain --yes --no-tunnel --expect "$n" "$@" > "$t/pilot.log" 2>&1 & pilot=$!
+computer() {  # NUMBER COMMAND: its folder of the key is its own, so that it can be taken out
+  mkdir -p "$t/key-$1"; cp "$t"/key/* "$t/key-$1/"; chmod -R a+rX "$t/key-$1"
+  docker run -d --name "blin-pc$1" --hostname "pc$1" --network blin-mission --init --memory "$mem" --user 1234:1234 -e HOME=/home/me --tmpfs /home/me:size=5m,mode=777 \
+    --tmpfs /tmp:size=5m,mode=1777 --tmpfs /var/tmp:size=5m,mode=1777 -v /goinfre -v "$t/key-$1:/media/me/BLIN:ro" -e BLIN_AT="http://$gate:8790" "$image" sh -c "$2" >/dev/null
+}
+docker run --rm "$image" true  # the image is here before the clock starts
+docker build -q -t blin-pc - >/dev/null <<EOF
+FROM $image
+RUN mkdir /goinfre /media/me -p && chmod 1777 /goinfre
+EOF
+image=blin-pc
+for i in $(seq "$n"); do computer "$i" 'sh /media/*/*/start.sh; echo "exit $?"; ls -A /goinfre /home/me; sleep 600'; done
+computer lost 'sh /media/*/*/start.sh; sleep 600' # its session ends by force, below
+for i in $(seq "$n") lost; do
+  until docker logs "blin-pc$i" 2>&1 | grep -q "take the key out"; do sleep 0.5; docker inspect -f '{{.State.Running}}' "blin-pc$i" | grep -q true || { docker logs "blin-pc$i"; exit 1; }; done
+  rm -rf "$t/key-$i"/*
+done
+echo "all the keys are out"
+sleep 5
+docker exec blin-pclost sh -c 'kill -9 $(cat /goinfre/blin-mission-1234/pid)'
+sleep 5
+left=$(docker exec blin-pclost sh -c 'ls -A /goinfre; ls /proc | grep -E "^[0-9]+$" | while read p; do tr "\0" " " < /proc/$p/cmdline 2>/dev/null | grep blin-mission; done; true')
+[ -z "$left" ] || { echo "WRONG: after a session killed by force: $left"; exit 1; }
+echo "ok    a session killed by force: the program and its files are gone"
+tail -f "$t/pilot.log" & look=$!
+wait "$pilot" || true
+sleep 3; kill $look
+bad=0
+for i in $(seq "$n"); do
+  said=$(docker logs "blin-pc$i" 2>&1 | tail -4)
+  grep -q "exit 0" <<< "$said" || { echo "WRONG: pc$i: $said"; bad=1; }
+  left=$(docker exec "blin-pc$i" sh -c 'ls -A /goinfre /home/me /tmp /var/tmp | grep -v ":$" | grep . ; true')
+  [ -z "$left" ] || { echo "WRONG: pc$i keeps $left"; bad=1; }
+  files=$(docker diff "blin-pc$i" | grep -vE '^C |/media' || true)
+  [ -z "$files" ] || { echo "WRONG: pc$i was changed: $files"; bad=1; }
+done
+[ "$bad" = 0 ] && echo "ok    $n computers: every one says it is clean, and is"
+cat "$BLIN_MISSION"/*/report.md
+[ -z "${RESULTS:-}" ] || cp -r "$BLIN_MISSION"/20* "$RESULTS"
+uv run python - "$BLIN_MISSION" <<'EOF'
+import json, pathlib, sys
+d = json.loads(next(pathlib.Path(sys.argv[1]).glob("20*/results.json")).read_text())
+m = d["models"][0]
+assert m["ok"] and not m.get("errors"), m
+assert len(m["lines"]) > 1 and m["cut"].get("moved") and m["cut"]["same_text"], (m["lines"], m["cut"])
+assert m["audits"]["passed"] == m["audits"]["machines"] and m["audits"]["failed"] == 0, m["audits"]
+assert m["cheat"]["caught"] and not m["cheat"]["others_accused"], m["cheat"]
+assert d["cleaned"]["to_check"] <= 1, d["cleaned"]  # the one that was killed
+print("ok    answers, a machine unplugged, every machine checked, the cheater caught")
+EOF
+exit $bad

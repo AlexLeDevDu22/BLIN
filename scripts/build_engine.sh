@@ -41,7 +41,7 @@ if [ -z "${BLIN_CPU:-}" ] && [ "$(uname)" = Linux ]; then
 fi
 # BLIN_PORTABLE=1: an engine that also runs on other processors than this one
 if [ -n "${BLIN_PORTABLE:-}" ]; then GPU="$GPU -DGGML_NATIVE=OFF"; fi
-# shellcheck disable=SC2086  # GEN and GPU are lists of words
-cmake -S engines/llamacpp -B engines/llamacpp/build $GEN $GPU -DCMAKE_BUILD_TYPE=Release
+# shellcheck disable=SC2086  # GEN, GPU and CMAKE_ARGS (more options, mission/kit.sh) are lists of words
+cmake -S engines/llamacpp -B engines/llamacpp/build $GEN $GPU ${CMAKE_ARGS:-} -DCMAKE_BUILD_TYPE=Release
 cmake --build engines/llamacpp/build --target blin-shard -j "$(getconf _NPROCESSORS_ONLN)"
 ls -la engines/llamacpp/build/blin-shard
