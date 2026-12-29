@@ -48,7 +48,7 @@ def code() -> str:
     f = HOME / "code"
     if not f.exists():
         HOME.mkdir(parents=True, exist_ok=True)
-        f.write_text(secrets.token_urlsafe(15) + "\n")
+        f.write_text(secrets.token_hex(10) + "\n")
         f.chmod(0o600)
     return f.read_text().strip()
 
@@ -71,7 +71,7 @@ class Machine:
 
     @property
     def mib(self) -> float:
-        return min(self.d.get("free_mib", 0) * SHARE, self.d.get("disk_mib", 0) - 3000)
+        return min(self.d.get("free_mib", 0) * SHARE, self.d.get("disk_mib", 0) - 1000)
 
 
 class Pilot:
@@ -294,8 +294,8 @@ class Pilot:
             text += f" With {more[1]} more like these: {more[0]['name']} ({more[0]['params_b']:g} billion numbers)."
         return text
 
-    async def pick(self):
-        """The validator goes on the computer that the most others can reach directly, and among these on the one with the least memory to lend."""
+    async def knocks(self) -> list[Machine]:
+        """Each finds out which of the others it reaches without going out of the building."""
         self.title = "Who can reach whom?"
         self.say("Each computer knocks on the door of all the others, to find the ones that talk directly.", step=True)
         crowd = [m for m in self.machines.values() if m.ready]
@@ -303,14 +303,19 @@ class Pilot:
         for m in crowd:
             self.order(m, "knock", them=[t for t in them if t[0] != m.d["id"]])
         await self.until(lambda: all(len(m.d.get("reach") or {}) >= len(crowd) - 1 or not m.here for m in crowd), 60)
-        crowd = [m for m in crowd if m.here]
         ways = [ms for m in crowd for ms in (m.d.get("reach") or {}).values()]
         ok = [ms for ms in ways if ms is not None]
         self.links = {"tried": len(ways), "open": len(ok), "median_ms": round(statistics.median(ok), 2) if ok else None}
+        self.say(f"{len(ok)} direct ways out of {len(ways)}" + (f", {self.links['median_ms']} ms each" if ok else ""), step=True)
+        return [m for m in crowd if m.here]
+
+    async def pick(self):
+        """The validator goes on the computer that the most others can reach directly, and among these on the one with the least memory to lend."""
+        crowd = await self.knocks()
         reached = lambda m: sum((o.d.get("reach") or {}).get(m.d["id"]) is not None for o in crowd if o is not m)
         most = max(map(reached, crowd))
         self.chief = min((m for m in crowd if reached(m) == most), key=lambda m: m.mib)
-        self.say(f"{len(ok)} direct ways out of {len(ways)}" + (f", {self.links['median_ms']} ms each" if ok else "") + f". {self.chief.name} becomes the validator.", step=True)
+        self.say(f"{self.chief.name} becomes the validator.", step=True)
         if not self.a.small:
             self.title = "How fast do they download, all together?"
             for m in crowd:
@@ -388,9 +393,12 @@ class Pilot:
                               "minutes": 5, "lines": None})
         done.add(first["name"])
         while True:
-            await asyncio.sleep(4)  # their memory is free again
+            await self.until(lambda: all(m.d.get("doing") == "waiting" and not m.orders for m in self.crew()), 40)
+            await asyncio.sleep(2)  # their memory is free again, and they said so
             if not self.chief.here:
                 await self.pick()
+            elif any(self.chief.d["id"] not in (m.d.get("reach") or {}) for m in self.crew()):  # new ones
+                await self.knocks()
             crew = self.machines_for(self.crew())
             todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600) if s["name"] not in done]
             if todo and not self.a.small:

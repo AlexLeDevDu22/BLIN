@@ -265,7 +265,8 @@ class Agent:
     # ---- the pilot ----------------------------------------------------------------------------
 
     def state(self) -> dict:
-        return {"id": self.id, "key": self.key, "facts": self.facts, "free_mib": round(free_mib()), "disk_mib": round(shutil.disk_usage(self.models).free / 2**20),
+        from blin.weights import room
+        return {"id": self.id, "key": self.key, "facts": self.facts, "free_mib": round(free_mib()), "disk_mib": round(room() / 2**20),
                 "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "speed": self.speed, "public": self.public, "done": self.done,
                 "port": self.base, "crashed": bool(self.chief and self.chief.p.poll()), "log": list(self.log)[-6:]}
 
@@ -369,7 +370,12 @@ class Agent:
             self.over = True
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, stop)
-        door = socket.create_server(("0.0.0.0", self.base), backlog=64)  # the others knock on it, nothing else
+        while True:
+            try:
+                door = socket.create_server(("0.0.0.0", self.base), backlog=64)  # the others knock on it, nothing else
+                break
+            except OSError:  # another program of this computer has it
+                self.base += 10
 
         def answer():
             while True:

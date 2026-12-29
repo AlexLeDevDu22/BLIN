@@ -10,7 +10,7 @@ if [ "$(uname)" = Darwin ] && kind=$(diskutil info "$to" 2>/dev/null | sed -n 's
   case $kind in exfat|msdos) ;; *) echo "$to is in the format \"$kind\", which Linux does not read. In Disk Utility, erase the key in ExFAT (this deletes what is on it), then run this again." >&2; exit 1;; esac
 fi
 mkdir -p "$home"
-[ -f "$home/code" ] || (umask 077; .venv/bin/python -c "import secrets; print(secrets.token_urlsafe(15))" > "$home/code")
+[ -f "$home/code" ] || (umask 077; .venv/bin/python -c "import secrets; print(secrets.token_hex(10))" > "$home/code")
 for arch in x86_64 aarch64; do
   kit=kit-linux-$arch.tar.gz
   echo "$kit"
