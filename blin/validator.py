@@ -39,7 +39,7 @@ import bittensor as bt
 import numpy as np
 import uvicorn
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 
@@ -50,6 +50,7 @@ from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, dept
 from blin.links import NEAR, knock, locate
 from blin.relays import CALM, MOVED, SHARE, Relays, Report
 from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
+from blin.second import Records, pack_work
 from blin.timing import Timing
 from blin.weights import gguf_path, pinned, title
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
@@ -229,6 +230,7 @@ class Validator:
         self.router.testing = a.tests == "on"
         # other models, each with its relay (blin/relays.py): this validator is the main one, or reports to it
         self.relays, self.reports = (None, Report(self, a.main)) if a.main else (Relays(self), None)
+        self.records, self.validators = Records(), set()  # for the other validators, which check this one (blin/second.py)
         self.askers, self.resting, self.leaving = 0.0, {}, set()  # what `look` finds; machines on their way to another relay
         self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
         self.used = time.time()  # last request or audit
@@ -261,6 +263,7 @@ class Validator:
         self.block = mg.block
         self.uids = {n.hotkey: n.uid for n in mg}
         self.incentive = {n.uid: round(n.incentive, 4) for n in mg}
+        self.validators = {n.hotkey for n in mg if n.validator_permit}
         self.my_uid, self.owner_uid = self.uids.get(self.hotkey), self.uids.get(mg.owner_hotkey)
         self.onchain = {int(k): round(v, 4) for k, v in rows.get(self.my_uid, {}).items()}
         if self.weights_block is None and self.onchain:  # it restarts: an epoch lasts as long as before, or the scores forget faster
@@ -1251,6 +1254,8 @@ class Validator:
         found = {"uid": w.uid, "name": w.name, "l0": l0, "l1": l1, "status": entry["audit"]["status"],
                  "why": why, "req": entry["id"], "t": time.time(), **seen}
         self.publish("audit", found)
+        self.records.add({"hotkey": w.hotkey, **{k: found[k] for k in ("uid", "name", "l0", "l1", "status", "why")},
+                          "paid": max(mark - s.released, 0.0) if ok else 0.0}, work)
         if doubt:
             s.released = max(s.released, mark)
             self.event(f"audit in doubt: {w.name} layers [{l0},{l1}): {why}. Its work since the last one is not paid", "warn", uid=w.uid)
@@ -1403,7 +1408,7 @@ class Validator:
         return {
             "network": common.NETWORK, "netuid": self.netuid, "testnet_netuid": common.TESTNET_NETUID,
             "ui": max(int(p.stat().st_mtime) for p in STATIC.iterdir()),  # a page older than this reloads itself
-            "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit,
+            "host": os.environ.get("BLIN_HOST", ""), "lines": lines, "last_audit": self.last_audit, "validators": self.records.told(),
             "need_mib": round(shard_mib(self.prof, 0, self.prof["n_layer"], self.a.slots) + self.prof["overhead_mib"]),
             # the other models of the network, each at its own address, and this one
             "models": [{k: d[k] for k in ("name", "url", "machines", "lines", "busy", "tok_s")} for d in (self.standing(), *relays)] if relays else [],
@@ -1501,6 +1506,37 @@ class Validator:
         @app.post("/api/key")
         async def key(request: Request):
             return self.key(request.headers, await request.body())
+
+        # what another validator needs to check this one (blin/second.py)
+        # shortcut: a relay only lists its own audits; gather them at the main one when a second validator checks several models
+        def validator(request: Request, body: bytes = b"") -> str:
+            """What a machine was sent is a part of what somebody asked: it is only shown to the validators of the subnet."""
+            try:
+                who = bt.http_auth.verify(request.headers, body, method=request.method, path=request.url.path, self_hotkey_ss58=self.hotkey,
+                                          expected_crypto_type=SR25519).hotkey_ss58
+            except bt.http_auth.AuthError as e:
+                raise HTTPException(401, f"authentication failed: {e}") from e
+            if who not in self.validators:
+                raise HTTPException(403, "only for the validators of the subnet")
+            return who
+
+        @app.get("/api/audits")
+        async def audits(since: int = 0):
+            return self.records.after(since)
+
+        @app.get("/api/audits/{no}")
+        async def one_audit(no: int, request: Request):
+            validator(request)
+            if (work := self.records.work(no)) is None:
+                raise HTTPException(404, "this audit is no longer kept")
+            return Response(await asyncio.to_thread(pack_work, work), media_type="application/octet-stream")
+
+        @app.post("/api/audits/{no}")
+        async def checked(no: int, request: Request):
+            body = await request.body()
+            who = validator(request, body)
+            self.records.found(who, self.uids.get(who), no, bool(json.loads(body)["same"]))
+            return {}
 
         @app.post("/api/relay")
         async def relay(request: Request):

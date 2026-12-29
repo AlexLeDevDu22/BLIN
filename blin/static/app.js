@@ -295,7 +295,8 @@ $("library").addEventListener("click", (e) => { if (e.target === $("library")) $
 let lastWeights = null;
 function renderPay() {
   const W = $("flows").clientWidth, H = $("flows").clientHeight;
-  html($("check-count"), `<b>${num(S.stats.audits - S.stats.caught)}</b> checks passed, <b>${num(S.stats.caught)}</b> cheater${S.stats.caught === 1 ? "" : "s"} caught`);
+  html($("check-count"), `<b>${num(S.stats.audits - S.stats.caught)}</b> checks passed, <b>${num(S.stats.caught)}</b> cheater${S.stats.caught === 1 ? "" : "s"} caught`
+    + (S.validators || []).map((v) => `<br><b>${num(v.checked)}</b> of them checked again by another validator, on its own computer: <b>${num(v.agreed)}</b> with the same verdict`).join(""));
   const wb = S.stats.weights_block;
   html($("chain-note"), wb ? `written on the Bittensor chain at block <b>${num(wb)}</b>` : "written on the Bittensor chain after the first checks");
   if (wb && lastWeights && wb !== lastWeights) { $("chain-note").classList.add("flash"); setTimeout(() => $("chain-note").classList.remove("flash"), 2500); }

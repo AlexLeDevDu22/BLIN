@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin import api
 from blin.engines import TOP_K, model_profile
 from blin.router import READ_PAID, GenerateRequest, Router, Worker
+from blin.second import Records, unpack_work
 from blin.validator import PROBATION, RIGHT, WEEK_S, Validator
 
 MODEL, TEXT = "qwen3.5-0.8b", "One, two, three: the lighthouse 🌊 keeper counts the waves.\n\nThen he sleeps until the morning comes."
@@ -62,6 +63,7 @@ def validator() -> Validator:
     v.ids, v.requests, v.tok_times, v.subs = itertools.count(1), deque(maxlen=30), deque(maxlen=9), set()
     v.credit, v.unseen, v.totals = 0.0, asyncio.Event(), {"requests": 0, "tokens": 0}
     v.hotkey, v.phones, v.secret = Keypair.create_from_uri("//validator").ss58_address, {}, b"secret"
+    v.records, v.validators = Records(), set()
     v.score(v.router.workers[0]).streak = PROBATION
     return v
 
@@ -284,6 +286,16 @@ async def main():
     for want, bad in (401, f"{key['key'][:-1]}{'0' if key['key'][-1] != '0' else '1'}"), (401, f"{late}-{v.seal(late)}"), (401, "blin-"), (401, "blin-x-y-z"), (401, "blin-é-1-é"), \
             (403, v.key(bt.http_auth.sign(other, method="POST", path="/api/key", receiver_ss58=v.hotkey), b"")["key"]):
         assert (await ask(headers=by(bad), model=MODEL, messages=hello))[0] == want, bad
+    # the record of an audit is only for the other validators, and they say what they found
+    v.records.add({"hotkey": "m", "l0": 0, "l1": 1, "status": "pass", "paid": 3.0}, (0, 1, [(0, np.arange(4, dtype=np.int32), "h", None, -1, "how it came")]))
+    signed = lambda who, method="GET", body=b"": bt.http_auth.sign(who, body=body, method=method, path="/api/audits/1", receiver_ss58=v.hotkey)
+    v.validators = {other.ss58_address}
+    assert json.loads((await ask("/api/audits?since=0"))[1])["audits"][0]["paid"] == 3.0 and not json.loads((await ask("/api/audits?since=1"))[1])["audits"]
+    assert [(await ask("/api/audits/1", h))[0] for h in ({}, signed(miner), signed(other))] == [401, 403, 200]
+    _, _, ((pos, x, *_),) = unpack_work(await asyncio.to_thread(lambda: urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/api/audits/1", headers=signed(other))).read()))
+    assert pos == 0 and x.tolist() == [0, 1, 2, 3]
+    assert (await ask("/api/audits/1", signed(other, "POST", b'{"same": true}'), same=True))[0] == 200 and v.records.told()[0]["agreed"] == 1
+    v.validators = set()
     for headers in {}, bt.http_auth.sign(miner, method="POST", path="/api/key", receiver_ss58=other.ss58_address), bt.http_auth.sign(miner, method="POST", path="/ws", receiver_ss58=v.hotkey):
         assert (await ask("/api/key", headers, x=1))[0] == 401
     mine.right = 0.5

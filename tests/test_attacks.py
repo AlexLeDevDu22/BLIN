@@ -32,6 +32,7 @@ from blin.links import Remote, digest
 from blin.miner import handshake
 from blin.planner import CTX_PER_SEQ, SLOTS, capacity, depth, plan
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker
+from blin.second import Records
 from blin.validator import DROPS, JOIN_GAIN, PROBATION, RETRY_S, Score, Validator
 from blin.wire import Packed, pack, vector
 from test_speculation import Pipe
@@ -79,7 +80,7 @@ def network(*devices, **more) -> Validator:
     v.router.on_failure, v.router.trusted = v.failed, lambda w: v.score(w).streak >= PROBATION
     v.totals, v.audits, v.credit, v.auditing, v.unseen = {"audits": 0, "caught": 0, "requests": 0, "tokens": 0}, 0, 0.0, False, asyncio.Event()
     v.replan, v.broken, v.paused, v.turn, v.log = asyncio.Event(), False, False, 0, []
-    v.publish, v.event = lambda *a, **k: None, lambda text, *a, **k: v.log.append(text)
+    v.publish, v.event, v.records = lambda *a, **k: None, lambda text, *a, **k: v.log.append(text), Records()
     for w in devices:
         v.score(w).streak = PROBATION
     return v
@@ -388,7 +389,7 @@ async def come_back():
 
     async def chain(_):  # it wrote weights 60 blocks ago
         metagraph = type("Metagraph", (list,), {"block": 1000, "owner_hotkey": "owner"})
-        return metagraph([Namespace(hotkey="me", uid=3, incentive=0.0, last_update=940)]), {3: {5: 1.0}}
+        return metagraph([Namespace(hotkey="me", uid=3, incentive=0.0, last_update=940, validator_permit=True)]), {3: {5: 1.0}}
     again.hotkey, again.netuid, again.chain, again.weights_block = "me", 7, chain, None
     await again.refresh()
     assert again.weights_block == 940, "short epochs until the chain takes weights again: the scores forget the past in minutes"

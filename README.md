@@ -13,6 +13,21 @@ This project is part of the [2026 Bittensor Global Hackathon](https://www.hackqu
 
 **[blin.garinio.com](https://blin.garinio.com)**: the idea in one minute, in 3D. Wake a giant yourself.
 
+## What is proven today
+
+| Question | Answer | Check it |
+|---|---|---|
+| Does it run on Bittensor? | Subnet **733** on the public testnet. **69 hours** in a row on a rented server without one minute down: 32,999 answers, **204 writes of the weights** on chain | [live](https://blin.garinio.com/network), [MEASURES](docs/MEASURES.md) §16 |
+| Is the work really checked? | **24,158 audits** in these 69 hours, no honest machine accused. Skipped layers, invented words, and weights of 4 or 6 bits instead of 8 are caught | [INCENTIVE](docs/INCENTIVE.md) §4 |
+| Can it be cheated? | 44 attacks written down, **43 with an automatic test**, one accepted limit. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
+| Who checks the validator? | **A second validator** draws the audits of the first one, computes them again on its own copy of the model, and writes its own weights | `tests/test_second.py` |
+| Which models? | **254 of the 300** most downloaded open models that write text have an architecture that BLIN cuts, the largest ones included | [MODELS](docs/MODELS.md) |
+| Is the answer the same? | To the last bit, for 149 models cut everywhere they can be | `tests/test_architectures.py` |
+| What if a machine leaves? | The answer goes on elsewhere from its last word; the line is repaired without stopping the others | `tests/test_move.py`, `tests/test_silent.py` |
+| Who would pay? | Work that reads a lot: documents to sort or extract. At the lowest price of the market, a workstation would earn **4 times its electricity** with DeepSeek V4 Pro (simulated) | [PROPOSAL](docs/PROPOSAL.md) §5 |
+
+**Not proven yet:** a giant with its real weights. The testnet serves a small model (Qwen3.5-0.8B) on machines that are all ours.
+
 ## The goal
 
 | Open model      | Parameters    | Size     | Machines that hold it together                |
@@ -43,6 +58,17 @@ workstations of 512 GB and a graphics card of 96 GB:
 made up in ten: about nothing. The best cheat we know still earns less than honest work, 57 % of it when users ask half of the questions.
 The table, and each attack that we know with its defence: [docs/INCENTIVE.md](docs/INCENTIVE.md).
 
+**Being there pays nothing.** What a machine brings is what it gets:
+
+| | Paid |
+|---|---|
+| Connected, waiting, or on probation (3 audits in a row) | nothing |
+| Says that it is fast, or has more memory than it has | nothing: the validator's clock decides |
+| Words computed and then thrown away (wrong guesses) | nothing |
+| Words computed, not checked yet | waits for the audit |
+| Work whose numbers are not quite right | nothing, and a ban the second time |
+| **Layers × words kept in an answer, once an audit has passed** | **yes, in proportion** |
+
 ## Where it stands
 
 **The method runs; the giants come next.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
@@ -52,8 +78,9 @@ The table, and each attack that we know with its defence: [docs/INCENTIVE.md](do
 - several answers cross a line at once, and an answer goes on when a machine disappears;
 - the machines of a line hand their work straight to each other, encrypted, and a line is made of neighbours;
 - the validator replays a part of the work, pays only what it has checked, bans cheaters, and writes the weights on chain;
-- each of the 42 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
-- programs use it through an API compatible with OpenAI's.
+- each of the 43 attacks we know how to stop has an automatic test ([INCENTIVE.md](docs/INCENTIVE.md) §5);
+- programs use it through an API compatible with OpenAI's;
+- another validator can check the first one, and write its own weights (`python -m blin.second`).
 
 **The engine is ready for the giants.** It cuts 149 of the 156 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
 V4.1, and GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
@@ -90,6 +117,7 @@ A validator can already run several, one for each model it serves: [docs/ARCHITE
 |                                           |                                                                                                                      |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | [PROPOSAL.md](docs/PROPOSAL.md)           | the project in short: solution, architecture, what we build on, Bittensor, roadmap                                   |
+| [MODELS.md](docs/MODELS.md)               | the open models that BLIN can serve, counted on Hugging Face                                                         |
 | [GIANTS.md](docs/GIANTS.md)               | the largest open models: machines needed, what a network gives, the formula                                          |
 | [ARCHITECTURE.md](docs/ARCHITECTURE.md)   | how it works, and why                                                                                                |
 | [INCENTIVE.md](docs/INCENTIVE.md)         | what is paid, every attack we know, and its defence                                                                  |
@@ -202,6 +230,13 @@ them, but we have not run it on such a card yet. A miner opens the
 connection itself, so it needs no open port. To run a miner on another machine, copy its hotkey from
 `.localnet/wallets/miner/hotkeys/` and point it at the chain: `BLIN_NETWORK=ws://HOST:9944`.
 
+**Check a validator with yours.** A second validator needs its own key, registered with a validator permit, and no other machine. It finds the first
+one on chain, downloads its own copy of the model, and compares verdicts ([INCENTIVE.md](docs/INCENTIVE.md) §4):
+
+```bash
+BLIN_NETWORK=test BLIN_NETUID=733 BT_WALLET_PATH=~/.bittensor/wallets uv run python -m blin.second --wallet NAME --hotkey NAME
+```
+
 ## Running the public testnet, and the app
 
 BLIN is subnet **733** on Bittensor's public testnet. Its tokens are worthless, on purpose: this is a test.
@@ -232,6 +267,7 @@ uv run python tests/test_links.py       # machines that hand their work straight
 uv run python tests/test_audit.py       # honest shards pass the audit, every kind of cheat is caught
 uv run python tests/test_one_layer.py   # an audit looks at one layer of a machine, and lighter weights do not pass
 uv run python tests/test_attacks.py     # one test for each attack of INCENTIVE.md that the others do not cover
+uv run python tests/test_second.py      # a second validator finds the same verdicts, and sees a first one that favours or harms somebody
 uv run python tests/test_draw.py        # who is audited, on what, and when
 uv run python tests/test_api.py         # the format of OpenAI's API, the limits of each client, clients that leave
 uv run python tests/test_planner.py     # balanced lines, plan and pay of the demo devices, sybil checks

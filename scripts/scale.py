@@ -37,6 +37,7 @@ from blin.links import NEAR, locate  # noqa: E402
 from blin.audit import BLOCK  # noqa: E402
 from blin.planner import CTX_PER_SEQ, SLOTS, Device, capacity, chain_ms, line_slots, link_ms, net_ms, pass_ms, plan  # noqa: E402
 from blin.router import OPTIMIZATIONS, GenerateRequest, Router, Worker  # noqa: E402
+from blin.second import Records  # noqa: E402
 from blin.timing import SLOW_MS, Timing  # noqa: E402
 from blin.validator import PROBATION, Validator  # noqa: E402
 from blin.wire import GROUP, Part, unpack  # noqa: E402
@@ -125,6 +126,7 @@ class Region:
         v.router.trusted = lambda w: v.score(w).streak >= PROBATION
         v.credit, v.paid_draw, v.paid_turn, v.auditing, v.unseen = 0.0, 0.0, False, False, asyncio.Event()
         v.ids, v.requests, v.tok_times, v.subs, v.last_audit = itertools.count(1), deque(maxlen=30), deque(maxlen=1), [], None
+        v.records = Records()
         v.totals = {"requests": 0, "tokens": 0, "audits": 0, "caught": 0}
         self.log, self.sessions, self.disk, self.fetched = [], {}, {}, 0.0  # the layers on the disk of each machine, MiB downloaded
         v.event = lambda text, kind="info", **data: self.log.append((asyncio.get_running_loop().time(), kind, text))

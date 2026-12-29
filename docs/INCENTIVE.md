@@ -35,7 +35,7 @@ goes a little faster and loses all that users bring: when they ask a tenth of th
 **Lying about itself does not pay either.** On the demo network, a machine that says it is twice as slow loses about half of its pay, one split into two keys
 loses 21 to 58 % (§3), and one that claims memory it does not have earns nothing.
 
-We know of 43 attacks: 42 have a defence with an automatic test, and one is an accepted limit, the copy of weights (§5). The limits are in §7.
+We know of 44 attacks: 43 have a defence with an automatic test, and one is an accepted limit, the copy of weights (§5). The limits are in §7.
 
 **Versions.** This is version 3, `SPEC_VERSION` 4. Version 0 paid the same price but served one request per line, so a line's fast
 devices did nearly all the work and every device waited most of the time: on the six-device demo, the
@@ -325,6 +325,20 @@ machine whose numbers do not match its digest, or that does not show them, loses
   written. Past that, HTTP 429 says when to come back. A text longer than a request can hold is refused before
   it is read. A visitor cannot pick the devices that answer.
 
+### Who checks the validator
+
+A second validator does (`blin/second.py`). It has its own key, its own computer and its own copy of the model, and does not have to believe the first one:
+
+1. The first validator publishes the list of its audits: which machine, which layers, its verdict, and what this audit paid.
+2. The second one **draws** which of them to look at, those of the machine it has looked at the longest ago first. The first cannot know which, and the list came before.
+3. It gets the record (what went into the layers and what the machine answered, 0.45 MB for 37 passes of the small model) and **computes it again itself**.
+4. It writes **its own weights**. A machine counts only if the second validator has found some of its work right since its last weights; one whose work is wrong gets nothing from it, whatever the first one says.
+
+So a validator that favours a friend, or bans somebody for nothing, no longer writes the same weights as the other, and everybody sees it on chain. Yuma consensus then has
+two opinions to compare, and cuts what the majority of the stake does not confirm. The records are shown to the validators of the subnet only, since they hold a part of what people ask.
+
+**What it does not check yet:** how many words a machine made between two audits. It takes that count from the first validator, and checks that the work is right.
+
 ## 5. Attacks and defenses
 
 Reviewed by a red team of three agents (protocol, economics, systems) on 15 December 2026, then line by line against the
@@ -375,6 +389,7 @@ brackets are its own tests.
 | Pretend to be a relay to write oneself work, or send an old report again | A report is signed by the validator's own key; each one has a number, and counts once | `tests/test_relays.py` |
 | Stay on the model that pays best | Work is counted in what a machine reads for it (§1), and the validator chooses. To claim less memory in order to be sent elsewhere means fewer layers, so less pay | `tests/test_relays.py` |
 | Earn a lot, then stop, and live on the last weights | Scores fade; when nobody earns, the weight goes to the owner of the subnet, which burns it | `tests/test_attacks.py` (`old_weights`) |
+| A validator favours a miner, or bans one for nothing | A second validator draws its audits, computes them again, and writes its own weights: work that it finds wrong is worth nothing to it, and a verdict that it does not confirm shows on chain (§4) | `tests/test_second.py`, `tests/test_api.py` |
 | Weight copying | Commit-reveal; weights are stable by design, so copying stays possible | accepted limit (§7) |
 
 Four defenses we had planned turned out useless, and are not in the code:
@@ -426,15 +441,12 @@ changed gets around it; the limit on the pay does not care).
 
 ## 7. Limits we know of
 
-1. **One planning validator.** Until miners serve several validators at once (designed, not built: one shard,
-   seq slots per validator), the top-stake validator is the only one
-   that measures the miners, so Yuma consensus has nothing to clip against. Its planner, fill rule
-   and draw rule are published. One validator can run several relays, which add up their scores (`--main`, built for several
-   models; one model over several regions still needs machines to choose the nearest relay). With several validators, consensus
-   would clip the weight of a miner that only one of them measured: they would have to exchange the records of their audits and
-   replay a sample of each other's. Designed, not built.
-2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless.
-   Commit-reveal and multi-homed miners reduce it; validators also earn as paid API gateways.
+1. **One validator plans, others check.** One validator places the machines and sends them their work. Others can compute its audits again and write their own
+   weights (§4), so its verdicts are no longer taken on trust; the number of words that it counts still is. On the testnet today both would be ours, and our first one has the majority
+   of the stake: a disagreement would show, it would not win. A second *planner* is designed, not built: machines would serve several validators at once.
+   One validator can already run several relays, which add up their scores (`--main`).
+2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless. Commit-reveal delays it, and a second validator that does the work has records to show for its weights,
+   which a copier has not; nothing on chain asks for them yet. Validators also earn as paid API gateways.
 3. **The pay waits for the audit.** The larger the region, the longer: about 2 minutes for 500 devices on two CPU cores.
    Weights are set every 20 minutes at most, so this hardly shows. Auditor miners are on the roadmap.
 4. **The validator relays every activation of the machines that cannot be reached** (`--port` opens a machine to its

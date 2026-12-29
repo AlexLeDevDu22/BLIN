@@ -41,7 +41,7 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Direct links | The machines of a line hand their work straight to each other, encrypted; the validator still checks it | works between computers of one network; not tried between cities |
 | Several models | One relay for each; machines go where people wait, and one set of weights pays them all | works between two models on one computer |
 | Regions | One relay per region of 500 machines at most, near them | one relay runs on the testnet, the Earth is simulated |
-| Giant models | The engine cuts any open model: 149 of the 156 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
+| Giant models | The engine cuts any open model, 254 of the 300 most downloaded ones among them ([MODELS.md](MODELS.md)): 149 of the 156 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them. It has timed layers of DeepSeek V4 at their true size, without their weights | next: real weights |
 
 ### The path of a token
 
@@ -107,7 +107,7 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   passed, and never beyond the speed that the devices proved. Scores become weights on chain through commit-reveal.
 - **Against cheating.** Three audits in a row, unpaid, before serving users; a failed audit wipes the score and bans the
   miner; pay is linear, so splitting one machine into several identities brings nothing. In our Docker simulation the
-  cheating miner is caught and its weight falls to 0. We list 43 attacks: 42 have a defence with an automatic test, and one
+  cheating miner is caught and its weight falls to 0. We list 44 attacks: 43 have a defence with an automatic test, and one
   (copying the weights of another validator) is an accepted limit.
 - **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers
   for work that can be verified, which is what a subnet is. And emissions pay a line from its first day: the validator keeps it
@@ -122,7 +122,10 @@ prefill, continuous batching, conversation cache. Direct links between machines 
   them what BLIN is built around: strangers paid for each part of a model, each part checked by computing it again, and lines
   that serve dozens of people at once.
 
-Known limits: one validator plans the network today. A subnet has 256 places, and one key holds up to 64 machines or graphics
+- **Who checks the validator.** A second validator draws its audits, computes them again and writes its own weights: Yuma consensus has two opinions to compare
+  ([INCENTIVE.md](INCENTIVE.md) §4). Built and tested; both would be ours today.
+
+Known limits: one validator places the machines today, others can only check it. A subnet has 256 places, and one key holds up to 64 machines or graphics
 cards; sharing what a key earns between several owners is not written yet. Price, attacks and defences, limits: [INCENTIVE.md](INCENTIVE.md).
 
 ## 4. Roadmap
@@ -152,20 +155,39 @@ Written on 25 December 2026, from public pages read that day. There is no paying
 **What we sell first** is the answers of the largest open models for work that can wait: extracting, classifying, correcting, agents in the
 background. The API is OpenAI's, so a program changes one address. We do not sell speed to one person, nor privacy: the machines that compute a prompt can read it.
 
-**What a machine makes.** One day of a machine that serves DeepSeek V4 Pro, every place taken, simulated around Paris (`scripts/earns.py`):
+**What a machine makes.** One day of a machine that serves DeepSeek V4 Pro, every place taken, sold at the lowest offer of 29 December ($0.89 a million words read, $1.51 written).
+Simulated around Paris, from the time that we measured on layers at their true size (`scripts/earns.py`, [MEASURES.md](MEASURES.md) §18):
 
-| Machine | Written | Sold at the lowest price of the day ($1.51 a million) | Electricity |
-|---|---:|---:|---:|
-| 512 GB workstation | 0.87 million tokens | $1.31 | $1.72 |
-| 96 GB graphics card and its computer | 1.18 million tokens | $1.79 | $3.13 |
-| 128 GB mini PC | 0.19 million tokens | $0.29 | $0.89 |
+| Machine | Electricity | Only writes | Reads 10 words for 1 written | Reads 20 for 1 |
+|---|---:|---:|---:|---:|
+| 512 GB workstation | $1.72 | $1.31 | $5.26 | **$6.87** |
+| 96 GB graphics card and its computer | $3.13 | $1.79 | $4.58 | **$5.29** |
+| 128 GB mini PC | $0.89 | $0.29 | $1.13 | **$1.45** |
 
-So **the tokens written do not pay the electricity alone**: 57 to 76 % of it on the two larger machines, 33 % on a mini PC, at full power and at the
-[price of a home in the United States](https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a) (18.64 cents per kWh, October 2026). The hardware is not counted. With Kimi K3.1 Pro it is 28 to 63 %. Three things can close the gap:
+**So BLIN is made for work that reads a lot and writes little**: sorting messages, extracting fields from documents, checking, summing up. There a machine makes 1.3 to 4 times its electricity
+at the lowest price of the market. Work that only writes does not pay it (33 to 76 %). Electricity is at full power and at the
+[price of a home in the United States](https://www.eia.gov/electricity/monthly/epm_table_grapher.php?t=epmt_5_6_a) (18.64 cents per kWh, October 2026); the hardware is not counted, since we look for
+machines that are already bought. With Kimi K3.1 Pro, which reads 3.5 times more memory for each word, a machine makes 32 to 91 % of its electricity: there it takes emissions, or a higher price.
 
-1. **Reading is sold too.** It is most of what customers pay, and we have counted neither what it brings nor what it costs. To measure with the first real giant.
-2. **Emissions pay a line from its first day**, while customers come. They cannot be the only income for ever.
-3. **Miners use what they make**: two tokens computed and checked give one to spend on the model ([INCENTIVE.md](INCENTIVE.md) §1). A machine that is on anyway costs its owner less.
+**One job, three ways.** Extract the fields of 100,000 documents, 2,000 words read and 100 written for each, with DeepSeek V4 Pro:
+
+| | Cost | What it takes |
+|---|---:|---|
+| The provider with the lowest price | $193 | an account; the model stays as long as the provider wants |
+| A provider in the middle of the list | $299 | the same |
+| One's own machines | their price | the model weighs 865 GB: eleven cards of 96 GB, or two workstations of 512 GB, to buy and to keep busy |
+| BLIN, at the lowest price | $193 | one address to change in the program |
+| of which electricity, for the miners | $48 to $119 | the rest is theirs: 38 to 75 % |
+
+One line of eleven 96 GB cards does it in a little over three days, ten lines in eight hours. **What it costs to coordinate:** no weights nor states go through the validator when machines can reach each
+other, and one processor core of it serves about 575 machines ([INCENTIVE.md](INCENTIVE.md) §7), so it is less than 1 % of the electricity.
+
+**Against one machine that holds the whole model.** If a model fits in one machine, use that machine: it is faster, and BLIN does not try to win there. BLIN begins where no machine is large enough.
+
+**Where the money comes from at first**
+
+1. **Emissions pay a line from its first day**, while customers come. They cannot be the only income for ever.
+2. **Miners use what they make**: two tokens computed and checked give one to spend on the model ([INCENTIVE.md](INCENTIVE.md) §1). A machine that is on anyway costs its owner less.
 
 **Three steps**
 

@@ -386,6 +386,7 @@ as the links of a line, instead of one after the other as in a single machine: 5
 | `blin/audit.py`, `scripts/calibrate_audit.py` | audit of one layer on the validator's CPU, and what its thresholds let pass |
 | `scripts/strategies.py` | what each way of cheating earns, next to honest work |
 | `blin/validator.py` | the validator: authentication, probation, scores, weights on chain, dashboard API |
+| `blin/second.py` | a second validator: draws the audits of the first one, computes them again, writes its own weights |
 | `blin/relays.py` | several models, each on its relay: which machine works for which, one set of weights for all |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
 | `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
@@ -413,6 +414,7 @@ as the links of a line, instead of one after the other as in a single machine: 5
 | `tests/test_subnet.py` | end to end on the Docker demo: answers, unplugged device, cheater |
 | `tests/test_links.py` | direct links: the same answers, audits that still catch cheats, a link that breaks |
 | `tests/test_weights.py`, `tests/test_words.py` | partial downloads against a stand-in for Hugging Face; the same tokens as its makers' tokenizer |
+| `tests/test_second.py` | a second validator: same verdicts on honest work, and a first validator that favours or harms somebody is seen |
 | `tests/test_architectures.py` | every architecture of llama.cpp cut everywhere, lines with audits, and many conversations at once |
 | `tests/test_silent.py` | a device that goes silent mid-answer is left within seconds, and comes back by itself |
 | `tests/test_site.py` | the website and GIANTS.md say what the cost model gives, and quote measures that exist |

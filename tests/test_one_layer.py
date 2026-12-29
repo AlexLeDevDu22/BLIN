@@ -16,6 +16,7 @@ from blin.engines import gguf_path, model_profile
 from blin.links import Peers
 from blin.planner import CTX_PER_SEQ
 from blin.router import GenerateRequest, Router, Worker
+from blin.second import Records
 from blin.validator import PROBATION, Validator
 from test_audit import lighter
 from test_speculation import Pipe
@@ -54,7 +55,7 @@ async def network(gpu: int, v: Validator):
     v.credit, v.paid_draw, v.used, v.totals = 0.0, 0.0, 0.0, {"audits": 0, "caught": 0}
     v.replan, v.unseen, v.ref_lock, v.events = asyncio.Event(), asyncio.Event(), asyncio.Lock(), []
     v.auditor, v.audit_pool, v.scores_file = Auditor(gguf_path(MODEL, QUANT), threads=4), ThreadPoolExecutor(1), None
-    v.event, v.publish = lambda text, *a, **k: v.events.append(text), lambda *a, **k: None
+    v.event, v.publish, v.records = lambda text, *a, **k: v.events.append(text), lambda *a, **k: None, Records()
     loop, tasks, pool, v.holders = asyncio.get_running_loop(), [], ThreadPoolExecutor(1), []
     for name in ("a", "b"):
         w = Worker(Pipe(), {"name": name, "mem_mib": 1300, "marks": True})
@@ -164,4 +165,5 @@ async def main():
     v.auditor.close()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

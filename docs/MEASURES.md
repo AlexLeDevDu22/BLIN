@@ -631,6 +631,46 @@ Before, the whole network waited for the downloads of a line under repair, and b
 - One run of each: from one run to another such figures move by several points. The second table comes from a look every minute, without
   the validator's own questions; the command below looks just before each departure, with them.
 
+## 16. Sixty-nine hours on the testnet (26 to 29 December)
+
+The validator of subnet 733 on a rented server (2 processors, 4 GB, shared with other services), with two machines of ours on the same server that each hold half of
+Qwen3.5-0.8B. `docker/validator.yml` starts it, and a line a minute of what it does is kept.
+
+| | |
+|---|---:|
+| Time without a minute missing | 69.3 h |
+| Restarts, or memory that ran out | 0 |
+| Answers | 32,999 |
+| Words written | 941,943 |
+| Audits | 24,158 |
+| Honest machines accused | 0 |
+| Weights written on chain | 204 |
+
+- **The pay follows the work.** Both machines are the same and share the layers: their weights were 0.49 and 0.51 at the end, and moved between a third and two thirds from one hour to the next.
+- **Machines that lost their connection** came back by themselves, within a minute, and took their place again.
+- A validator stopped on purpose, before this run, was at work again after 20 s.
+- **What it does not show:** no cheater came, both machines are ours and on one server, and the model is small. Cheaters are played elsewhere ([INCENTIVE.md](INCENTIVE.md) §4 and §5);
+  machines on different networks, in section 11.
+
+## 17. A second validator (29 December)
+
+`tests/test_second.py`, with Qwen3.5-0.8B on two machines that hold 9 and 15 layers. The records of the first validator's audits go through the format in which they travel, and another copy of
+the model computes them again:
+
+| | |
+|---|---|
+| Honest work | the same verdict for 8 audits of 8 |
+| The same work with made-up numbers or words, accepted by the first validator | refused, 8 of 8: no weight |
+| A machine that the first validator bans for nothing | keeps its weight |
+| Work that the second validator has not looked at | no weight |
+| A record of an audit | 0.45 MB for one layer and 37 passes |
+
+## 18. What it costs to read (29 December)
+
+A giant reads its customers' texts by 512 words at once. On a layer of DeepSeek V4 Flash at its true size (section 12), a word read that way takes 0.22 ms, a word written among three
+conversations 1.19 ms: **5.5 times less**. `scripts/earns.py` puts it next to prices and electricity, in the lines that the planner makes, where the slowest upload of a line
+often decides, since a word weighs the same on the network whether it is read or written ([PROPOSAL.md](PROPOSAL.md) §5).
+
 ## Reproduce
 
 ```bash
@@ -651,4 +691,7 @@ HOUR=60 scripts/testnet.sh day                 # section 11, after `up` and `loc
 ./scripts/tiny_models.sh && uv run python tests/test_architectures.py   # section 12
 uv run python scripts/scale.py region --devices 20 --km 1500 --churn 120 --back 10 --seconds 1200               # section 15
 uv run python scripts/scale.py region --devices 20 --km 1500 --churn 900 --seconds 14400 --users 1              # section 15
+scripts/deploy_validator.sh user@server docker_network https://site            # section 16
+uv run python tests/test_second.py             # section 17
+uv run python scripts/earns.py                 # section 18
 ```

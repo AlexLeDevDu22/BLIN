@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin.router import Worker
+from blin.second import Records
 from blin.validator import PROBATION, Validator
 
 rng = random.Random(0)
@@ -23,6 +24,7 @@ class Auditor(Validator):
         self.totals, self.replan, self.lines = {"audits": 0, "caught": 0}, asyncio.Event(), []
         self.router = Namespace(workers=[], chains=lambda: self.lines, trusted=lambda w: self.score(w).streak >= PROBATION, notify=lambda: None)
         self.publish = self.event = lambda *a, **k: None
+        self.records = Records()
         self.join(lines, proven)
 
     def join(self, lines: list[int], proven: bool):
