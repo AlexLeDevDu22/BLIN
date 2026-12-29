@@ -81,6 +81,7 @@ Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
 | « No folder with 3 GB free » | `BLIN_DISK=/un/dossier/local sh /run/media/*/*/start.sh` |
 | Un PC n'apparaît pas sur le Mac | Son terminal dit pourquoi, en bas |
 | « 0 direct ways out of … » : les PC n'ont pas le droit de se parler (pare-feu) | Rien à faire, la mission continue : tout passe par le Mac. Mais elle est plus lente : branche le Mac au réseau par câble si tu peux |
+| « Very slow, because it goes by the site » | Le Mac n'est pas sur le réseau des PC, et ils sont fermés : à l'essai, moins de 2 mots par seconde. Branche le Mac sur leur réseau (câble), puis relance |
 | « A pilot already runs on this computer » | Un autre terminal du Mac pilote déjà : ferme-le d'abord |
 | Le site ne répond pas | Le Mac et les PC sur le même réseau : `uv run python -m mission.pilot --local`, il dit quoi taper sur les PC avant le script |
 | Une étape est trop longue | `s` sur le Mac |

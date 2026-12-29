@@ -396,9 +396,14 @@ class Pilot:
             self.say(f"All together they download {self.gb_s * 1000:.0f} MB per second.", step=True)
         # those that cannot call the validator, elsewhere or behind a firewall, go through this computer. If it cannot call it either, the validator does
         self.direct = await self.reaches(self.chief)
+        near = self.direct or self.chief.calls("pilot")
         if not self.direct:
-            self.say("Nobody calls the validator from outside: it calls this Mac, which passes it those who come.")
-            self.order(self.chief, "doors", at=f"http://{local_ip()}:{self.a.port}" if self.chief.calls("pilot") else None)
+            self.order(self.chief, "doors", at=f"http://{local_ip()}:{self.a.port}" if near else None)
+        far = [m for m in crowd if m is not self.chief and not m.calls(self.chief.d["id"])]
+        if far:
+            self.say(f"{len(far)} of them cannot call the validator: what they say goes through this Mac.")
+        if slow := [m.name for m in far if not near or not m.calls("pilot")]:
+            self.say(f"Very slow, because it goes by the site: {', '.join(slow)}. If they are in this building, put this Mac on their network and start again.", step=True)
 
     async def run_stage(self, s: dict):
         crew = self.crew()
