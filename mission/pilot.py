@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
 DOOR = Path("/opt/blin/public/m/pilot.sock")  # on the server of the site, which leads there what comes to /mission (site/Caddyfile)
 SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3")
-GONE_S = 20  # without news, a computer is away
+GONE_S = 60  # without news, a computer is away: one that downloads at full speed may be late
 SETTLE_S = 45  # without a new computer, the mission starts
 WARM_MIB = 800  # what each lends to the small model: little, so that three of them are needed to hold it
 SHARE = 0.96  # of the free memory of a computer that the choice of a model counts on: it changes while it works

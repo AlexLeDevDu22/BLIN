@@ -248,7 +248,7 @@ class Exam:
         """The program of a machine is killed while an answer is being written."""
         v = self.v
         if len(v.router.chains()) < 2:
-            self.found["cut"] = {"skipped": "every machine is needed: this model has a single line"}
+            self.found["cut"] = {"skipped": "a single line holds this model: nobody could take over"}
             return
         ask = "List ten things that people do on a rainy day, one per line."
         whole = await self.ask(ask, 64, seed=1)
