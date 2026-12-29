@@ -361,7 +361,7 @@ Elle passe après l'optimisation pour une raison technique : la spéculation, le
 
 **✅ Pour valider l'étape 5**
 - [ ] Une personne extérieure installe et lance BLIN à partir du README seul.
-- [ ] Chaque chiffre du deck se retrouve dans `docs/` avec sa mesure.
+- [x] Chaque chiffre du deck se retrouve dans `docs/` avec sa mesure. *(30 déc. : cherchés un par un par un script dans les 19 pages ; un seul était dépassé, 278 contrôles du second validateur au lieu de 551, corrigé. À refaire après le dernier relevé des compteurs)*
 
 ---
 
