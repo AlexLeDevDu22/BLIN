@@ -26,16 +26,26 @@ legend { padding: 0; margin-bottom: 6px; font: 700 19px/1.2 var(--sign); color: 
 #answer { height: 4.2em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.4; color: var(--text); mask: linear-gradient(transparent, #000 60%); }
 #network { font-size: clamp(17px, 1.45vw, 22px); line-height: 1.3; color: var(--muted); } #network b { color: var(--ivory); }
 figure { min-width: 0; } figure canvas { display: block; width: 100%; } figcaption { color: var(--muted); font-size: 15px; }
-#crowd { flex: 1; min-height: 136px; display: flex; align-items: end; } #crowd canvas { position: absolute; inset: -80px 0 0; height: calc(100% + 80px); z-index: -1; pointer-events: none; }
+#crowd { flex: 1; min-height: 136px; display: flex; align-items: end; } #crowd canvas { position: absolute; left: 0; top: -40px; width: 100%; height: calc(100% + 80px); z-index: -1; pointer-events: none; }
 #total b, #o-people { text-shadow: 0 0 44px #EDBE4F59; } #network, #each, #answer, #trip figcaption, #crowd figcaption { text-shadow: 0 0 10px var(--deep), 0 0 4px var(--deep); }
-#trip canvas { height: clamp(110px, 19vh, 200px); }
+#crowd :is(#ring, #beam, #label) { position: absolute; pointer-events: none; }
+#crowd { position: relative; } #crowd.off > :not(canvas) { visibility: hidden; }
+#ring { transform: translate(-50%, -50%); border: 2px solid var(--gold); border-radius: 50%; }
+#beam { inset: 0; clip-path: polygon(50% 0, 50% 0, 100% 100%, 0 100%); background: linear-gradient(#EDBE4F3D, #EDBE4F08); }
+#label { left: 50%; top: 0; transform: translateX(-50%); padding: 4px 14px; border-radius: 99px; background: #060C16D9; font-size: 15px; white-space: nowrap; color: var(--text); } #label b { color: var(--gold); }
+#everyone { display: flex; flex-wrap: wrap; gap: 2px 22px; } #everyone span { display: flex; align-items: center; gap: 8px; }
+#everyone i { width: 7px; height: 7px; border-radius: 50%; background: #B9CDF5; } #everyone span + span i { width: 15px; height: 15px; background: radial-gradient(#fff 15%, #EDBE4F 40%, transparent 72%); }
+#trip canvas { height: clamp(104px, 18vh, 190px); }
+#slow { margin-top: 2px; font-size: 14px; color: var(--muted); }
 #trip figcaption { display: grid; grid-template-columns: 1fr auto; gap: 2px 20px; margin-bottom: 10px; } #trip h2 { font-size: clamp(20px, 1.75vw, 28px); max-width: none; line-height: 1.2; }
 #hint { grid-column: 1 / -1; line-height: 1.4; }
 #back { grid-area: 1 / 2; align-self: center; padding: 3px 14px; border-radius: 8px; background: var(--gold); color: var(--ink); font: 700 16px/1.4 var(--sign); } #back:hover { background: #F8D683; }
-#kinds { display: flex; flex-wrap: wrap; gap: 0 clamp(12px, 1.5vw, 26px); }
-.kind { display: flex; align-items: center; color: var(--muted); font: 700 clamp(15px, 1.15vw, 18px)/1 var(--sign); white-space: nowrap; } .kind.in { color: var(--gold); }
-.kind:not(.in) :is(output, button:first-of-type) { display: none; } .kind output { min-width: 1.4em; text-align: center; font-size: 1.25em; }
-.kind button { width: 34px; height: 34px; font: 700 21px/1 var(--sign); color: var(--ivory); border-radius: 50%; } .kind button:hover:enabled { background: #EDBE4F33; } .kind button:disabled { opacity: .3; cursor: default; }
+#kinds { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 32px; }
+.kind { display: flex; align-items: center; gap: 4px; color: var(--ivory); }
+.kind button { width: 40px; height: 40px; border-radius: 50%; background: #1B304E; font: 700 23px/1 var(--sign); } .kind button:hover:enabled { background: #2B4569; } .kind button:disabled { opacity: .3; cursor: default; }
+.kind output { min-width: 1.7em; text-align: center; font: 700 28px/1 var(--sign); color: var(--gold); }
+.kind span { margin-left: 12px; font: 700 19px/1.15 var(--sign); } .kind small { display: block; font: 500 13px/1.3 var(--body); color: var(--muted); }
+#another { height: 40px; padding: 0 14px; border: 1px solid #3A5478; border-radius: 99px; background: var(--deep); color: var(--text); font: 500 16px/1 var(--body); cursor: pointer; } #another:hover { border-color: var(--gold); }
 #result.short #total b { color: #3A5478; } #result.short #answer { visibility: hidden; }
 
 @media (min-width: 1241px) { body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: max(100svh, 690px); } }
@@ -45,5 +55,5 @@ figure { min-width: 0; } figure canvas { display: block; width: 100%; } figcapti
   #ais legend { display: none; } #ais div { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side) 3px; }
   #ais label { flex: none; flex-direction: column; align-items: start; gap: 0; margin: 0; padding: 6px 12px; background: #0D1B2F; } #ais label:has(:checked) { box-shadow: inset 0 -3px var(--gold); }
   #crowd { position: relative; height: 300px; } #crowd canvas { inset: 0 auto auto calc(-1 * var(--side)); width: 100vw; height: 100%; } #speed { grid-template-columns: minmax(0, 1fr); gap: 14px; } #one { justify-self: start; }
-  .kind button { width: 44px; height: 44px; }
+  .kind button, #another { min-width: 44px; height: 44px; }
 }
