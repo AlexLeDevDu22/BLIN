@@ -21,6 +21,9 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from argparse import Namespace
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -178,15 +181,25 @@ class Agent:
 
     def hear_tunnel(self, line: str):
         if m := re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line):
-            self.public = m[0]
+            self.promised = m[0]
 
     def dig(self, program: str):
-        """Cloudflare gives such an address for free, but not too many at a time to the same building: it is asked again."""
+        """Cloudflare gives a public address for free, but not to everybody at once, and it may take minutes to lead anywhere: it is tried first."""
         while not self.over and not self.public:
+            self.promised = None
             self.tunnel = Child([program, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{self.base + 1}"], self.hear_tunnel)
-            for _ in range(30):
-                time.sleep(1)
-                if self.public or self.over:
+            for _ in range(20):
+                time.sleep(10)
+                if self.over:
+                    return
+                try:
+                    code = self.promised and urllib.request.urlopen(self.promised, timeout=5).status
+                except urllib.error.HTTPError as e:
+                    code = e.code
+                except OSError:
+                    continue
+                if code in (200, 502):  # 502: it leads here, and the validator does not run yet
+                    self.public = self.promised
                     return
             self.quiet("tunnel")
 
@@ -204,7 +217,8 @@ class Agent:
         for old in self.models.glob("*--*"):  # the layers of the models before
             if old.name != "--".join(keep[:2]):
                 shutil.rmtree(old, ignore_errors=True)
-        args = [sys.executable, "-m", "mission.agent", "lend", "--to", o["url"], "--hotkey", o["hotkey"], "--label", o["label"], "--mem", f"{mem:.0f}",
+        to = o["url"].replace("PILOT", urllib.parse.urlsplit(self.at).hostname)
+        args = [sys.executable, "-m", "mission.agent", "lend", "--to", to, "--hotkey", o["hotkey"], "--label", o["label"], "--mem", f"{mem:.0f}",
                 "--port", str(self.base + 2), "--threads", str(cores()), *(["--cheat"] if cheat else [])]
         self.miner = Child(args, self.hear_miner, {"BLIN_MISSION_SEED": self.seed.hex()})
 
@@ -439,7 +453,6 @@ def main():
         p.add_argument(f"--{name}", type=kind)
     p.add_argument("--cheat", action="store_true")
     a = ap.parse_args()
-    wire.find_tunnels()
     if a.part == "lend":
         return lend(a)
     if not a.code:

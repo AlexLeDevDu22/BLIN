@@ -4,22 +4,13 @@ never travels: whoever only sees the messages can neither give an order nor join
 import hmac
 import json
 import secrets
-import socket
 import time
 import urllib.request
 
 SITE = "https://blin.garinio.com/mission"  # leads to the pilot, wherever it is (site/Caddyfile)
+CHIEF = "https://blin.garinio.com/chief"  # and to the validator, through the pilot
 PORT = 8790  # of the pilot
 LATE_S = 900  # clocks of a school may differ
-
-
-DOOR = "trycloudflare.com"
-
-
-def find_tunnels(ask=socket.getaddrinfo):
-    """The name of a new tunnel is only known everywhere after a while, and who asks too early is told for minutes that it does not exist. But all of
-    them are behind the same doors: from now on, this program goes there without asking for the name."""
-    socket.getaddrinfo = lambda host, *a, **kw: ask(DOOR if str(host).endswith("." + DOOR) else host, *a, **kw)
 
 
 def sign(code: str, way: str, data: bytes) -> str:

@@ -39,7 +39,7 @@ from mission import ladder, wire
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
-DOOR = Path("/opt/blin/public/m/pilot.sock")  # on the server of the site, which leads there what comes to /mission (site/Caddyfile)
+DOORS = "/opt/blin/public/m"  # on the server of the site, which leads there what comes to /mission and to /chief (site/Caddyfile)
 SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3")
 GONE_S = 60  # without news, a computer is away: one that downloads at full speed may be late
 SETTLE_S = 45  # without a new computer, the mission starts
@@ -94,6 +94,8 @@ class Pilot:
         self.ask_now, self.plan_text = "", ""
         self.need: dict = {}
         self.phones: list[str] = []
+        self.public = None  # the address of the validator for those that are elsewhere
+        self.host = (HOME / "host").read_text().strip() if (HOME / "host").exists() and not a.local else ""  # the server of the site, for ssh
 
     # ---- the computers ------------------------------------------------------------------------
 
@@ -201,36 +203,56 @@ class Pilot:
         return app
 
     async def open(self):
-        """The computers find this one at the address of the site, wherever it is: ssh brings what they say from the server to here."""
+        """The computers find this one at the address of the site, wherever it is: ssh brings here what comes to the doors of the server."""
         from mission.agent import local_ip
         asyncio.create_task(uvicorn.Server(uvicorn.Config(self.app(), host="0.0.0.0", port=self.a.port, log_level="error", lifespan="off")).serve())
-        host = (HOME / "host").read_text().strip() if (HOME / "host").exists() else ""
-        if self.a.local or not host:
+        await asyncio.start_server(self.relay, "0.0.0.0", self.a.port + 1)
+        if not self.host:
             return self.say(f"on each computer, before the start:  export BLIN_AT=http://{local_ip()}:{self.a.port}")
-        said = False
+        said, doors = False, {"pilot": self.a.port, "chief": self.a.port + 1}
         while True:
-            await asyncio.to_thread(self.on_server, host, f"mkdir -p {DOOR.parent} && rm -f {DOOR}")
-            self.ssh = subprocess.Popen(["ssh", *SSH, "-N", "-o", "ExitOnForwardFailure=yes", "-R", f"{DOOR}:127.0.0.1:{self.a.port}", host],
-                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            await asyncio.to_thread(subprocess.run, ["ssh", *SSH, self.host, f"mkdir -p {DOORS} && rm -f " + " ".join(f"{DOORS}/{d}.sock" for d in doors)],
+                                    stdin=subprocess.DEVNULL, capture_output=True)
+            self.ssh = subprocess.Popen(["ssh", *SSH, "-N", "-o", "ExitOnForwardFailure=yes", *(x for d, port in doors.items() for x in ("-R", f"{DOORS}/{d}.sock:127.0.0.1:{port}")),
+                                         self.host], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             while self.ssh.poll() is None:
-                if not said and (said := await asyncio.to_thread(self.answers)):
+                if not said and (said := await asyncio.to_thread(self.status, wire.SITE + "/machine") == 405):  # it only takes messages
                     self.say("the computers can find this Mac")
                 await asyncio.sleep(2)
             self.say("the way through the server is cut: opening it again")
             await asyncio.sleep(2)
 
-    def answers(self) -> bool:
-        """Whether this program is at the end of the address of the site."""
+    async def relay(self, reader, writer):
+        """A machine that is elsewhere speaks to the validator through this computer."""
+        async def pour(a, b):
+            try:
+                while data := await a.read(1 << 16):
+                    b.write(data)
+                    await b.drain()
+            finally:
+                b.close()
         try:
-            urllib.request.urlopen(urllib.request.Request(wire.SITE + "/machine", headers={"User-Agent": "BLIN"}), timeout=5)
-        except urllib.error.HTTPError as e:
-            return e.code == 405  # it only takes messages
-        except OSError:
-            pass
-        return False
+            there, back = await asyncio.open_connection(self.chief.d["facts"]["ip"], self.chief.d["port"] + 1)
+        except (OSError, AttributeError):  # there is no validator now
+            return writer.close()
+        await asyncio.gather(pour(reader, back), pour(there, writer), return_exceptions=True)
 
-    def on_server(self, host: str, command: str):
-        subprocess.run(["ssh", *SSH, host, command], stdin=subprocess.DEVNULL, capture_output=True)
+    async def reaches(self, m: Machine) -> bool:
+        try:
+            _, w = await asyncio.wait_for(asyncio.open_connection(m.d["facts"]["ip"], m.d["port"]), 3)
+            w.close()
+            return True
+        except (OSError, TimeoutError):
+            return False
+
+    def status(self, url: str) -> int:
+        """What an address of the site answers. 0: nothing."""
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "BLIN"}), timeout=5).status
+        except urllib.error.HTTPError as e:
+            return e.code
+        except OSError:
+            return 0
 
     # ---- the mission --------------------------------------------------------------------------
 
@@ -323,10 +345,14 @@ class Pilot:
             await self.until(lambda: all(m.d.get("speed") is not None or not m.here for m in crowd), 60)
             self.gb_s = sum(m.d.get("speed") or 0 for m in crowd) / 1e9
             self.say(f"All together they download {self.gb_s * 1000:.0f} MB per second.", step=True)
-        self.order(self.chief, "tunnel")  # for those that are elsewhere: a phone, a computer at home
+        # for those that are elsewhere, a phone or a computer at home: through this computer if it can, else by a tunnel of Cloudflare
+        ours = not self.host or await asyncio.to_thread(self.status, wire.CHIEF + "/") not in (0, 404)
+        self.public = (wire.CHIEF if self.host else f"http://PILOT:{self.a.port + 1}") if ours and await self.reaches(self.chief) else None
+        if not self.public:
+            self.order(self.chief, "tunnel")
         far = [m.name for m in crowd if m is not self.chief and (m.d.get("reach") or {}).get(self.chief.d["id"]) is None]
-        if (far or self.a.phones) and not await self.until(lambda: self.chief.d.get("public"), 90):
-            self.say(f"no public address for the validator: {', '.join(far) or 'a phone'} cannot join it")
+        if far and not self.public and not await self.until(lambda: self.chief.d.get("public"), 150):
+            self.say(f"no public address for the validator yet: {', '.join(far)} cannot join it")
 
     async def run_stage(self, s: dict):
         crew = self.crew()
@@ -342,9 +368,9 @@ class Pilot:
         ip, port = self.chief.d["facts"]["ip"], self.chief.d["port"] + 1
         for m in crew:
             near = (m.d.get("reach") or {}).get(self.chief.d["id"]) is not None
-            url = f"ws://{ip}:{port}/ws" if near else (self.chief.d.get("public") or f"http://{ip}:{port}").replace("http", "ws", 1) + "/ws"
+            url = (f"http://{ip}:{port}" if near else self.public or self.chief.d.get("public") or f"http://{ip}:{port}").replace("http", "ws", 1) + "/ws"
             self.order(m, "lend", url=url, hotkey=self.up, model=s["model"], label=m.name, **({"lend_mib": WARM_MIB} if small else {}))
-        self.dashboard = self.chief.d.get("public") or f"http://{ip}:{port}"
+        self.dashboard = (self.host and self.public or self.chief.d.get("public") or f"http://{ip}:{port}") + "/"
         told = {m.d["key"] for m in crew}
         while not self.last_result:
             if not self.chief.here or self.chief.d.get("crashed"):
