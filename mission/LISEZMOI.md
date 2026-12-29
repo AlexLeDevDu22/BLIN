@@ -65,6 +65,7 @@ Si le Mac s'est arrêté avant la fin : `uv run python -m mission.pilot clean`.
 ## Ajouter d'autres machines
 
 - **Raspberry Pi** : la même commande que les PC (avec ou sans clé).
+- **Une machine qui n'est pas à l'école** (chez toi, en 4G) : la même commande ; elle passe toute seule par notre site. Elle ralentit la ligne où elle travaille : à l'essai, 10 mots par seconde au lieu de plus de 100. Garde-la pour montrer que ça marche, pas pour le record.
 - **Un Mac** : `uv run python -m mission.agent --code LE_CODE` (le code est dans le fichier `code` de la clé). Pas sur le Mac qui pilote : il a déjà du travail.
 - **iPhone** : lance le pilote avec `--phones`, puis, dans l'app, Réglages → « Another test network », tape l'adresse `map` affichée en bas de l'écran du Mac (si elle commence par 192.168 ou 10, l'iPhone doit être sur le même réseau que les PC). Il ne prend part qu'aux petits modèles. **Pas encore essayé avec un vrai iPhone.**
 - **Android** : il n'y a pas d'application.
