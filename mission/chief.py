@@ -296,8 +296,10 @@ class Exam:
             raise RuntimeError("no line was serving: no machine could be checked")
         self.step("audit", "The validator draws a layer of each machine and computes it again, to check that nobody cheats.")
         v.hold, v.router.testing = False, True
-        each = statistics.median(v.prof["layer_mib"]) / 80  # seconds: the validator downloads the layer that it computes again
-        wait = min(120 + len(serve) * each, 900)
+        # seconds for each machine: the network writes the answer that is drawn, and the validator downloads the layer that it computes again
+        speed = max([c["tok_s"] for c in self.found.get("crowd", [])] + [self.found.get("alone", {}).get("tok_s", 0), 0.1])
+        each = validator.VALIDATION_TOKENS / speed + statistics.median(v.prof["layer_mib"]) / 80
+        wait = min(120 + len(serve) * each, 1100)
         await self.until(lambda: all(v.known(hk).audits_ok or v.known(hk).audits_failed for hk in serve), wait)
         v.router.testing = False
         self.found["audits"] = {"machines": len(serve), "passed": sum(v.known(hk).audits_ok > 0 for hk in serve), "failed": sum(v.known(hk).audits_failed > 0 for hk in serve),

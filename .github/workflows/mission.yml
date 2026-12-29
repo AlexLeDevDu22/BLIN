@@ -2,7 +2,7 @@
 name: mission
 on:
   push:
-    paths: [mission/**, blin/**, engines/**, scripts/build_engine.sh, uv.lock, .github/workflows/mission.yml]
+    paths: [mission/**, '!mission/*.md', blin/**, engines/**, scripts/build_engine.sh, uv.lock, .github/workflows/mission.yml]
   workflow_dispatch:
 permissions:
   contents: read
