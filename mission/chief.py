@@ -61,10 +61,12 @@ class Mission(Validator):
             model=stage["model"], quant=stage["quant"], port=stage["port"], main=None, wallet="", hotkey="", slots=stage.get("slots", 8), wire="float16", without="",
             demo=False, tests="off", sponsor=None, audit_threads=max(stage["threads"] - 2, 1), audit_rate=2.0, ban=3600, epoch=10, public_url=None,
             external_ip=None, external_port=None, host="0.0.0.0", lab=None))
-        self.scores_file, self.scores, self.block, self.phones = None, {}, 0, {}
-        self.known_speeds, self.hold, self.shares, self.phone_ok = stage.get("speeds", {}), True, {}, stage.get("phones", False)
+        self.scores_file, self.scores, self.block = None, {}, 0
+        self.known_speeds, self.hold, self.shares, self.phone_ok = stage.get("speeds", {}), True, {}, stage.get("phones") is not None
         self.uids = {self.hotkey: 0}
         self.keys(stage["keys"])
+        self.phones = {k: "phone" for k in stage.get("phones") or []}
+        self.keys([*self.phones])
         self.router.trusted = lambda w: True  # the answers are measured before the audits end; the report says how many passed
         self.paused = True  # until everybody is here
 
@@ -102,6 +104,7 @@ class Mission(Validator):
             raise validator.HTTPException(403, "this mission takes no phone")
         self.phones[hk] = "phone"
         self.keys([hk])
+        say("phone", key=hk)
         return {"status": "ready", "uid": self.uids[hk]}
 
     # ---- the plan -----------------------------------------------------------------------------
@@ -240,14 +243,14 @@ class Exam:
         self.found["crowd"] = made
 
     async def cut(self):
-        """A machine is unplugged while an answer is being written."""
+        """The program of a machine is killed while an answer is being written."""
         v = self.v
         if len(v.router.chains()) < 2:
             self.found["cut"] = {"skipped": "every machine is needed: this model has a single line"}
             return
         ask = "List ten things that people do on a rainy day, one per line."
         whole = await self.ask(ask, 64, seed=1)
-        self.step("cut", "One of the machines that write this answer is unplugged in the middle of it.")
+        self.step("cut", "BLIN is killed on one of the machines that write this answer, in the middle of it.")
         at, seen, gone = [], {}, []
 
         def on(kind, **d):

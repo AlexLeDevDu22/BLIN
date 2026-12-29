@@ -13,18 +13,25 @@ main() {
 
   # the folders of this computer where one can write: not the home folder, small and shared, nor a disk of the network, nor the memory
   disk='' most=0
-  for d in ${BLIN_DISK:-"/goinfre/$me" /goinfre /var/tmp /tmp "/scratch/$me" /scratch}; do
+  link=; [ ! -L "$HOME/goinfre" ] || link=$HOME/goinfre  # a shortcut to the disk, in some schools
+  for d in ${BLIN_DISK:-"/goinfre/$me" $link /goinfre /var/tmp /tmp "/scratch/$me" /scratch}; do
     [ -d "$d" ] && [ -w "$d" ] || continue
+    d=$(cd "$d" && pwd -P)
     if [ -d "$d/$mark" ] && [ -O "$d/$mark" ]; then  # of a mission that ended badly, or one that runs
       if pid=$(cat "$d/$mark/pid" 2>/dev/null) && kill -0 "$pid" 2>/dev/null && [ -z "$clean" ]; then
         echo "BLIN already runs on this computer."; exit 0
       fi
-      [ -z "${pid:-}" ] || kill "$pid" 2>/dev/null || true
-      sleep 1; rm -rf "${d:?}/$mark"; echo "Removed an older folder: $d/$mark"
+      if [ -n "${pid:-}" ] && kill "$pid" 2>/dev/null; then  # it cleans behind itself
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do ! kill -0 "$pid" 2>/dev/null || sleep 1; done
+      fi
+      rm -rf "${d:?}/$mark"; echo "Removed an older folder: $d/$mark"
     fi
     case $(stat -f -c %T "$d" 2>/dev/null || echo unknown) in tmpfs|ramfs|nfs*|cifs|smb*|fuse*) continue;; esac
     room=$(df -Pk "$d" | awk 'NR == 2 { print int($4 / 1024) }')
-    [ "$room" -le "$most" ] || { most=$room disk=$d; }
+    [ "$room" -gt "$most" ] || continue
+    try=$d/$mark.sh  # some disks refuse to run programs
+    { printf '#!/bin/sh\n' > "$try" && chmod 700 "$try" && "$try"; } 2>/dev/null && most=$room disk=$d
+    rm -f "$try"
   done
   [ -z "$clean" ] || { echo "Nothing of BLIN is left on this computer."; exit 0; }
   [ -n "$disk" ] && [ "$most" -gt 3000 ] || { echo "No folder with 3 GB free on this computer's own disk. Give one: BLIN_DISK=/some/folder sh start.sh" >&2; exit 1; }

@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
 GONE_S = 20  # without news, a computer is away
 SETTLE_S = 45  # without a new computer, the mission starts
-WARM_MIB = 700  # what each lends to the small model: little, so that they need each other
+WARM_MIB = 800  # what each lends to the small model: little, so that three of them are needed to hold it
 SHARE = 0.96  # of the free memory of a computer that the choice of a model counts on: it changes while it works
 
 
@@ -86,9 +86,10 @@ class Pilot:
         self.results, self.stage, self.chief, self.hotkey, self.up = [], None, None, None, None
         self.last_result = None
         self.speeds, self.at, self.tunnel, self.keys = {}, [], None, deque()
-        self.gb_s, self.pace = 0.0, deque(maxlen=20)  # what they download together
+        self.gb_s, self.pace = 0.05, deque(maxlen=20)  # what they download together: measured at the start, then what is seen
         self.ask_now, self.plan_text = "", ""
         self.need: dict = {}
+        self.phones: list[str] = []
 
     # ---- the computers ------------------------------------------------------------------------
 
@@ -109,7 +110,9 @@ class Pilot:
         m = self.machines.get(d["id"])
         if not m:
             m = self.machines[d["id"]] = Machine(len(self.machines) + 1)
-            m.sent = d.get("done", 0)  # it obeyed a pilot before this one
+            if d.get("done"):  # it obeyed a pilot before this one
+                m.sent = d["done"]
+                self.order(m, "idle")
         if "clean" in d:
             m.clean, m.t = d["clean"], time.time()
             self.say(f"{m.name}: " + ("everything is removed" if d["clean"] else d["doing"]))
@@ -155,7 +158,7 @@ class Pilot:
             self.say(f"{d['people']} at once: {d['tok_s']} tokens per second in all, {d['each']} for each")
         elif kind == "want":
             if who := self.by_key(d["key"]):
-                self.say(f"{who.name} is {'unplugged' if d['what'] == 'cut' else 'told to cheat'}")
+                self.say(f"{who.name} is {'killed' if d['what'] == 'cut' else 'told to cheat'}")
                 self.order(who, d["what"], **({"s": 12} if d["what"] == "cut" else {}))
         elif kind in ("cut", "cheat"):
             self.say(f"{kind}: " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in d.items()))
@@ -166,6 +169,8 @@ class Pilot:
             about = {k: v for k, v in d["about"].items() if k not in ("name", "hotkey")} | {"file": f"{n}.bin", "model": self.stage["model"], "quant": self.stage["quant"]}
             with (self.dir / "audits" / "list.jsonl").open("a") as f:
                 f.write(json.dumps(about) + "\n")
+        elif kind == "phone":
+            self.phones.append(d["key"])  # known for the next models too
         elif kind == "up":
             self.up = d["hotkey"]
         elif kind == "result":
@@ -301,6 +306,13 @@ class Pilot:
         most = max(map(reached, crowd))
         self.chief = min((m for m in crowd if reached(m) == most), key=lambda m: m.mib)
         self.say(f"{len(ok)} direct ways out of {len(ways)}" + (f", {self.links['median_ms']} ms each" if ok else "") + f". {self.chief.name} becomes the validator.", step=True)
+        if not self.a.small:
+            self.title = "How fast do they download, all together?"
+            for m in crowd:
+                self.order(m, "fetch", model=ladder.ladder()[1]["files"][0]["model"], s=6)
+            await self.until(lambda: all(m.d.get("speed") is not None or not m.here for m in crowd), 60)
+            self.gb_s = sum(m.d.get("speed") or 0 for m in crowd) / 1e9
+            self.say(f"All together they download {self.gb_s * 1000:.0f} MB per second.", step=True)
         self.order(self.chief, "tunnel")  # for those that are elsewhere: a phone, a computer at home
         if not await self.until(lambda: self.chief.d.get("public"), 40):
             self.say("no public address for the validator: only the computers of this network can join it")
@@ -311,7 +323,8 @@ class Pilot:
         self.say(f"{s['name']}: {s['params_b']:g} billion numbers, {s['gb']:.0f} GB, on {len(crew)} machines", step=True)
         self.title, small = f"Starting {s['name']}", s["params_b"] < 5
         self.order(self.chief, "chief", stage={**{k: s[k] for k in ("model", "quant")}, "secret": self.code, "machines": len(crew), "keys": [m.d["key"] for m in crew],
-                                               "speeds": self.speeds, "slots": ladder.SLOTS, "cheat": small, "phones": self.a.phones, "audit_s": 120 if small else 300,
+                                               "speeds": self.speeds, "slots": ladder.SLOTS, "cheat": small, "phones": self.phones if self.a.phones else None,
+                                               "load_s": max(self.a.hours * 3600 - (time.time() - self.t0), 1800), "audit_s": 120 if small else 300,
                                                "skip": self.a.skip.split(",")})
         if not await self.until(lambda: self.up or self.chief.d.get("crashed") or not self.chief.here, 300) or not self.up:
             return self.lost(s, "the validator did not start: " + " | ".join(self.chief.d.get("log", [])[-3:]))
@@ -360,7 +373,6 @@ class Pilot:
             made, dt = sum(max(v - was.get(k, 0), 0) for k, v in now.items()), time.time() - t
             was, t = now, time.time()
             self.pace.append(made / dt / 1e9)
-            self.gb_s = max(self.gb_s, statistics.mean(list(self.pace)[-3:]))
 
     async def mission(self):
         await self.muster()
@@ -375,7 +387,7 @@ class Pilot:
             if not self.chief.here:
                 await self.pick()
             crew = self.machines_for(self.crew())
-            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.05), self.a.hours) if s["name"] not in done]
+            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600) if s["name"] not in done]
             if todo and not self.a.small:
                 self.say("Next: " + ", then ".join(f"{s['name']} ({s['quant']}, {s['gb']:.0f} GB, {s['lines']} cop{'ies' if s['lines'] > 1 else 'y'}, about {s['minutes']} min)" for s in todo), step=True)
                 done.add(todo[0]["name"])
@@ -433,7 +445,7 @@ class Pilot:
             if r.get("ok"):
                 rows += ["", f"## {r['name']}", "", f"> {r.get('alone', {}).get('text', '').strip()}".replace("\n", "\n> "), "", f"- Loaded in {r['load_s']} s."]
                 rows += [f"- Reading: {r['reading']['tokens']} tokens in {r['reading']['seconds']} s."] if r.get("reading") else []
-                rows += [f"- A machine unplugged: {r['cut']}."] if r.get("cut") else []
+                rows += [f"- A machine killed in the middle of an answer: {r['cut']}."] if r.get("cut") else []
                 rows += [f"- A cheater: {r['cheat']}."] if r.get("cheat") else []
                 rows += [f"- Not measured: {e}." for e in r.get("errors", [])]
         (self.dir / "report.md").write_text("\n".join(plain(rows)) + "\n")

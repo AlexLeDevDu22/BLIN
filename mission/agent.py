@@ -10,6 +10,7 @@ import contextlib
 import json
 import os
 import platform
+import random
 import re
 import secrets
 import shutil
@@ -17,6 +18,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from argparse import Namespace
@@ -148,7 +150,7 @@ class Agent:
         self.key = Keypair.create_from_seed(self.seed, crypto_type=1).ss58_address
         self.models = Path(os.environ["BLIN_MODELS"])
         self.doing, self.why = "getting ready", ""
-        self.got, self.layers, self.reach, self.public, self.done, self.order = (0, 0), None, {}, None, 0, None
+        self.got, self.layers, self.reach, self.speed, self.public, self.done, self.order = (0, 0), None, {}, None, None, 0, None
         self.said: deque[str] = deque(maxlen=3000)
         self.log: deque[str] = deque(maxlen=400)
         self.miner = self.chief = self.tunnel = None
@@ -211,10 +213,29 @@ class Agent:
         with ThreadPoolExecutor(16) as pool:
             self.reach = dict(pool.map(one, them))
 
+    def fetch(self, model: str, seconds: float):
+        """How many bytes a second it downloads, while all the others do too. Nothing of it is kept."""
+        from blin.weights import AT_ONCE, BLOCK, File, source
+        file, end = File(*source(model)), time.time() + seconds
+
+        def one(i):
+            n = 0
+            while time.time() < end:
+                at = random.randrange(file.size // BLOCK) * BLOCK
+                n += len(file.read(at, min(at + BLOCK, file.size)))
+            return n
+        t0 = time.time()
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            self.speed = sum(pool.map(one, range(AT_ONCE))) / (time.time() - t0)
+
     def obey(self, o: dict):
         op = o["op"]
         if op == "knock":
             self.knock(o["them"])
+        elif op == "fetch":
+            self.doing = "measuring its access to the internet"
+            self.fetch(o["model"], o["s"])
+            self.doing = "waiting"
         elif op == "chief":
             self.quiet("miner", "chief")
             self.doing, self.layers = "running the validator", None
@@ -228,9 +249,9 @@ class Agent:
             self.quiet("chief")
             self.order = o
             self.lend(o)
-        elif op == "cut" and self.miner:  # unplugged, as far as the others can tell
+        elif op == "cut" and self.miner:  # by force: the others only see that it is gone
             self.quiet("miner")
-            self.doing = "unplugged on purpose"
+            self.doing = "killed on purpose"
             threading.Timer(o["s"], lambda: self.over or self.miner or self.lend(self.order)).start()
         elif op == "cheat" and self.miner:
             self.lend(self.order, cheat=True)
@@ -245,7 +266,7 @@ class Agent:
 
     def state(self) -> dict:
         return {"id": self.id, "key": self.key, "facts": self.facts, "free_mib": round(free_mib()), "disk_mib": round(shutil.disk_usage(self.models).free / 2**20),
-                "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "public": self.public, "done": self.done,
+                "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "speed": self.speed, "public": self.public, "done": self.done,
                 "port": self.base, "crashed": bool(self.chief and self.chief.p.poll()), "log": list(self.log)[-6:]}
 
     def addresses(self) -> list[str]:
@@ -293,20 +314,19 @@ class Agent:
             self.over or self.obey(o)
         except Exception as e:
             self.why = f"{o['op']}: {type(e).__name__} {e}"
+            self.speed = self.speed or (0 if o["op"] == "fetch" else None)
 
     def leave(self, where: str | None):
         """Nothing stays: no program, no file. The folder that holds this very program goes with the rest."""
         self.doing = "removing BLIN"
         self.quiet("miner", "chief", "tunnel")
-        left = 0
-        if self.home.name.startswith(MARK):
-            os.chdir("/")
-            for _ in range(3):
-                shutil.rmtree(self.home, ignore_errors=True)
-                if not self.home.exists():
-                    break
-                time.sleep(0.5)
-            left = sum(1 for _ in self.home.rglob("*")) + 1 if self.home.exists() else 0
+        os.chdir("/")
+        for _ in range(3):
+            shutil.rmtree(self.home, ignore_errors=True)
+            if not self.home.exists():
+                break
+            time.sleep(0.5)
+        left = sum(1 for _ in self.home.rglob("*")) + 1 if self.home.exists() else 0
         self.doing = "clean" if not left else f"{left} files could not be deleted in {self.home}"
         for _ in range(3 if where else 0):
             try:
@@ -408,7 +428,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--code", default=os.environ.get("BLIN_CODE"))
     ap.add_argument("--at", default=os.environ.get("BLIN_AT"), help="address of the pilot, when it cannot be looked up")
-    ap.add_argument("--home", type=Path, help=f"the folder to delete at the end; its name starts with {MARK}")
+    ap.add_argument("--home", type=Path, help=f"the folder that it deletes at the end; its name starts with {MARK}")
     ap.add_argument("--ports", type=int, default=8764, help="the first of the three that it opens")
     ap.add_argument("--label")
     sub = ap.add_subparsers(dest="part")
@@ -421,9 +441,14 @@ def main():
         return lend(a)
     if not a.code:
         raise SystemExit("the code of the mission is missing: it is in the file `code` of the USB key")
-    os.environ.setdefault("BLIN_MODELS", str((a.home or Path.home() / ".cache/blin") / "models"))
-    Path(os.environ["BLIN_MODELS"]).mkdir(parents=True, exist_ok=True)
-    Agent(a.code, a.at, (a.home or Path("/nowhere")).resolve(), a.ports, a.label).run()
+    home = (a.home or Path(tempfile.mkdtemp(prefix=MARK))).resolve()
+    if not home.name.startswith(MARK):
+        raise SystemExit(f"{home} will be deleted at the end: its name must start with {MARK}")
+    os.environ["BLIN_MODELS"] = str(home / "models")  # never those of the owner of the computer
+    os.environ["TMPDIR"] = tempfile.tempdir = str(home / "tmp")
+    for d in ("models", "tmp"):
+        (home / d).mkdir(exist_ok=True)
+    Agent(a.code, a.at, home, a.ports, a.label).run()
 
 
 if __name__ == "__main__":

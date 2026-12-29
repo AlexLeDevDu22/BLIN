@@ -29,6 +29,7 @@ def split(repo: str, name: str, quant: str, pieces: int) -> str:
 # (name, billions of numbers, who made it, [(quant, file), the best first])
 MODELS = [
     ("Qwen3.5 0.8B", 0.8, "Alibaba", [("Q8_0", "ggml-org/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q8_0.gguf")]),
+    ("Qwen3.5 9B", 9, "Alibaba", [(q, split("unsloth/Qwen3.5-9B-GGUF", "Qwen3.5-9B", q, 1)) for q in ("Q8_0", "Q4_K_M", "UD-Q2_K_XL")]),
     ("Qwen3.5 35B", 35, "Alibaba", [(q, split("unsloth/Qwen3.5-35B-A3B-GGUF", "Qwen3.5-35B-A3B", q, 1)) for q in ("Q8_0", "Q4_K_M", "UD-Q2_K_XL")]),
     ("Qwen3.5 122B", 122, "Alibaba", [(q, split("unsloth/Qwen3.5-122B-A10B-GGUF", "Qwen3.5-122B-A10B", q, n)) for q, n in (("Q8_0", 4), ("Q4_K_M", 3), ("Q3_K_M", 3), ("UD-Q2_K_XL", 1))]),
     ("DeepSeek V4 Flash", 291, "DeepSeek", [(q, split("unsloth/DeepSeek-V4-Flash-GGUF", "DeepSeek-V4-Flash", q, n)) for q, n in (("UD-Q4_K_XL", 5), ("UD-Q3_K_M", 4), ("UD-Q2_K_XL", 3))]),
@@ -102,10 +103,10 @@ def choose(machines: list[dict], gb_s: float, hours: float) -> list[dict]:
              "minutes": round(minutes(f, n))} for m, f, n in [(first, first["files"][0], 1), *some]]
 
 
-def write():
+def write() -> bool:
     from blin.engines import model_profile
     from blin.weights import files, pinned
-    out = []
+    out, good = [], True
     for name, params, maker, some in MODELS:
         made = []
         for quant, path in some:
@@ -119,9 +120,11 @@ def write():
                       f"overhead {prof['overhead_mib']:5.0f}  cuts {sum(bool(c) for c in prof['cuts'])}", flush=True)
             except Exception as e:
                 print(f"{name:20} {quant:12} cannot be used: {type(e).__name__} {e}", flush=True)
+                good = False
         if made:
             out.append({"name": name, "params_b": params, "maker": maker, "files": made})
     FILE.write_text(json.dumps(out, separators=(",", ":")) + "\n")
+    return good
 
 
 def attempt(name: str, quant: str) -> bool:
@@ -158,7 +161,7 @@ def attempt(name: str, quant: str) -> bool:
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["write"]:
-        write()
+        sys.exit(not write())
     elif sys.argv[1:2] == ["try"]:
         sys.exit(not attempt(*sys.argv[2:4]))
     else:

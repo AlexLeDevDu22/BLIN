@@ -35,7 +35,7 @@ echo "all the keys are out"
 sleep 5
 docker exec blin-pclost sh -c 'kill -9 $(cat /goinfre/blin-mission-1234/pid)'
 sleep 5
-left=$(docker exec blin-pclost sh -c 'ls -A /goinfre; ls /proc | grep -E "^[0-9]+$" | while read p; do tr "\0" " " < /proc/$p/cmdline 2>/dev/null | grep blin-mission; done; true')
+left=$(docker exec blin-pclost sh -c 'ls -A /goinfre; ls /proc | grep -E "^[0-9]+$" | while read p; do cat /proc/$p/cmdline 2>/dev/null | tr "\0" " " | grep "goinfre/blin-[m]ission"; done; true')
 [ -z "$left" ] || { echo "WRONG: after a session killed by force: $left"; exit 1; }
 echo "ok    a session killed by force: the program and its files are gone"
 tail -f "$t/pilot.log" & look=$!
@@ -53,13 +53,15 @@ done
 [ "$bad" = 0 ] && echo "ok    $n computers: every one says it is clean, and is"
 cat "$BLIN_MISSION"/*/report.md
 [ -z "${RESULTS:-}" ] || cp -r "$BLIN_MISSION"/20* "$RESULTS"
-uv run python - "$BLIN_MISSION" <<'EOF'
+uv run python - "$BLIN_MISSION" "$@" <<'EOF'
 import json, pathlib, sys
 d = json.loads(next(pathlib.Path(sys.argv[1]).glob("20*/results.json")).read_text())
 m = d["models"][0]
-assert m["ok"] and not m.get("errors"), m
+for x in d["models"]:
+    assert x["ok"] and not x.get("errors"), x
+    assert x["audits"]["passed"] == x["audits"]["machines"] and not x["audits"]["failed"], x["audits"]
+assert "--small" in sys.argv or len(d["models"]) > 1, "no larger model was tried"
 assert len(m["lines"]) > 1 and m["cut"].get("moved") and m["cut"]["same_text"], (m["lines"], m["cut"])
-assert m["audits"]["passed"] == m["audits"]["machines"] and m["audits"]["failed"] == 0, m["audits"]
 assert m["cheat"]["caught"] and not m["cheat"]["others_accused"], m["cheat"]
 assert d["cleaned"]["to_check"] <= 1, d["cleaned"]  # the one that was killed
 print("ok    answers, a machine unplugged, every machine checked, the cheater caught")

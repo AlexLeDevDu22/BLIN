@@ -46,7 +46,7 @@ jobs:
           pattern: kit-*
           path: kits
           merge-multiple: true
-      - run: RESULTS=$PWD/results mission/rehearse.sh kits --small
+      - run: RESULTS=$PWD/results mission/rehearse.sh kits
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -65,9 +65,10 @@ jobs:
         with: {name: kit-x86_64, path: kits}
       - run: |
           mkdir kit && tar -xzf kits/kit-linux-x86_64.tar.gz -C kit
-          PYTHONPATH=kit/app BLIN_MODELS=$PWD/models kit/python/bin/python3 -m mission.ladder write && cp kit/app/mission/ladder.json .
+          cd kit/app && PYTHONPATH=. BLIN_MODELS=$PWD/models ../python/bin/python3 -m mission.ladder write
       - uses: actions/upload-artifact@v7
-        with: {name: ladder, path: ladder.json, retention-days: 3}
+        if: always()
+        with: {name: ladder, path: kit/app/mission/ladder.json, retention-days: 3}
 
   release:
     if: github.ref == 'refs/heads/main'
