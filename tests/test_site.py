@@ -68,7 +68,8 @@ def test_page():
     command = re.search(r'id="command"[^>]*>([^<]+)<', PAGE)[1]
     assert command in (ROOT / "README.md").read_text() and command in (ROOT / "scripts/install.sh").read_text()
     assert "caught 25 s later" in MEASURES and "<dt>to catch a cheater</dt><dd>25 s</dd>" in PAGE
-    assert "gets layers again | 12 s" in MEASURES and "<dt>to replace a lost machine</dt><dd>12 s</dd>" in PAGE
+    assert "254 of the 300 most downloaded" in (ROOT / "docs/MODELS.md").read_text() and "models can be cut</dt><dd>254</dd>" in PAGE
+    assert "| Audits | 24,158 |" in MEASURES and "69 hours without a stop</dt><dd>24,158</dd>" in PAGE
     game = (SITE / "break.js").read_text()
     assert "Banned, and paid nothing. On our testnet: 25 seconds." in game and "The answer goes on. On our testnet: 12 seconds." in game
     for name in re.findall(r'(?:from |href=)"(?:\./)?([a-z]+\.js)"', PAGE + (SITE / "site.js").read_text()):

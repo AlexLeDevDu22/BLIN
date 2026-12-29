@@ -117,7 +117,6 @@ code { font: 500 .92em/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; 
 .copy { display: flex; align-items: stretch; border-radius: 12px; background: #0D1B2F; box-shadow: inset 0 0 0 2px #3A5478; }
 .copy code { flex: 1; min-width: 0; padding: 16px 18px; font-size: 16px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; align-self: center; }
 .copy .button { flex: none; min-width: 5.6em; }
-#store[aria-disabled] { opacity: .6; cursor: default; }
 .get .note { margin-top: 10px; } .store { display: flex; align-items: center; gap: 18px; } .store .note { margin: 0; }
 .note { font-size: 15px; color: var(--muted); }
 footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }

@@ -20,10 +20,11 @@ This project is part of the [2026 Bittensor Global Hackathon](https://www.hackqu
 | Does it run on Bittensor? | Subnet **733** on the public testnet. **69 hours** in a row on a rented server without one minute down: 32,999 answers, **204 writes of the weights** on chain | [live](https://blin.garinio.com/network), [MEASURES](docs/MEASURES.md) §16 |
 | Is the work really checked? | **24,158 audits** in these 69 hours, no honest machine accused. Skipped layers, invented words, and weights of 4 or 6 bits instead of 8 are caught | [INCENTIVE](docs/INCENTIVE.md) §4 |
 | Can it be cheated? | 44 attacks written down, **43 with an automatic test**, one accepted limit. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
-| Who checks the validator? | **A second validator** draws the audits of the first one, computes them again on its own copy of the model, and writes its own weights | `tests/test_second.py` |
+| Who checks the validator? | **A second validator** draws the audits of the first one, computes them again on its own copy of the model, and writes its own weights. Built and tested, next on the testnet | `tests/test_second.py` |
 | Which models? | **254 of the 300** most downloaded open models that write text have an architecture that BLIN cuts, the largest ones included | [MODELS](docs/MODELS.md) |
 | Is the answer the same? | To the last bit, for 149 models cut everywhere they can be | `tests/test_architectures.py` |
 | What if a machine leaves? | The answer goes on elsewhere from its last word; the line is repaired without stopping the others | `tests/test_move.py`, `tests/test_silent.py` |
+| Can a stranger join? | One command on Linux or a Mac, or the [app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822): no wallet, no account, no port to open | [Join](#join-the-test-network) |
 | Who would pay? | Work that reads a lot: documents to sort or extract. At the lowest price of the market, a workstation would earn **4 times its electricity** with DeepSeek V4 Pro (simulated) | [PROPOSAL](docs/PROPOSAL.md) §5 |
 
 **Not proven yet:** a giant with its real weights. The testnet serves a small model (Qwen3.5-0.8B) on machines that are all ours.
