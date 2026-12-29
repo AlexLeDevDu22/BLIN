@@ -241,7 +241,7 @@ class Exam:
             made.append({"people": n, "tok_s": round(sum(r["tokens"] for r in good) / s, 1), "each": round(statistics.median([r["tok_s"] for r in good] or [0]), 2),
                          "failed": n - len(good)})
             say("crowd", **made[-1])
-            if len(made) > 2 and made[-1]["tok_s"] < 1.05 * made[-2]["tok_s"]:
+            if len(made) > 2 and made[-1]["tok_s"] < 1.1 * made[-2]["tok_s"]:
                 break
         self.found["crowd"] = made
 
@@ -289,8 +289,11 @@ class Exam:
         await self.settle(120)
 
     async def audits(self):
+        await self.settle(120)
         v, t0 = self.v, time.time()
         serve = {w.hotkey for c in v.router.chains() for w in c}
+        if not serve:
+            raise RuntimeError("no line was serving: no machine could be checked")
         self.step("audit", "The validator draws a layer of each machine and computes it again, to check that nobody cheats.")
         v.hold, v.router.testing = False, True
         each = statistics.median(v.prof["layer_mib"]) / 80  # seconds: the validator downloads the layer that it computes again
