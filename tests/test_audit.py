@@ -14,11 +14,10 @@ import numpy as np
 from gguf import GGUFReader
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from transformers import AutoTokenizer
-
 from blin.audit import Auditor, shared
-from blin.engines import MODELS, TOP_K, LlamaCppShard, RemoteEngine, cards, gguf_path
+from blin.engines import TOP_K, LlamaCppShard, RemoteEngine, cards, gguf_path
 from blin.wire import from_bytes, to_bytes
+from blin.words import words
 from blin.worker import Cheat
 
 MODEL = "qwen3.5-0.8b"
@@ -94,9 +93,8 @@ def distant():
 
 def main():
     distant()
-    tok = AutoTokenizer.from_pretrained(MODELS[MODEL]["hf"])
-    ids = np.array(tok(tok.apply_chat_template([{"role": "user", "content": PROMPT}], tokenize=False,
-                                               add_generation_prompt=True, enable_thinking=False))["input_ids"], np.int32)
+    tok = words(MODEL, "Q8_0")
+    ids = np.array(tok.encode(tok.chat([{"role": "user", "content": PROMPT}])), np.int32)
     auditor, failures = Auditor(gguf_path(MODEL, "Q8_0")), 0
 
     def judge(what, should, l0, l1, calls):
@@ -146,12 +144,12 @@ def main():
 
     # a text that repeats itself brings honest devices together in their errors: it proves nothing against them
     for word in ("\n", " the", " time after"):
-        loop = np.concatenate([ids, np.tile(tok(word)["input_ids"], 100)]).astype(np.int32)
+        loop = np.concatenate([ids, np.tile(tok.encode(word), 100)]).astype(np.int32)
         for i, calls in enumerate(record([a, b, c], loop, 2)):
             judge(f"honest shard {i + 1}, {word!r} a hundred times", "pass", 8 * i, 8 * i + 8, calls)
 
     # a device that keeps the end of a long text only, to save memory
-    long = np.array(tok((Path(__file__).parent.parent / "docs/INCENTIVE.md").read_text())["input_ids"][:900], np.int32)
+    long = np.array(tok.encode((Path(__file__).parent.parent / "docs/INCENTIVE.md").read_text())[:900], np.int32)
     wire = lambda h: from_bytes(to_bytes(h, "float16"), "float16", h.shape)
     x = wire(a.forward(0, 0, long, "h"))
     y, short = wire(b.forward(0, 0, x, "h")), []
@@ -163,7 +161,7 @@ def main():
     b.reset(0)
 
     # a device that has measured on another text the shift that its lighter weights give, and takes it away
-    other = np.array(tok((Path(__file__).parent.parent / "docs/ARCHITECTURE.md").read_text())["input_ids"][:900], np.int32)
+    other = np.array(tok.encode((Path(__file__).parent.parent / "docs/ARCHITECTURE.md").read_text())[:900], np.int32)
     a.reset(0)
     seen, right, light = wire(a.forward(0, 0, other, "h")), shard(8, 9), shard(8, 9, path=six)
     size = lambda v: np.linalg.norm(v, axis=1, keepdims=True)

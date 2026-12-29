@@ -39,6 +39,8 @@ if [ -z "${BLIN_CPU:-}" ] && [ "$(uname)" = Linux ]; then
     HIPCXX="$(hipconfig -l)/clang"; HIP_PATH="$(hipconfig -R)"; export HIPCXX HIP_PATH
   fi
 fi
+# BLIN_PORTABLE=1: an engine that also runs on other processors than this one
+if [ -n "${BLIN_PORTABLE:-}" ]; then GPU="$GPU -DGGML_NATIVE=OFF"; fi
 # shellcheck disable=SC2086  # GEN and GPU are lists of words
 cmake -S engines/llamacpp -B engines/llamacpp/build $GEN $GPU -DCMAKE_BUILD_TYPE=Release
 cmake --build engines/llamacpp/build --target blin-shard -j "$(getconf _NPROCESSORS_ONLN)"

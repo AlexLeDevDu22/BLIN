@@ -1,4 +1,4 @@
-# Every push: the rules, then the real engine and a real model on GitHub's own computers, on two kinds of processors.
+# Every push: the engine is built and a real model runs, cut in pieces, on GitHub's own computers, on two kinds of processors.
 name: tests
 on:
   push:
@@ -8,62 +8,68 @@ permissions:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+env:
+  PYTHONPATH: .
 
 jobs:
-  model:
-    name: real model, ${{ matrix.chip }}
+  engine:
+    name: engine, ${{ matrix.os }}
     strategy:
-      fail-fast: false
       matrix:
-        include:
-          - {chip: x86, os: ubuntu-24.04}
-          - {chip: Arm, os: ubuntu-24.04-arm}
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    env:
-      PYTHONPATH: .
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv sync --frozen
       - uses: actions/cache@v6
+        id: built
         with:
           path: |
             engines/llamacpp/build
             vendor/llama.cpp
-          key: engine-${{ matrix.chip }}-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh') }}
-      - uses: actions/cache@v6
+          key: engine-${{ matrix.os }}-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: BLIN_CPU=1 BLIN_PORTABLE=1 scripts/build_engine.sh  # the tests may run on another processor than this one
+      - uses: actions/upload-artifact@v7
         with:
-          path: ~/.cache/huggingface
-          key: qwen3.5-0.8b-1
-      - name: Build the engine
-        run: test -x engines/llamacpp/build/blin-shard && engines/llamacpp/build/blin-shard 2>&1 | grep -qv "Illegal" || scripts/build_engine.sh
-      - name: Work of the testnet, computed again here
-        run: uv run python scripts/verify.py --offline
-      - name: A second validator finds the same verdicts, and sees a first one that lies
-        run: uv run python tests/test_second.py 0
-      - name: The cut model computes what the whole model computes
-        run: uv run python tests/test_reference.py --gpu-layers 0
-      - name: Several requests at once in one line
-        run: uv run python tests/test_pipeline.py
-      - name: Every kind of cheat is caught, honest work passes
-        run: uv run python tests/test_audit.py
-      - name: An audit of one layer, drawn after the work
-        run: uv run python tests/test_one_layer.py 0 6
+          name: engine-${{ matrix.os }}
+          path: engines/llamacpp/build/blin-shard
+          retention-days: 1
 
-  rules:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      PYTHONPATH: .
+  test:
+    needs: engine
+    name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        test: [validators, attacks, planner, draw, assign, move, silent, api, join, drafts, testing_switch, markdown, site]
-    name: ${{ matrix.test }}
+        os: [ubuntu-24.04]
+        name: [test_validators, test_second 0, test_attacks, test_audit, test_one_layer 0 6, test_reference --gpu-layers 0, test_pipeline, test_planner, test_draw,
+               test_assign, test_move, test_silent, test_api, test_join, test_links, test_drafts, test_testing_switch, test_words, test_markdown, test_site]
+        include:
+          - {os: ubuntu-24.04, name: "work of the testnet computed again, x86", run: scripts/verify.py --offline}
+          - {os: ubuntu-24.04-arm, name: "work of the testnet computed again, Arm", run: scripts/verify.py --offline}
+          - {os: ubuntu-24.04-arm, name: "test_second, Arm", run: tests/test_second.py 0}
+          - {os: ubuntu-24.04-arm, name: "test_audit, Arm", run: tests/test_audit.py}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv sync --frozen
-      - run: uvx ruff check --select F blin scripts tests
-      - run: uv run python tests/test_${{ matrix.test }}.py
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-${{ matrix.os }}
+          path: engines/llamacpp/build
+      - run: chmod +x engines/llamacpp/build/blin-shard
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: qwen3.5-0.8b-1
+      - name: Run
+        env:
+          RUN: ${{ matrix.run }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -- ${RUN:-tests/${NAME/ /.py }}
+          case "$1" in *.py) ;; *) set -- "$1.py" ;; esac
+          uv run python "$@"

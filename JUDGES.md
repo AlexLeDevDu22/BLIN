@@ -1,0 +1,66 @@
+# For judges
+
+BLIN is a Bittensor subnet (testnet, NetUID **733**) that cuts an open AI model by layers across machines that do not trust each other, checks the work by computing
+a part of it again, and pays only what has been checked. **2026 Bittensor Global Hackathon, Track 1.**
+
+## In five minutes
+
+| Minute | Open or run | What you see |
+|---|---|---|
+| 1 | [blin.garinio.com](https://blin.garinio.com) | the idea |
+| 2 | [blin.garinio.com/network](https://blin.garinio.com/network) | the subnet now: words crossing the machines, audits, weights, the other validators' verdicts |
+| 3 | [the tests](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml) | a real model cut in pieces, cheats and a lying validator, on GitHub's computers, x86 and Arm, at every push |
+| 4 and 5 | `uv sync && scripts/build_engine.sh && uv run python scripts/verify.py` | real work of the testnet **computed again on your computer**, the counters added up, and the chain read without a key |
+
+Building the engine takes a few more minutes the first time, and the small model weighs 0.8 GB.
+
+## The deliverables
+
+| Asked | Here |
+|---|---|
+| Working subnet on testnet | NetUID **733**, on a rented server since 26 December |
+| Open repository | this one, MIT, all written during the hackathon (since 13 December) |
+| Demo video | [the film, 4 minutes](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2) |
+| Pitch and go-to-market | [docs/PROPOSAL.md](docs/PROPOSAL.md) §5: who pays, what a machine earns, the first three steps |
+
+## By criterion
+
+### Incentive mechanism (30 %)
+
+- **Paid for work, not for being there.** `layers held × words kept`, once an audit has passed. Waiting, declaring a fast machine or being on probation pays nothing.
+- **Checked by computing again.** The layer and the request are drawn after the work: nobody knows what will be looked at. 26,051 audits in 75 hours, no honest machine accused.
+- **Cheating pays less.** One day of each strategy on the validator's own code: lighter weights 0 %, one answer in ten made up 0 to 3 %, the best cheat we know 57 % of honest pay
+  when users ask half of the questions, 92 % when they ask a tenth.
+- **44 attacks written down**, 43 with an automatic test, one accepted limit (weight copying).
+- Read [docs/INCENTIVE.md](docs/INCENTIVE.md), its first page is enough. Run `tests/test_attacks.py`, `tests/test_audit.py`, `scripts/strategies.py`.
+
+### Technical execution (25 %)
+
+- **The cut changes nothing.** 149 small models of 142 architectures, cut everywhere they can be, give the same bits as the whole: `tests/test_architectures.py`.
+- **Nine optimizations, each with its measure**, and what did not work: [docs/PERFORMANCE.md](docs/PERFORMANCE.md). 2.8 times more words per second for a user on a simulated line.
+- **Machines come and go.** An answer goes on elsewhere from its last word: `tests/test_move.py`, `tests/test_silent.py`.
+- **A product**: an API that speaks OpenAI's format, one command to join on Linux and Mac, [an app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822).
+
+### Market relevance (15 %) and go-to-market (10 %)
+
+- **One market first: work that reads a lot and writes little**, such as extracting fields from documents, sorting messages, checking. At the lowest price of the market, a workstation would
+  earn 4 times its electricity there with DeepSeek V4 Pro, and lose money on plain writing. Simulated, with its assumptions: [docs/PROPOSAL.md](docs/PROPOSAL.md) §5.
+- **254 of the 300** most downloaded open models that write text can be cut by BLIN's engine: [docs/MODELS.md](docs/MODELS.md).
+
+### Bittensor fit (10 %)
+
+- **Many validators.** Any validator of the subnet checks the first one by itself, on one processor core, and writes its own weights. Tested from 2 to 64, which is Bittensor's maximum:
+  as soon as the others hold most of the stake, a first validator that lies gives nothing to its friend, and its victim is paid. `tests/test_validators.py`
+- **Live**: a second validator, on another computer, chip and network, gave the same verdict 551 times of 551 ([its log](evidence/testnet-733/second-validator.log)).
+- **Why it takes Bittensor**: strangers bring a part of a model each, and it is worth nothing without the others. Emissions pay a line from its first day.
+
+### Scalability and sustainability (10 %)
+
+- **Nothing grows with the network**: regions of 500 machines at most, each with its relay. One process relays the work of about 575 machines (measured).
+- **A hundred thousand machines** played on the validator's own code and a virtual clock: 76.7 billion words a day (simulated): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) §10.
+
+## What we do not claim
+
+- **No giant has answered yet with its real weights.** The testnet serves Qwen3.5-0.8B. The giants' engine is checked on small copies with their exact structure, and its speed on single layers at their true size.
+- The testnet's machines and validators are all ours, and the first validator holds most of the stake. There is no paying customer yet.
+- Whatever is simulated says so where it is written. More limits: [docs/INCENTIVE.md](docs/INCENTIVE.md) §7.

@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from blin.engines import MODELS, TOP_K, LlamaCppShard, gguf_path  # noqa: E402
+from blin.engines import TOP_K, LlamaCppShard, gguf_path  # noqa: E402
+from blin.words import words  # noqa: E402
 
 MODEL, SLOTS, CTX, CUT, STEPS, MORE = "qwen3.5-0.8b", 6, 1024, 10, 16, 4
 PROMPTS = {0: "The three largest cities of Japan are", 3: "Écris une phrase sur la Bretagne :",
@@ -52,8 +53,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gpu-layers", type=int, default=0, help="0 = CPU, as the Docker devices and the audits")
     a = ap.parse_args()
-    from transformers import AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(MODELS[MODEL]["hf"])
+    tok = words(MODEL, "Q8_0")
     ids = {s: tok.encode(p) for s, p in PROMPTS.items()}
     gguf = gguf_path(MODEL, "Q8_0")
 
