@@ -35,7 +35,8 @@ image=blin-pc
 for i in $(seq "$n"); do computer "$i" "sh $usb/*/*/start.sh"'; echo "exit $?"; ls -A /goinfre /home/me; sleep 600'; done
 computer lost "sh $usb/*/*/start.sh; sleep 600" # its session ends by force, below
 for i in $(seq "$n") lost; do
-  until docker logs "blin-pc$i" 2>&1 | grep -q "take the key out"; do sleep 0.5; docker inspect -f '{{.State.Running}}' "blin-pc$i" | grep -q true || { docker logs "blin-pc$i"; exit 1; }; done
+  until grep -q "take the key out" <<< "$(docker logs "blin-pc$i" 2>&1)"; do  # not a pipe: grep stops at once, and a long log would then count as an error
+    sleep 0.5; docker inspect -f '{{.State.Running}}' "blin-pc$i" | grep -q true || { docker logs "blin-pc$i"; exit 1; }; done
   rm -rf "$t/key-$i"/*
 done
 echo "all the keys are out"
