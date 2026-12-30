@@ -35,6 +35,14 @@ def unpack(frame: bytes) -> tuple[dict, bytes]:
 
 
 GROUP = 32  # int8: values that share a scale
+# "wide16": float16 of numbers this many times smaller. The last layers of DeepSeek V4 Flash have some above 65,504, where float16 ends; this goes as
+# far as int8 does, and only loses where a number is too small to matter
+WIDE = 128
+
+
+def plain(dtype: str) -> str:
+    """The type of the numbers as they are written, unless they are int8."""
+    return "float16" if dtype == "wide16" else dtype
 
 
 class Part(NamedTuple):
@@ -48,7 +56,7 @@ class Part(NamedTuple):
     def bytes(self, dtype: str) -> int:
         """Of one token."""
         dtype = self.travels(dtype)
-        return self.width + self.width // GROUP * 2 if dtype == "int8" else self.width * np.dtype(dtype).itemsize
+        return self.width + self.width // GROUP * 2 if dtype == "int8" else self.width * np.dtype(plain(dtype)).itemsize
 
 
 def vector(layer: int, n_layer: int, n_embd: int) -> tuple[Part, ...]:
@@ -63,7 +71,8 @@ def row_bytes(dtype: str, parts) -> int:
 
 def to_bytes(x: np.ndarray, dtype: str) -> bytes:
     if dtype != "int8":
-        return np.ascontiguousarray(x, dtype=dtype).tobytes()
+        with np.errstate(over="ignore"):  # the validator refuses what is not finite
+            return np.ascontiguousarray(x / WIDE if dtype == "wide16" else x, dtype=plain(dtype)).tobytes()
     g = np.ascontiguousarray(x, np.float32).reshape(-1, GROUP)
     scale = (np.abs(g).max(1, keepdims=True) / 127).astype(np.float16)
     with np.errstate(invalid="ignore"):  # a value that is not finite leaves its mark on the scale: the router refuses it
@@ -73,7 +82,7 @@ def to_bytes(x: np.ndarray, dtype: str) -> bytes:
 
 def from_bytes(b: bytes, dtype: str, shape) -> np.ndarray:
     if dtype != "int8":
-        return np.frombuffer(b, dtype=dtype).reshape(shape).astype(np.float32)
+        return np.frombuffer(b, dtype=plain(dtype)).reshape(shape).astype(np.float32) * (WIDE if dtype == "wide16" else 1)
     n = int(np.prod(shape))
     if len(b) != n + n // GROUP * 2:
         raise ValueError(f"{len(b)} bytes for hidden states of shape {shape}")
@@ -133,7 +142,7 @@ class Packed(NamedTuple):
         for s in self.split():
             p, = s.parts
             dtype = p.travels(self.dtype)
-            values = np.frombuffer(s.data, *((np.float16, n * p.width // GROUP) if dtype == "int8" else (dtype,)))
+            values = np.frombuffer(s.data, *((np.float16, n * p.width // GROUP) if dtype == "int8" else (plain(dtype),)))
             if not np.isfinite(values).all():
                 raise ValueError("non-finite output")
         return self

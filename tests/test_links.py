@@ -9,6 +9,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -24,6 +25,7 @@ from blin.links import SUMS, Peers, Remote  # noqa: E402
 from blin.router import GenerateRequest, Router, Worker  # noqa: E402
 from blin.timing import Timing  # noqa: E402
 from blin.validator import Validator  # noqa: E402
+from blin.weights import layers, table  # noqa: E402
 from blin.wire import Part, unpack  # noqa: E402
 from blin.worker import Batcher, Holder, session, shard_info  # noqa: E402
 from test_architectures import ROOT, Tok as Words, shard  # noqa: E402
@@ -55,8 +57,8 @@ class Counted(Pipe):
 class Line:
     """The machines of a line, each with its engine, and the router they serve."""
 
-    def __init__(self, path: Path, without=(), marks=False):
-        self.marks = marks  # whether its machines tell what they have between their layers
+    def __init__(self, path: Path, without=(), marks=False, keeps="float16"):
+        self.marks, self.keeps = marks, keeps  # whether its machines tell what they have between their layers, and how they write it
         self.path, self.router, self.failed = str(path), Router("qwen3.5-0.8b", slots=2, without=without), []
         self.router.model, self.router.tok, self.router.max_ctx = "m", Tok(), 128
         self.router.on_failure = lambda w, e: self.failed.append(w.name)
@@ -73,8 +75,8 @@ class Line:
                 engine.close()
                 engine, holder.marks, holder.args = shard(self.path, a, b, n_seq=3), [c for c in cuts if a < c < b], (3,)
                 engine.mark(holder.marks, SUMS)
-            holder.engine, holder.info = engine, shard_info(engine, "cpu", "m", "F32", 1.0, 2)
-            holder.batcher = Batcher(Timing("cpu"), engine, 2)
+            holder.engine, holder.info = engine, shard_info(engine, "cpu", "m", "F32", 1.0, 2, self.keeps)
+            holder.keeps, holder.batcher = self.keeps, Batcher(Timing("cpu"), engine, 2)
             peers.server = await websockets.serve(peers.called, "127.0.0.1", 0, compression=None, logger=links.quiet)
             port = peers.server.sockets[0].getsockname()[1]
             w = Worker(Counted(), {"name": f"[{a},{b})", "shard": holder.info, "direct": True, "port": port})
@@ -159,11 +161,12 @@ async def same_answers(path: Path) -> str:
         return f"{len(line.machines)} machines, {sum(after) / 1024:.0f} KB through the validator instead of {sum(before) / 1024:.0f}"
 
 
-async def one_layer(path: Path) -> str:
-    """An audit looks at one layer of a machine: it computes the text again, and shows what it had before and after this layer."""
+async def one_layer(path: Path, older="float16") -> str:
+    """An audit looks at one layer of a machine: it computes the text again, and shows what it had before and after this layer.
+    older: how the machines of the second line write what they keep, those of an older client."""
     checked, auditor = 0, Auditor(str(path), threads=1)
-    for without in ([], ["direct"]):
-        async with Line(path, without, marks=True) as line:
+    for without, keeps in (([], "wide16"), (["direct"], older)):
+        async with Line(path, without, marks=True, keeps=keeps) as line:
             await (line.ask("hello") if without else line.linked())
             log = []
             await asyncio.gather(*(line.ask(t, log) for t in ("a line of machines", "that talk to each other")))
@@ -203,6 +206,16 @@ async def one_layer(path: Path) -> str:
                 pass
     auditor.close()
     return f"{checked} layers checked alone"
+
+
+def loud(path: Path, to: str) -> Path:
+    """The same model, whose second half has numbers that 16 bits cannot write, like the last layers of the true DeepSeek V4 Flash."""
+    data = path.read_bytes()
+    t, out = table(data, len(data)), Path(to) / path.name
+    out.write_bytes(data)
+    name, a, b = next(x for x in t.tensors if x[0] == f"blk.{layers(t.facts) // 2}.attn_output.weight")
+    np.memmap(out, np.float32, "r+", a, (b - a) // 4)[:] *= 1e6  # they reach 780,000
+    return out
 
 
 def marks_of(w: Worker) -> list:
@@ -330,6 +343,8 @@ async def main():
         sys.exit("no model: scripts/tiny_models.sh makes them")
     for file, name in MODELS.items():
         print(f"{name:14}{await same_answers(TINY / f'{file}.gguf')}, {await one_layer(TINY / f'{file}.gguf')}", flush=True)
+    with tempfile.TemporaryDirectory() as d:
+        print(f"{'large numbers':14}{await one_layer(loud(TINY / 'glm-dsa-moe.gguf', d), 'wide16')}", flush=True)
     await troubles(TINY / "kimi-k31-moe.gguf")
     print("ok")
 

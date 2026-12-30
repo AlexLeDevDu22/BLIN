@@ -646,7 +646,7 @@ class Validator:
 
     def assign(self, w: Worker, l0: int | None, l1: int | None, slots: int) -> dict:
         return {"op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
-                "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots, "marks": [l for l, _ in self.marks(w, l0, l1)]}
+                "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots, "marks": [l for l, _ in self.marks(w, l0, l1)], "keeps": "wide16"}
 
     def marks(self, w: Worker, l0: int | None, l1: int | None) -> list:
         """Between which of its layers a device tells what it has, so that an audit can look at one of them alone: wherever the model

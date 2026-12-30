@@ -161,9 +161,10 @@ class Worker:
         super().__setattr__(name, value)
 
     def set_shard(self, shard: dict | None, role: str | None = None):
-        self.shard, self.holds, self.takes, self.gives, self.way_ms, self.marks = shard, {}, (), (), None, ()
+        self.shard, self.holds, self.takes, self.gives, self.way_ms, self.marks, self.keeps = shard, {}, (), (), None, (), "float16"
         if shard:
             self.marks = tuple(tuple(Part(*p) for p in parts) for _, parts in shard.get("marks") or ())  # what it keeps inside (Told)
+            self.keeps = "wide16" if shard.get("keeps") == "wide16" else "float16"  # and how
             self.takes, self.gives = (tuple(Part(*p) for p in shard[k]) for k in ("in", "out"))  # from the devices before, to those after
             if self.unit_ms is None:  # nothing measured yet: the worker's own benchmark, plus 1 ms of network
                 self.unit_ms = (shard["ms_per_token"] + 1.0) / self.units
@@ -321,7 +322,7 @@ class Worker:
                 n = min(AGAIN, total - i)
                 _, body = await self.call({"op": "again", "at": a, "pos": i, "n": n, "dtype": first and first.dtype, "passes": [
                     [c[5].at, c[0], c[5].n, [] if first is None else c[1].parts] for c in calls if c[0] < i + n and c[0] + c[5].n > i]}, timeout=120)
-                again.append(Packed(body, "float16", made[a]).check(n).pick(mine).read())
+                again.append(Packed(body, self.keeps, made[a]).check(n).pick(mine).read())
             again = np.concatenate(again)
             sums, again[sampled(0, total)] = said(a, mine)
             for i, c in enumerate(calls):
@@ -1156,7 +1157,7 @@ class Router:
                         w.let_in()
                     w.work.append((time.time(), min(dt, float(h.get("ms") or dt)) / h.get("b", 1)))
                     if log is not None:
-                        inside = Told(at, str(h["inside"]), pos, n, w.marks) if w.marks and "inside" in h else None
+                        inside = Told(at, str(h["inside"]), pos, n, w.marks, dtype=w.keeps) if w.marks and "inside" in h else None
                         log.setdefault(w, []).append((pos, x, header["out"], y, check, inside))
                     if not queued and alone and (check >= 0 or n > MAX_DRAFT + 1):  # a small piece of prompt has no scores
                         sending = n * row_bytes(header["dtype"], cuts[i]) / 1024 * chain[i - 1].up_ms if before else None

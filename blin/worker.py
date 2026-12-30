@@ -120,10 +120,10 @@ def self_benchmark(engine, n_tokens=16) -> float:
     return (time.perf_counter() - t0) * 1000 / n_tokens
 
 
-def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: int = 1) -> dict:
+def shard_info(engine, backend: str, model: str, quant: str, ms: float, n_seq: int = 1, keeps: str = "float16") -> dict:
     return {"model": model, "quant": quant, "engine": backend, "l0": engine.l0, "l1": engine.l1,
             "n_layer": engine.n_layer, "n_embd": engine.n_embd, "first": engine.first, "last": engine.last,
-            "in": engine.takes, "out": engine.gives, "marks": getattr(engine, "marks", []),
+            "in": engine.takes, "out": engine.gives, "marks": getattr(engine, "marks", []), "keeps": keeps,
             "max_draft": getattr(engine, "max_draft", 0), "drafts": getattr(engine, "drafts", False),
             "int8": True, "n_seq": n_seq, "ms_per_token": round(ms, 2)}
 
@@ -239,7 +239,7 @@ def encoded(engine, h: dict, payload: bytes, y: np.ndarray) -> bytes:
     return Packed.join([by[name] for name, _ in h["send"]], h["dtype"]).data
 
 
-def forward_frames(engine, frames: list[tuple[dict, bytes]], inside: dict | None = None) -> list[bytes | Exception]:
+def forward_frames(engine, frames: list[tuple[dict, bytes]], inside: dict | None = None, keeps: str = "float16") -> list[bytes | Exception]:
     """Runs forward frames together: decodes the inputs, computes, encodes the outputs. inside: to be given, for each pass that has a
     number, what the engine had between its layers (Told.kept)."""
     jobs = []
@@ -252,7 +252,7 @@ def forward_frames(engine, frames: list[tuple[dict, bytes]], inside: dict | None
     results = [next(done) if isinstance(j, dict) else j for j in jobs]
     if inside is not None and getattr(engine, "marks", None):
         ran = [(h, y) for (h, _), j, y in zip(frames, jobs, results) if isinstance(j, dict)]
-        inside |= {h["pass"]: Told.kept(seen, [some for _, some in engine.marks])
+        inside |= {h["pass"]: Told.kept(seen, [some for _, some in engine.marks], keeps)
                    for (h, y), seen in zip(ran, engine.seen) if "pass" in h and not isinstance(y, Exception)}
     return [y if isinstance(y, Exception) else encoded(engine, *f, y) for f, y in zip(frames, results)]
 
@@ -315,6 +315,7 @@ class Holder:
         self.threads, self.gpu_layers, self.timing = threads, gpu_layers, timing
         self.idle = idle  # seconds without work after which the weights leave the memory (0: never)
         self.args, self.active, self.used, self.batcher = None, set(), time.monotonic(), None
+        self.keeps = "float16"  # how it writes the numbers it keeps between its layers: a validator older than this client expects that
         self.marks, self.inside = [], {}  # the layers before which it keeps what it has, and what it had there in the last passes (Told)
         self.cheat_at = None if cheat is None else time.monotonic() + cheat  # test only: when cheating starts
         self.engine, self.info = None, None
@@ -330,17 +331,17 @@ class Holder:
         """Downloads layers that this device will be given soon, while it goes on computing those it holds."""
         gguf_path(model, quant, (l0, l1), keep=self.args[2:4] if self.args else (0, 0), told=self.told)
 
-    def load(self, model, quant, l0, l1, n_ctx=4096, n_seq=1, marks=()) -> dict | None:
+    def load(self, model, quant, l0, l1, n_ctx=4096, n_seq=1, marks=(), keeps="float16") -> dict | None:
         self.unload()
         if l0 is None:
             return None
-        self.marks = list(marks)
+        self.marks, self.keeps = list(marks), keeps
         more = bool(self.marks)  # room for one more text: the one that an audit has it compute again
         self.args = (model, quant, l0, l1, self.threads, self.gpu_layers, n_ctx + more * (n_ctx // n_seq), n_seq + more)
         engine, backend = self._open()
         ms = self_benchmark(engine)
         self.engine = engine if self.cheat_at is None else Cheat(engine, self.cheat_at)
-        self.info = shard_info(engine, backend, model, quant, ms, n_seq)
+        self.info = shard_info(engine, backend, model, quant, ms, n_seq, keeps)
         self.batcher = Batcher(self.timing or Timing("moe" if getattr(engine, "moe", False) else "cpu" if " cpu" in backend else "gpu"), engine, n_seq)
         self.used = time.monotonic()
         return self.info
@@ -376,7 +377,7 @@ class Holder:
     def forward(self, frames: list[tuple[dict, bytes]]) -> list[bytes | Exception]:
         engine = self.wake()
         self.active.update(h["seq"] for h, _ in frames)
-        return forward_frames(engine, frames, self.inside)
+        return forward_frames(engine, frames, self.inside, self.keeps)
 
     @property
     def first(self) -> bool:
@@ -395,7 +396,7 @@ class Holder:
             y, = engine.run([{"seq": seq, "pos": at, "x": x, "out": "k" if engine.last else "h"}])
             if isinstance(y, Exception):
                 raise y
-            return Packed.of(engine.seen[0][0], "float16", engine.marks[0][1]).data
+            return Packed.of(engine.seen[0][0], self.keeps, engine.marks[0][1]).data
         finally:
             engine.mark(self.marks, SUMS)
 
@@ -526,7 +527,7 @@ async def answer(holder: Holder, run, frames: list[tuple[dict, bytes]], peers: P
             print(f"assigned layers [{h['l0']}, {h['l1']}) of {h['model']} {h['quant']}"
                   if h["l0"] is not None else "standby", flush=True)
             return [{"shard": await run(holder.load, h["model"], h["quant"], h["l0"], h["l1"],
-                                        h.get("n_ctx", 4096), h.get("n_seq", 1), h.get("marks", ()))}]
+                                        h.get("n_ctx", 4096), h.get("n_seq", 1), h.get("marks", ()), h.get("keeps", "float16"))}]
         else:
             raise ValueError(f"unknown op {h['op']}")
         return [b""]

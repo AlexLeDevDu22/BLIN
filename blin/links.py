@@ -131,11 +131,12 @@ class Told(NamedTuple):
     n: int
     marks: tuple[tuple[Part, ...], ...]  # what it makes of what crosses each place
     side: int = 0  # the place that this is about
+    dtype: str = "float16"  # of the numbers: "wide16", unless the machine has an older client
 
     @property
     def sizes(self) -> tuple[int, int, int]:
         parts = self.marks[self.side]
-        return 16 * len(self.marks), 4 * self.n * sum(p.width for p in summed(parts)), len(sampled(self.pos, self.n)) * row_bytes("float16", parts)
+        return 16 * len(self.marks), 4 * self.n * sum(p.width for p in summed(parts)), len(sampled(self.pos, self.n)) * row_bytes(self.dtype, parts)
 
     @property
     def size(self) -> int:
@@ -146,13 +147,13 @@ class Told(NamedTuple):
         (a, b, _), some = self.sizes, self.marks[self.side]
         if digest(data[:a]) != self.digest or digest(data[a:]) != data[16 * self.side:16 * self.side + 16].hex():
             raise ValueError("this is not what it had")
-        return np.frombuffer(data[a:a + b], np.float32).reshape(self.n, -1), Packed(data[a + b:], "float16", some).check(len(sampled(self.pos, self.n))).read()
+        return np.frombuffer(data[a:a + b], np.float32).reshape(self.n, -1), Packed(data[a + b:], self.dtype, some).check(len(sampled(self.pos, self.n))).read()
 
     @staticmethod
-    def kept(seen: tuple[np.ndarray, np.ndarray], marks) -> list[bytes]:
+    def kept(seen: tuple[np.ndarray, np.ndarray], marks, dtype: str = "float16") -> list[bytes]:
         """What a machine keeps of a pass, for each place, from what its engine tells (LlamaCppShard.seen)."""
         cut = lambda rows, widths: np.split(rows, np.cumsum(widths)[:-1], axis=1)
-        return [z.astype(np.float32).tobytes() + Packed.of(rows, "float16", some).data for z, rows, some in zip(
+        return [z.astype(np.float32).tobytes() + Packed.of(rows, dtype, some).data for z, rows, some in zip(
             cut(seen[0], [sum(p.width for p in summed(some)) for some in marks]), cut(seen[1], [sum(p.width for p in some) for some in marks]), marks)]
 
 
