@@ -1,7 +1,10 @@
+/* the letters of many Linux computers are a quarter wider than ours: the large numbers would not fit */
+@font-face { font-family: "Smaller"; src: local("DejaVu Sans"); size-adjust: 86%; }
+@font-face { font-family: "Smaller"; font-weight: 600 900; src: local("DejaVu Sans Condensed Bold"), local("DejaVu Sans Bold"); size-adjust: 80%; }
 :root {
   --deep: #060C16; --ink: #0B1524; --text: #E8EEF5; --muted: #A9B9CE; --ivory: #F4EBDA; --gold: #EDBE4F; --red: #FF7A6B;
-  --sign: "DIN Alternate", "Bahnschrift", "D-DIN", "Roboto Condensed", system-ui, sans-serif;
-  --body: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --sign: "DIN Alternate", "Bahnschrift", "D-DIN", "Roboto Condensed", "Noto Sans", "Smaller", system-ui, sans-serif;
+  --body: "Avenir Next", "Segoe UI", "Roboto", "Noto Sans", "Smaller", system-ui, sans-serif;
   --side: clamp(20px, 5vw, 84px);
   color-scheme: dark;
 }
