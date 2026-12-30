@@ -44,18 +44,30 @@ Pendant un test, `s` passe au suivant.
 
 C'est la mémoire libre qui décide, pas la carte graphique (cette version calcule sur le processeur). Un PC sert de validateur, les autres portent le modèle.
 
-| PC | Avec 16 Go chacun | Avec 32 Go chacun |
+Les PC de 42 Paris ont 16 Go, dont sans doute 10 à 11 utilisables (estimation) si rien d'autre n'est ouvert (ferme le navigateur sur chaque PC).
+
+| PC de 16 Go, validateur compris | Le plus gros modèle | Taille du fichier |
 |---|---|---|
-| 4 | Qwen3.5 35B | Qwen3.5 122B |
-| 7 | Qwen3.5 122B | Qwen3.5 397B |
-| 15 | Qwen3.5 397B, et deux fois le 122B | GLM 5.3 (753 milliards), et deux fois le 397B |
-| 20 | Qwen3.5 397B, en meilleure qualité | GLM 5.3 (753 milliards), et deux fois le 397B |
+| 4 | Qwen3.5 35B | 12 Go |
+| 7 | Qwen3.5 122B | 42 Go |
+| 12 | Qwen3.5 122B, deux fois | 42 Go |
+| 17 | **Qwen3.5 397B**, ou DeepSeek V4 Flash (291 milliards) | 115 Go, ou 97 Go |
+| 20 | **Qwen3.5 397B**, et le 122B deux fois en meilleure qualité | 115 Go, et 77 Go |
 
-C'est un calcul, pas une promesse. Les nombres de ces modèles sont réduits à 2, 3 ou 4 bits pour tenir ; le rapport le dit. Il faut environ autant de disque
-libre que de mémoire prêtée.
+C'est un calcul, pas une promesse. Les nombres de ces modèles sont réduits à 2, 3 ou 4 bits pour tenir ; le rapport le dit. GLM 5.3 (254 Go) ne tient pas dans
+20 PC de 16 Go. DeepSeek V4 Flash a déjà répondu sur 14 ordinateurs de 16 Go chez GitHub, avec ce même kit : c'est la solution de repli la plus sûre.
 
-**Le PC validateur a besoin de plus : le modèle entier sur son disque.** Au moins 56 Go libres pour le 122B, 115 pour le 397B, 254 pour GLM 5.3. Le kit choisit tout seul
-un PC qui a cette place. Si aucun ne l'a, il le dit et prend un modèle plus petit. À regarder avant le jour J, sur un PC : `df -h /goinfre /var/tmp`.
+## La place sur le disque
+
+Rien ne va dans ton dossier personnel : peu importe que ton compte soit plein. Tout va sur le disque du PC (`/goinfre` ou `/var/tmp`).
+
+- **Chaque PC** : une quinzaine de Go libres.
+- **Un seul PC, le validateur : le modèle entier.** 120 Go libres pour le 397B, 101 pour DeepSeek V4 Flash, 81 pour le 122B en bonne qualité, 46 au minimum.
+
+Le kit choisit tout seul un PC qui a cette place. Si aucun ne l'a, il le dit et prend un modèle plus petit. À regarder avant le jour J, sur deux ou trois PC :
+```bash
+df -h /goinfre /var/tmp
+```
 
 ## Tout est propre, quoi qu'il arrive
 

@@ -720,7 +720,7 @@ often decides, since a word weighs the same on the network whether it is read or
 
 **DeepSeek V4 Flash, 291 billion parameters, with its real weights** compressed to 97 GB (`UD-Q2_K_XL`), on one line of 14 computers lent by GitHub: 16 GB of memory, 4 processor
 threads and 2 to 4 layers each, no graphics card. They share nothing but the internet, and nobody can call them: everything goes through the validator. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143) can be
-read, and started again by anyone who copies the repository (`.github/workflows/giant.yml`).
+read, and started again for nothing by anyone who copies the repository: `gh workflow run giant.yml -f model="DeepSeek V4 Flash"`, about 45 minutes.
 
 | | |
 |---|---:|
