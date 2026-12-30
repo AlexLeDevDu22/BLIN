@@ -37,7 +37,7 @@ Building the engine takes a few more minutes the first time, and the small model
 ### Technical execution (25 %)
 
 - **The cut changes nothing.** 150 small models of 143 architectures, cut everywhere they can be, give the same bits as the whole: `tests/test_architectures.py`.
-- **A real giant, cut in 14.** DeepSeek V4 Flash, 291 billion parameters, answered from 14 computers that could not hold a fifth of it each: [the run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995), [MEASURES](docs/MEASURES.md) §19.
+- **A real giant, cut in 14.** DeepSeek V4 Flash, 291 billion parameters, answered from 14 computers that could not hold a fifth of it each: [the run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143), [MEASURES](docs/MEASURES.md) §19.
 - **New models come fast.** Mistral 5 was released on 17 December, with a new architecture. Twelve days later BLIN cuts it after every layer, to the last bit (tiny copy, random weights; not yet its real ones).
 - **Nine optimizations, each with its measure**, and what did not work: [docs/PERFORMANCE.md](docs/PERFORMANCE.md). 2.8 times more words per second for a user on a simulated line.
 - **Machines come and go.** An answer goes on elsewhere from its last word: `tests/test_move.py`, `tests/test_silent.py`.
@@ -69,7 +69,7 @@ Building the engine takes a few more minutes the first time, and the small model
 
 ## What we do not claim
 
-- **A giant has answered, but not on the testnet, and not on graphics cards.** On 30 December DeepSeek V4 Flash (291 billion parameters, real weights compressed to 97 GB) answered from 14 of GitHub's computers of 16 GB, linked by the internet alone: 3 right answers of 3, up to 23 people at once, nobody refused, 13 of the 14 machines checked ([the run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995)). On 4 processor cores each it is slow, 0.7 token per second for one person: this shows that the cut, the relay and the audits hold on a real giant, not its speed. The testnet serves Qwen3.5-0.8B, and the speeds of giants on graphics cards are calculated.
+- **A giant has answered, but not on the testnet, and not on graphics cards.** On 30 December DeepSeek V4 Flash (291 billion parameters, real weights compressed to 97 GB) answered from 14 of GitHub's computers of 16 GB, linked by the internet alone: 3 right answers of 3, up to 21 people at once, the 14 machines all checked and none refused ([the run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143)). On 4 processor cores each it is slow, 0.8 token per second for one person: this shows that the cut, the relay and the audits hold on a real giant, not its speed. The testnet serves Qwen3.5-0.8B, and the speeds of giants on graphics cards are calculated.
 - Real layers of Qwen3.5 122B and 397B and GLM 5.3 (753 billion) load and compute with their real weights (`mission/ladder.py`): layers, not a whole answer. Qwen3.5 35B gives [the same scores to the last bit](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52633004156) whole and cut in four.
 - The testnet's machines and validators are all ours, and the first validator holds most of the stake. There is no paying customer yet.
 - Whatever is simulated says so where it is written. More limits: [docs/INCENTIVE.md](docs/INCENTIVE.md) §7.

@@ -1,0 +1,613 @@
+{
+ "date": "2026-12-30",
+ "minutes": 22,
+ "machines": [
+  {
+   "name": "PC 1",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 493,
+   "copy_gb_s": 33.8,
+   "validator": false
+  },
+  {
+   "name": "PC 2",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15702,
+   "gpu": [
+    "Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)",
+    "Amazon.com, Inc. Device 1111"
+   ],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 382,
+   "copy_gb_s": 21.6,
+   "validator": false
+  },
+  {
+   "name": "PC 3",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15702,
+   "gpu": [
+    "Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)",
+    "Amazon.com, Inc. Device 1111"
+   ],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 389,
+   "copy_gb_s": 21.4,
+   "validator": false
+  },
+  {
+   "name": "PC 4",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15702,
+   "gpu": [
+    "Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)",
+    "Amazon.com, Inc. Device 1111"
+   ],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 375,
+   "copy_gb_s": 24.1,
+   "validator": false
+  },
+  {
+   "name": "PC 5",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 192,
+   "copy_gb_s": 29.2,
+   "validator": false
+  },
+  {
+   "name": "PC 6",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 193,
+   "copy_gb_s": 33.5,
+   "validator": false
+  },
+  {
+   "name": "PC 7",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 194,
+   "copy_gb_s": 31.9,
+   "validator": false
+  },
+  {
+   "name": "PC 8",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 219,
+   "copy_gb_s": 37.7,
+   "validator": false
+  },
+  {
+   "name": "PC 9",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 198,
+   "copy_gb_s": 25.4,
+   "validator": false
+  },
+  {
+   "name": "PC 10",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 501,
+   "copy_gb_s": 32.6,
+   "validator": false
+  },
+  {
+   "name": "PC 11",
+   "cpu": "Intel(R) Xeon(R) 6973P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15983,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 400,
+   "copy_gb_s": 20.5,
+   "validator": false
+  },
+  {
+   "name": "PC 12",
+   "cpu": "Intel(R) Xeon(R) 6973P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15983,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 371,
+   "copy_gb_s": 21.2,
+   "validator": false
+  },
+  {
+   "name": "PC 13",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 191,
+   "copy_gb_s": 38.9,
+   "validator": false
+  },
+  {
+   "name": "PC 14",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15702,
+   "gpu": [
+    "Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)",
+    "Amazon.com, Inc. Device 1111"
+   ],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 277,
+   "copy_gb_s": 23.2,
+   "validator": true
+  },
+  {
+   "name": "PC 15",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 219,
+   "copy_gb_s": 33.5,
+   "validator": false
+  }
+ ],
+ "links": null,
+ "download_gb_s": 6.015,
+ "next": {
+  "name": "DeepSeek V4 Flash",
+  "params_b": 291,
+  "more": 1
+ },
+ "models": [
+  {
+   "name": "Qwen3.5 0.8B",
+   "params_b": 0.8,
+   "maker": "Alibaba",
+   "model": "ggml-org/Qwen3.5-0.8B-GGUF@1c0b5292de5ccd62235595d1557c0d70d46c3d9d/Qwen3.5-0.8B-Q8_0.gguf",
+   "quant": "Q8_0",
+   "gb": 0.8,
+   "minutes": 5,
+   "lines": [
+    3,
+    4,
+    3,
+    4
+   ],
+   "load_s": 21,
+   "parts": [
+    [
+     [
+      "PC 7",
+      0,
+      8
+     ],
+     [
+      "PC 6",
+      8,
+      21
+     ],
+     [
+      "PC 13",
+      21,
+      24
+     ]
+    ],
+    [
+     [
+      "PC 3",
+      0,
+      5
+     ],
+     [
+      "PC 2",
+      5,
+      13
+     ],
+     [
+      "PC 12",
+      13,
+      21
+     ],
+     [
+      "PC 15",
+      21,
+      24
+     ]
+    ],
+    [
+     [
+      "PC 11",
+      0,
+      7
+     ],
+     [
+      "PC 9",
+      7,
+      19
+     ],
+     [
+      "PC 10",
+      19,
+      24
+     ]
+    ],
+    [
+     [
+      "PC 4",
+      0,
+      5
+     ],
+     [
+      "PC 8",
+      5,
+      14
+     ],
+     [
+      "PC 5",
+      14,
+      23
+     ],
+     [
+      "PC 1",
+      23,
+      24
+     ]
+    ]
+   ],
+   "direct": 0,
+   "n_layer": 24,
+   "machines": 14,
+   "answers": [
+    {
+     "question": "What is the capital of Australia? Answer with one word.",
+     "answer": "Canberra",
+     "right": true
+    },
+    {
+     "question": "What is 17 times 6? Answer with the number only.",
+     "answer": "17",
+     "right": false
+    },
+    {
+     "question": "Which planet is the closest to the Sun? Answer with one word.",
+     "answer": "Mercury",
+     "right": true
+    }
+   ],
+   "alone": {
+    "text": "Imagine a giant computer that is made of many tiny, colorful computers. Each tiny computer is like a small layer in a big picture. Together, all these tiny computers work together to make one big picture.",
+    "tokens": 41,
+    "first_ms": 354,
+    "tok_s": 20.3
+   },
+   "reading": {
+    "tokens": 583,
+    "seconds": 2.42,
+    "tok_s": 240.5
+   },
+   "crowd": [
+    {
+     "people": 1,
+     "tok_s": 17.2,
+     "each": 18.35,
+     "failed": 0
+    },
+    {
+     "people": 2,
+     "tok_s": 31.6,
+     "each": 17.95,
+     "failed": 0
+    },
+    {
+     "people": 4,
+     "tok_s": 51.1,
+     "each": 14.29,
+     "failed": 0
+    },
+    {
+     "people": 8,
+     "tok_s": 74.1,
+     "each": 10.41,
+     "failed": 0
+    },
+    {
+     "people": 16,
+     "tok_s": 112.9,
+     "each": 7.96,
+     "failed": 0
+    },
+    {
+     "people": 32,
+     "tok_s": 154.7,
+     "each": 6.34,
+     "failed": 0
+    },
+    {
+     "people": 61,
+     "tok_s": 164.9,
+     "each": 5.04,
+     "failed": 0
+    }
+   ],
+   "cut": {
+    "moved": true,
+    "finished": true,
+    "longest_wait_s": 2.08,
+    "characters": 502,
+    "characters_before": 118,
+    "right_next_word": true,
+    "same_characters": 233,
+    "same_characters_with_nobody_killed": 502,
+    "texts": [
+     "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny fingers tapping a steady beat against the stone.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging against his palm. He was a man of few words and few tears, a man who believed that the world was a place where the stars were merely distant shadows and the sea was a vast,",
+     "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny fingers tapping a steady beat against the stone.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging against his palm. He was a man of few words and few tears, a man who believed that the world was a place where the stars were merely distant shadows and the sea was a vast,",
+     "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny fingers tapping a steady beat against the wood.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging slowly against his thigh. He was a man of few words and few tears, a man whose life was a steady, unyielding rhythm. His job was to keep the light steady, to"
+    ]
+   },
+   "audits": {
+    "machines": 14,
+    "passed": 14,
+    "failed": 0,
+    "audits": 16,
+    "seconds": 3
+   },
+   "cheat": {
+    "caught": true,
+    "seconds": 5.8,
+    "others_accused": 0
+   },
+   "shares": {
+    "PC 11": 0.0341,
+    "PC 4": 0.0476,
+    "PC 3": 0.0248,
+    "PC 9": 0.0589,
+    "PC 8": 0.0853,
+    "PC 5": 0.0887,
+    "PC 10": 0.0996,
+    "PC 2": 0.0399,
+    "PC 6": 0.1377,
+    "PC 15": 0.0938,
+    "PC 7": 0.0955,
+    "PC 13": 0.0029,
+    "PC 1": 0.1513,
+    "PC 12": 0.0399
+   },
+   "tokens": 8980,
+   "ok": true,
+   "when": "02:43"
+  },
+  {
+   "name": "DeepSeek V4 Flash",
+   "params_b": 291,
+   "maker": "DeepSeek",
+   "model": "unsloth/DeepSeek-V4-Flash-GGUF@e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0/UD-Q2_K_XL/DeepSeek-V4-Flash-UD-Q2_K_XL-00001-of-00003.gguf",
+   "quant": "UD-Q2_K_XL",
+   "gb": 96.8,
+   "lines": [
+    14
+   ],
+   "minutes": 11,
+   "load_s": 78,
+   "parts": [
+    [
+     [
+      "PC 15",
+      0,
+      3
+     ],
+     [
+      "PC 13",
+      3,
+      7
+     ],
+     [
+      "PC 5",
+      7,
+      11
+     ],
+     [
+      "PC 8",
+      11,
+      15
+     ],
+     [
+      "PC 7",
+      15,
+      19
+     ],
+     [
+      "PC 1",
+      19,
+      23
+     ],
+     [
+      "PC 6",
+      23,
+      27
+     ],
+     [
+      "PC 10",
+      27,
+      30
+     ],
+     [
+      "PC 4",
+      30,
+      33
+     ],
+     [
+      "PC 2",
+      33,
+      35
+     ],
+     [
+      "PC 12",
+      35,
+      37
+     ],
+     [
+      "PC 11",
+      37,
+      39
+     ],
+     [
+      "PC 3",
+      39,
+      41
+     ],
+     [
+      "PC 9",
+      41,
+      43
+     ]
+    ]
+   ],
+   "direct": 0,
+   "n_layer": 43,
+   "machines": 14,
+   "answers": [
+    {
+     "question": "What is the capital of Australia? Answer with one word.",
+     "answer": "Canberra",
+     "right": true
+    },
+    {
+     "question": "What is 17 times 6? Answer with the number only.",
+     "answer": "102",
+     "right": true
+    },
+    {
+     "question": "Which planet is the closest to the Sun? Answer with one word.",
+     "answer": "Mercury",
+     "right": true
+    }
+   ],
+   "alone": {
+    "text": "Imagine a giant robot made of many smaller robots. Each small robot holds one part of the robot's brain, like a memory or a thinking step. When they all work together, passing information from one to the next, they act like one huge, smart computer.",
+    "tokens": 53,
+    "first_ms": 12368,
+    "tok_s": 0.8
+   },
+   "reading": {
+    "tokens": 573,
+    "seconds": 33.8,
+    "tok_s": 17.0
+   },
+   "crowd": [
+    {
+     "people": 1,
+     "tok_s": 0.6,
+     "each": 0.78,
+     "failed": 0
+    },
+    {
+     "people": 2,
+     "tok_s": 1.1,
+     "each": 0.74,
+     "failed": 0
+    },
+    {
+     "people": 4,
+     "tok_s": 1.8,
+     "each": 0.84,
+     "failed": 0
+    },
+    {
+     "people": 8,
+     "tok_s": 2.5,
+     "each": 0.64,
+     "failed": 0
+    },
+    {
+     "people": 16,
+     "tok_s": 3.5,
+     "each": 0.54,
+     "failed": 0
+    },
+    {
+     "people": 21,
+     "tok_s": 3.7,
+     "each": 0.4,
+     "failed": 0
+    }
+   ],
+   "cut": {
+    "skipped": "a single line holds this model: nobody could take over"
+   },
+   "audits": {
+    "machines": 14,
+    "passed": 14,
+    "failed": 0,
+    "audits": 14,
+    "seconds": 234
+   },
+   "shares": {
+    "PC 9": 0.036,
+    "PC 1": 0.048,
+    "PC 4": 0.0776,
+    "PC 15": 0.036,
+    "PC 8": 0.1034,
+    "PC 2": 0.0517,
+    "PC 10": 0.0776,
+    "PC 5": 0.1034,
+    "PC 6": 0.1034,
+    "PC 7": 0.1034,
+    "PC 11": 0.0517,
+    "PC 13": 0.1034,
+    "PC 3": 0.0528,
+    "PC 12": 0.0517
+   },
+   "tokens": 1553,
+   "ok": true,
+   "when": "03:02"
+  }
+ ],
+ "cleaned": {
+  "sure": 15,
+  "to_check": 0
+ }
+}

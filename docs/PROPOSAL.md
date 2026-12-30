@@ -42,7 +42,7 @@ millisecond: correcting, extracting, classifying, agents in the background. Ther
 | Direct links | The machines of a line hand their work straight to each other, encrypted; the validator still checks it | works between computers of one network; not tried between cities |
 | Several models | One relay for each; machines go where people wait, and one set of weights pays them all | works between two models on one computer |
 | Regions | One relay per region of 500 machines at most, near them | one relay runs on the testnet, the Earth is simulated |
-| Giant models | The engine cuts any open model, 259 of the 300 most downloaded ones among them ([MODELS.md](MODELS.md)): 150 of the 157 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them, and Mistral 5 twelve days after its release. It has timed layers of DeepSeek V4 at their true size. DeepSeek V4 Flash, 291 billion parameters, answered [from 14 computers of 16 GB](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995) with its real weights, without a graphics card | next: graphics cards |
+| Giant models | The engine cuts any open model, 259 of the 300 most downloaded ones among them ([MODELS.md](MODELS.md)): 150 of the 157 that llama.cpp can build, checked on tiny copies with their exact structure, Kimi K3.1, DeepSeek V4 and GLM 5.3 among them, and Mistral 5 twelve days after its release. It has timed layers of DeepSeek V4 at their true size. DeepSeek V4 Flash, 291 billion parameters, answered [from 14 computers of 16 GB](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143) with its real weights, without a graphics card | next: graphics cards |
 
 ### The path of a token
 

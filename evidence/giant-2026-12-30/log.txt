@@ -1,0 +1,244 @@
+02:40:16  on each computer, before the start:  export BLIN_AT=http://10.x.x.x:8790
+02:40:21  computer 7 is here: AMD EPYC 9V45 96-Core Processor, 2 cores, 16 GB of memory
+02:40:22  computer 3 is here: Intel(R) Xeon(R) 6975P-C, 2 cores, 15 GB of memory, Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)
+02:40:22  computer 8 is here: Intel(R) Xeon(R) 6975P-C, 2 cores, 15 GB of memory, Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)
+02:40:23  computer 14 is here: Intel(R) Xeon(R) 6975P-C, 2 cores, 15 GB of memory, Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)
+02:40:23  computer 9 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+02:40:23  computer 5 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+02:40:24  computer 2 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+02:40:24  computer 10 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+02:40:24  computer 6 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+02:40:24  computer 13 is here: AMD EPYC 9V45 96-Core Processor, 2 cores, 16 GB of memory
+02:40:25  computer 4 is here: Intel(R) Xeon(R) 6973P-C, 2 cores, 16 GB of memory
+02:40:25  computer 1 is here: Intel(R) Xeon(R) 6973P-C, 2 cores, 16 GB of memory
+02:40:26  computer 11 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+02:40:26  validator is here: Intel(R) Xeon(R) 6975P-C, 2 cores, 15 GB of memory, Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)
+02:40:28  computer 12 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+02:40:30  validator becomes the validator.
+02:40:30  Its disk has 115 GB free, and the largest model that they could hold has 130: free some there, or add a computer that has more.
+02:40:38  All together they download 6015 MB per second.
+02:40:38  Qwen3.5 0.8B: 0.8 billion numbers, 1 GB, on 14 machines
+02:40:41  validator: validator uid 0 on subnet 733: dashboard on port 8765
+02:40:42  The 14 machines connect to the validator.
+02:40:42  validator: computer 4 joined (uid 11): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:42  validator: computer 14 joined (uid 4): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:42  validator: computer 8 joined (uid 3): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 6 joined (uid 9): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 10 joined (uid 8): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 9 joined (uid 5): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 13 joined (uid 10): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 3 joined (uid 2): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 5 joined (uid 6): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 12 joined (uid 14): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 2 joined (uid 7): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 11 joined (uid 13): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 7 joined (uid 1): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  validator: computer 1 joined (uid 12): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:40:43  The validator cuts the model in parts and gives one to each machine, which downloads only that part.
+02:40:47  validator: computer 14: its port 8766 does not open, its states go through the validator
+02:40:47  validator: computer 5: its port 8766 does not open, its states go through the validator
+02:40:47  validator: computer 10: its port 8766 does not open, its states go through the validator
+02:40:48  validator: computer 6: its port 8766 does not open, its states go through the validator
+02:40:48  validator: computer 9: its port 8766 does not open, its states go through the validator
+02:40:48  validator: computer 2: its port 8766 does not open, its states go through the validator
+02:40:48  validator: computer 11: its port 8766 does not open, its states go through the validator
+02:40:49  validator: computer 7: its port 8766 does not open, its states go through the validator
+02:40:53  validator: computer 4: its port 8766 does not open, its states go through the validator
+02:40:53  validator: computer 1: its port 8766 does not open, its states go through the validator
+02:40:54  validator: computer 3: its port 8766 does not open, its states go through the validator
+02:40:54  validator: computer 8: its port 8766 does not open, its states go through the validator
+02:40:55  validator: computer 13: its port 8766 does not open, its states go through the validator
+02:40:55  validator: computer 12: its port 8766 does not open, its states go through the validator
+02:40:57  validator: new plan: 4 chain(s); computer 2 [0,8) → computer 5 [8,21) → computer 11 [21,24); computer 8 [0,5) → computer 3 [5,13) → computer 1 [13,21) → computer 12 [21,24); computer 4 [0,7) → computer 6 [7,19) → computer 13 [19,24); computer 14 [0,5) → computer 10 [5,14) → computer 9 [14,23) → computer 7 [23,24)
+02:40:58  validator: computer 3 serves layers [5,13)
+02:40:58  validator: computer 2 serves layers [0,8)
+02:40:58  validator: computer 10 serves layers [5,14)
+02:40:58  validator: computer 14 serves layers [0,5)
+02:40:58  validator: computer 5 serves layers [8,21)
+02:40:58  validator: computer 9 serves layers [14,23)
+02:40:58  validator: computer 6 serves layers [7,19)
+02:40:59  validator: computer 8 serves layers [0,5)
+02:40:59  validator: computer 11 serves layers [21,24) + output head
+02:40:59  validator: computer 7 serves layers [23,24) + output head
+02:40:59  validator: computer 1 serves layers [13,21)
+02:41:00  validator: computer 4 serves layers [0,7)
+02:41:00  validator: computer 12 serves layers [21,24) + output head
+02:41:01  validator: computer 13 serves layers [19,24) + output head
+02:41:04  One person asks: does it answer well, and how fast?
+02:41:09  It reads a long text before it answers.
+02:41:12  One person asks, to compare.
+02:41:16  1 at once: 17.2 tokens per second in all, 18.35 for each
+02:41:16  2 people ask at the same moment.
+02:41:20  2 at once: 31.6 tokens per second in all, 17.95 for each
+02:41:20  4 people ask at the same moment.
+02:41:25  4 at once: 51.1 tokens per second in all, 14.29 for each
+02:41:25  8 people ask at the same moment.
+02:41:32  8 at once: 74.1 tokens per second in all, 10.41 for each
+02:41:32  16 people ask at the same moment.
+02:41:41  16 at once: 112.9 tokens per second in all, 7.96 for each
+02:41:41  32 people ask at the same moment.
+02:41:54  32 at once: 154.7 tokens per second in all, 6.34 for each
+02:41:54  61 people ask at the same moment.
+02:42:18  61 at once: 164.9 tokens per second in all, 5.04 for each
+02:42:32  BLIN is killed on one of the machines that write this answer, in the middle of it.
+02:42:32  computer 11 is killed
+02:42:33  validator: computer 11 left (uid 13)
+02:42:33  validator: computer 11 failed a request (computer 11: ConnectionError disconnected): the request moves to another chain
+02:42:38  validator: new plan: 4 chain(s); computer 14 [0,8) → computer 5 [8,21) → computer 10 [21,24); computer 2 [0,8) → computer 6 [8,21) → computer 9 [21,24); computer 1 [0,7) → computer 4 [7,19) → computer 7 [19,24); computer 8 [0,5) → computer 12 [5,13) → computer 3 [13,21) → computer 13 [21,24)
+02:42:39  validator: computer 7 serves layers [19,24) + output head
+02:42:39  validator: computer 14 serves layers [0,8)
+02:42:39  validator: computer 13 serves layers [21,24) + output head
+02:42:39  validator: computer 12 serves layers [5,13)
+02:42:39  validator: computer 10 serves layers [21,24) + output head
+02:42:39  validator: computer 1 serves layers [0,7)
+02:42:39  validator: computer 9 serves layers [21,24) + output head
+02:42:39  validator: computer 6 serves layers [8,21)
+02:42:39  validator: computer 4 serves layers [7,19)
+02:42:39  validator: computer 3 serves layers [13,21)
+02:42:42  The other line took over 118 characters into the answer and went on without a gap: 2.08 s of waiting at most
+02:42:46  validator: computer 11 joined (uid 13): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+02:42:49  validator: computer 11: its port 8766 does not open, its states go through the validator
+02:42:51  validator: new plan: 4 chain(s); computer 11 [0,8) → computer 6 [8,21) → computer 5 [21,24); computer 10 [0,8) → computer 9 [8,21) → computer 2 [21,24); computer 8 [0,5) → computer 3 [5,14) → computer 1 [14,23) → computer 12 [23,24); computer 7 [0,5) → computer 14 [5,14) → computer 4 [14,23) → computer 13 [23,24)
+02:42:52  validator: computer 10 serves layers [0,8)
+02:42:52  validator: computer 13 serves layers [23,24) + output head
+02:42:52  validator: computer 7 serves layers [0,5)
+02:42:52  validator: computer 12 serves layers [23,24) + output head
+02:42:52  validator: computer 11 serves layers [0,8)
+02:42:52  validator: computer 5 serves layers [21,24) + output head
+02:42:52  validator: computer 14 serves layers [5,14)
+02:42:52  validator: computer 9 serves layers [8,21)
+02:42:52  validator: computer 4 serves layers [14,23)
+02:42:52  validator: computer 3 serves layers [5,14)
+02:42:52  validator: computer 1 serves layers [14,23)
+02:42:52  validator: computer 2 serves layers [21,24) + output head
+02:42:59  The validator draws a layer of each machine and computes it again, to check that nobody cheats.
+02:43:00  validator: computer 11 does not show the states of a request drawn for an audit (computer 11 disconnected): its unchecked work is not paid
+02:43:05  computer 11 now cheats: it answers without computing. The validator does not know.
+02:43:05  computer 11 is told to cheat
+02:43:06  validator: computer 11 left (uid None)
+02:43:06  validator: computer 11 failed a request (computer 11: ConnectionError disconnected): the request moves to another chain
+02:43:06  validator: computer 11 failed a request (computer 11: ConnectionError disconnected): the request moves to another chain
+02:43:06  validator: computer 11 is back (uid 13) and takes its place again
+02:43:07  validator: computer 11 serves layers [0,8)
+02:43:11  validator: AUDIT FAILED: computer 11 layers [3,4): what it said it had before layer 3 is off by 68.1% (tolerance 8%). Score and unpaid work wiped, banned for 60 min
+02:43:11  The cheater is caught in 5.8 s, and nobody else is accused
+02:43:11  Qwen3.5 0.8B: done
+02:43:12  validator: computer 12 left (uid 14)
+02:43:12  validator: computer 11 left (uid 13)
+02:43:12  validator: computer 10 left (uid 8)
+02:43:12  validator: computer 4 left (uid 11)
+02:43:12  validator: computer 3 left (uid 2)
+02:43:12  validator: computer 7 left (uid 1)
+02:43:12  validator: computer 8 left (uid 3)
+02:43:12  validator: computer 1 left (uid 12)
+02:43:12  validator: computer 5 left (uid 6)
+02:43:12  validator: computer 14 left (uid 4)
+02:43:12  validator: computer 9 left (uid 5)
+02:43:13  validator: computer 6 left (uid 9)
+02:43:13  validator: computer 2 left (uid 7)
+02:43:13  validator: computer 13 left (uid 10)
+02:43:16  Next: DeepSeek V4 Flash (UD-Q2_K_XL, 97 GB, 1 copy, about 11 min)
+02:43:16  DeepSeek V4 Flash: 291 billion numbers, 97 GB, on 14 machines
+02:43:16  The validator first downloads the whole model, to check any part of it: about 2 min.
+02:50:20  validator: validator uid 0 on subnet 733: dashboard on port 8765
+02:50:20  The 14 machines connect to the validator.
+02:50:21  validator: computer 6 joined (uid 9): Linux x86_64, 4.0 CPU, 13424 MiB for BLIN
+02:50:22  validator: computer 7 joined (uid 1): Linux x86_64, 4.0 CPU, 13424 MiB for BLIN
+02:50:22  validator: computer 14 joined (uid 4): Linux x86_64, 4.0 CPU, 13205 MiB for BLIN
+02:50:22  validator: computer 12 joined (uid 14): Linux x86_64, 4.0 CPU, 13410 MiB for BLIN
+02:50:22  validator: computer 10 joined (uid 8): Linux x86_64, 4.0 CPU, 13411 MiB for BLIN
+02:50:22  validator: computer 3 joined (uid 2): Linux x86_64, 4.0 CPU, 13185 MiB for BLIN
+02:50:22  validator: computer 13 joined (uid 10): Linux x86_64, 4.0 CPU, 13407 MiB for BLIN
+02:50:22  validator: computer 9 joined (uid 5): Linux x86_64, 4.0 CPU, 13412 MiB for BLIN
+02:50:22  validator: computer 5 joined (uid 6): Linux x86_64, 4.0 CPU, 13416 MiB for BLIN
+02:50:22  validator: computer 2 joined (uid 7): Linux x86_64, 4.0 CPU, 13408 MiB for BLIN
+02:50:22  validator: computer 4 joined (uid 11): Linux x86_64, 4.0 CPU, 13396 MiB for BLIN
+02:50:22  validator: computer 11 joined (uid 13): Linux x86_64, 4.0 CPU, 13406 MiB for BLIN
+02:50:22  validator: computer 8 joined (uid 3): Linux x86_64, 4.0 CPU, 13184 MiB for BLIN
+02:50:22  validator: computer 1 joined (uid 12): Linux x86_64, 4.0 CPU, 13385 MiB for BLIN
+02:50:22  The validator cuts the model in parts and gives one to each machine, which downloads only that part.
+02:50:25  validator: new plan: 1 chain(s); computer 12 [0,3) → computer 11 [3,7) → computer 9 [7,11) → computer 10 [11,15) → computer 2 [15,19) → computer 7 [19,23) → computer 5 [23,27) → computer 13 [27,30) → computer 14 [30,33) → computer 3 [33,35) → computer 1 [35,37) → computer 4 [37,39) → computer 8 [39,41) → computer 6 [41,43)
+02:50:44  validator: computer 6 serves layers [41,43) + output head
+02:50:45  validator: computer 8 serves layers [39,41)
+02:50:46  validator: computer 14 serves layers [30,33)
+02:50:50  validator: computer 3 serves layers [33,35)
+02:50:51  validator: computer 2 serves layers [15,19)
+02:50:51  validator: computer 9 serves layers [7,11)
+02:50:52  validator: computer 11 serves layers [3,7)
+02:50:53  validator: computer 5 serves layers [23,27)
+02:50:56  validator: computer 4 serves layers [37,39)
+02:50:57  validator: computer 1 serves layers [35,37)
+02:51:01  validator: computer 10 serves layers [11,15)
+02:51:07  validator: computer 7 serves layers [19,23)
+02:51:28  validator: computer 13 serves layers [27,30)
+02:51:37  validator: computer 12 serves layers [0,3)
+02:51:40  One person asks: does it answer well, and how fast?
+02:53:43  It reads a long text before it answers.
+02:54:36  One person asks, to compare.
+02:54:57  1 at once: 0.6 tokens per second in all, 0.78 for each
+02:54:57  2 people ask at the same moment.
+02:55:19  2 at once: 1.1 tokens per second in all, 0.74 for each
+02:55:19  4 people ask at the same moment.
+02:55:46  4 at once: 1.8 tokens per second in all, 0.84 for each
+02:55:46  8 people ask at the same moment.
+02:56:23  8 at once: 2.5 tokens per second in all, 0.64 for each
+02:56:23  16 people ask at the same moment.
+02:57:18  16 at once: 3.5 tokens per second in all, 0.54 for each
+02:57:18  21 people ask at the same moment.
+02:58:25  21 at once: 3.7 tokens per second in all, 0.4 for each
+02:58:28  The validator draws a layer of each machine and computes it again, to check that nobody cheats.
+03:02:23  DeepSeek V4 Flash: done
+03:02:24  validator: computer 7 left (uid 1)
+03:02:24  validator: computer 7 does not show the states of a request drawn for an audit (computer 7 disconnected): its unchecked work is not paid
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+03:02:24  validator: computer 3 left (uid 2)
+03:02:24  validator: computer 8 left (uid 3)
+03:02:24  validator: computer 1 left (uid 12)
+03:02:24  validator: computer 12 left (uid 14)
+03:02:24  validator: computer 14 left (uid 4)
+03:02:24  validator: computer 4 left (uid 11)
+03:02:24  validator: computer 2 left (uid 7)
+03:02:24  validator: computer 13 left (uid 10)
+03:02:24  validator: audit in doubt: computer 6 layers [42,43): logits scattered by 0.041 around the right ones (tolerance 0.038), like lighter weights. Its work since the last one is not paid
+03:02:24  validator: computer 5 left (uid 6)
+03:02:24  validator: computer 6 left (uid 9)
+03:02:24  validator: computer 9 left (uid 5)
+03:02:24  validator: computer 10 left (uid 8)
+03:02:24  validator: computer 11 left (uid 13)
+03:02:28  Together they have 175 GB of free memory: enough for Qwen3.5 397B.
+03:02:28  Every computer stops its programs, frees its memory and deletes its files.
+03:02:29  validator: everything is removed
+03:02:29  computer 14: everything is removed
+03:02:29  computer 3: everything is removed
+03:02:29  computer 8: everything is removed
+03:02:30  computer 11: everything is removed
+03:02:30  computer 2: everything is removed
+03:02:30  computer 5: everything is removed
+03:02:30  computer 12: everything is removed
+03:02:30  computer 9: everything is removed
+03:02:30  computer 10: everything is removed
+03:02:30  computer 13: everything is removed
+03:02:30  computer 6: everything is removed
+03:02:31  computer 7: everything is removed
+03:02:31  computer 1: everything is removed
+03:02:31  computer 4: everything is removed
+03:02:31  15 of 15 computers say that nothing is left

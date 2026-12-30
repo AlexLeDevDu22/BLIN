@@ -92,7 +92,7 @@ refused, adds up the counters below, and reads on chain who writes the weights. 
 | Can a stranger join? | One command on Linux or a Mac, or the [app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822): no wallet, no account, no port to open | [Join](#join-the-test-network) |
 | Who would pay? | Work that reads a lot: documents to sort or extract. At the lowest price of the market, a workstation would earn **4 times its electricity** with DeepSeek V4 Pro (simulated) | [PROPOSAL](docs/PROPOSAL.md) §5 |
 
-**A giant has answered:** DeepSeek V4 Flash, 291 billion parameters, with its real weights, cut across [14 computers of 16 GB](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995) that share nothing but the internet. None of them could hold a fifth of it.
+**A giant has answered:** DeepSeek V4 Flash, 291 billion parameters, with its real weights, cut across [14 computers of 16 GB](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143) that share nothing but the internet. None of them could hold a fifth of it.
 **What comes next:** the same on graphics cards, and on the testnet, which serves a small model (Qwen3.5-0.8B). Its machines and validators are all ours so far.
 
 ## The goal
@@ -182,7 +182,7 @@ A validator runs several relays, one for each region or model ([ARCHITECTURE](do
 V4.1, and GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
 random weights, and its speed on layers of DeepSeek V4 Flash at their true size ([MEASURES.md](docs/MEASURES.md) §12). A model is
 served by its name on Hugging Face, and each machine downloads the layers it holds, nothing else. On 30 December
-DeepSeek V4 Flash, 97 GB of real weights, answered from [14 of GitHub's computers](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995), without a graphics card and off the chain ([MEASURES.md](docs/MEASURES.md) §19).
+DeepSeek V4 Flash, 97 GB of real weights, answered from [14 of GitHub's computers](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143), without a graphics card and off the chain ([MEASURES.md](docs/MEASURES.md) §19).
 The next step is graphics cards far from one another, then the testnet.
 
 **We are not alone.** [Lampas](https://github.com/PluralisResearch/lampas) and [Shard](https://github.com/leyten/shard) have shown giants

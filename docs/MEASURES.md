@@ -719,22 +719,26 @@ often decides, since a word weighs the same on the network whether it is read or
 ## 19. A giant answers (30 December)
 
 **DeepSeek V4 Flash, 291 billion parameters, with its real weights** compressed to 97 GB (`UD-Q2_K_XL`), on one line of 14 computers lent by GitHub: 16 GB of memory, 4 processor
-threads and 2 to 4 layers each, no graphics card. They share nothing but the internet, and nobody can call them: everything goes through the validator. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995) can be
+threads and 2 to 4 layers each, no graphics card. They share nothing but the internet, and nobody can call them: everything goes through the validator. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143) can be
 read, and started again by anyone who copies the repository (`.github/workflows/giant.yml`).
 
 | | |
 |---|---:|
-| Loaded, from the disk of each machine | 79 s |
+| Loaded, from the disk of each machine | 78 s |
 | Right answers | 3 of 3 |
-| One person: words written, first word | 0.71 tokens/s, 13.4 s |
-| Reading 573 tokens | 34.5 s |
-| 23 people at once, in all | 4.2 tokens/s, 0 failed |
-| Audits | 157, 0 failed, 13 of 14 machines checked |
+| One person: words written, first word | 0.8 tokens/s, 12.4 s |
+| Reading 573 tokens | 33.8 s |
+| 21 people at once, in all | 3.7 tokens/s, 0 failed |
+| Audits | 14 of 14 machines checked, 0 refused |
 
 - **What it shows**: a model that no machine of the line can hold, cut, relayed and checked, with its real weights. **What it does not**: a speed. Four processor threads read their memory
   tens of times slower than a graphics card.
 - **Not done**: the chain (the pay was computed, not written), a machine killed during an answer (a single line has nobody to take over), a cheater.
-- In the same run Qwen3.5 0.8B had four lines: 165.7 tokens per second for 32 people, an answer that goes on after its machine is killed (1.48 s of silence at most), a cheater caught in 12 s.
+- **The run before it found a fault of ours.** [An hour earlier](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995), the same giant answered as well (157 audits, 0 failed), but the machine that held its last layers never passed one. What a machine keeps
+  between its layers was written in 16 bits, which end at 65,504, and the first token of a text reaches 68,457 there: the numbers it showed were not finite, and its work was not paid. No tiny copy with
+  random weights could show it. They are now divided by 128 (`wide16` in `blin/wire.py`), and `tests/test_links.py` holds a model with such numbers.
+- In the same run Qwen3.5 0.8B had four lines: 164.9 tokens per second for 61 people, an answer that goes on after its machine is killed (2.08 s of silence at most), a cheater caught in 6 s.
+- Kept here, since GitHub forgets: [the report, the figures and the log](../evidence/giant-2026-12-30/).
 
 ## Reproduce
 
