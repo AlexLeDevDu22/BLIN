@@ -35,8 +35,8 @@ def unpack(frame: bytes) -> tuple[dict, bytes]:
 
 
 GROUP = 32  # int8: values that share a scale
-# "wide16": float16 of numbers this many times smaller. Float16 ends at 65,504, and some models have larger numbers between their layers: a machine that
-# holds them could answer and never pass an audit. This goes as far as int8 does, and only loses where a number is too small to matter
+# "wide16": float16 of numbers this many times smaller. Float16 ends at 65,504, and the first token of a text reaches 68,457 between the last
+# layers of DeepSeek V4 Flash: the machine that holds them answered well and never passed an audit. This goes as far as int8 does, and only loses where a number is too small to matter
 WIDE = 128
 
 
