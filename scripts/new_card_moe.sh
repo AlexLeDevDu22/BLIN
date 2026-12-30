@@ -17,9 +17,9 @@ if [ ! -x $SHARD ]; then
   mkdir -p "$(dirname $SHARD)"
   curl -fsSL -o $SHARD https://github.com/AlexLeDevDu22/BLIN/releases/download/card-engine/blin-shard && chmod +x $SHARD
 fi
-if ldd $SHARD | grep -q "libcu.*not found"; then  # another CUDA than the engine's: NVIDIA's own packages have the right one
-  uv pip install -q --target .localnet/cuda nvidia-cublas==13.0.2.14 nvidia-cuda-runtime==13.0.96
-  LD_LIBRARY_PATH="$(find "$PWD/.localnet/cuda" -name 'libcu*.so*' -exec dirname {} \; | sort -u | paste -sd: -):${LD_LIBRARY_PATH:-}"; export LD_LIBRARY_PATH
+if ldd $SHARD | grep -q "lib\(cu\|nccl\).*not found"; then  # another CUDA than the engine's: NVIDIA's own packages have the right one
+  uv pip install -q --target .localnet/cuda nvidia-cublas==13.1.1.3 nvidia-cuda-runtime==13.0.96 nvidia-nccl-cu13==2.32.7
+  LD_LIBRARY_PATH="$(find "$PWD/.localnet/cuda" \( -name 'libcu*.so*' -o -name 'libnccl.so*' \) -exec dirname {} \; | sort -u | paste -sd: -):${LD_LIBRARY_PATH:-}"; export LD_LIBRARY_PATH
 fi
 if ldd $SHARD | grep "not found"; then echo "FAILED the engine misses these libraries"; exit 1; fi
 chip=$(uv run -q python -c "from blin.engines import cards; print('GPU' if cards() else 'CPU', *cards())")
