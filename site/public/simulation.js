@@ -54,15 +54,27 @@ document.fonts.ready.then(wide);
 for (let i = 0; i <= 5; i++) { const n = 10 ** i, b = make("button", {type: "button", value: n, textContent: n < 1000 ? n : `${n / 1000}k`, ariaLabel: plural(n, "person", "people"), onclick: () => { now.people = n; show(); }}); b.style.setProperty("--at", i / 5); $("ticks").append(b); }
 /** The crowd that the visitor drags over: each figure is a place on the scale, not a person; the further right, the denser. Those who ask are lit. */
 const GRIP = 44;  // pixels of the handle, as in simulation.css
+let glow = calm ? 1 : -0.05;  // how far the light has come: it walks to the chosen place
 function mass() {
-  const canvas = find("#mass canvas"), g = canvas.getContext("2d"), w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), lit = Math.log10(now.people) / 5; if (!w) return;
-  canvas.width = w * dpr; canvas.height = h * dpr; g.scale(dpr, dpr);
-  const rows = (x) => 1 + 11 * Math.max(0, (x - GRIP / 2) / (w - GRIP)) ** 1.35, high = (x) => Math.min(h * 0.6, h / rows(x));
-  for (let r = 0; r < 12; r++) for (let x = GRIP / 2 + (r % 2) * high(GRIP / 2) * 0.13; x < w - 3; x += high(x) * 0.52) {
-    if (rows(x) < r + 1) continue;
-    const tall = high(x), foot = h - r * tall, on = (x - GRIP / 2) / (w - GRIP) <= lit + 1e-6; g.fillStyle = on ? "#F0DC4E" : "#2A3548"; g.globalAlpha = on ? 1 - 0.5 * r / rows(x) : 1;
-    g.beginPath(); g.arc(x, foot - tall * 0.74, tall * 0.13, 0, 7); g.roundRect(x - tall * 0.18, foot - tall * 0.56, tall * 0.36, tall * 0.5, [tall * 0.17, tall * 0.17, tall * 0.04, tall * 0.04]); g.fill();
+  const canvas = find("#mass canvas"), g = canvas.getContext("2d"), W = canvas.clientWidth, h = canvas.clientHeight, w = $("mass").clientWidth, base = $("mass").clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), lit = Math.log10(now.people) / 5; if (!w) return;
+  if (calm) glow = lit;
+  canvas.width = W * dpr; canvas.height = h * dpr; g.scale(dpr, dpr);
+  const at = (x) => Math.max(0, (x - GRIP / 2) / (w - GRIP)), big = Math.min(104, base * 0.62), small = Math.max(15, base * 0.15);
+  const tall = (x) => small + (big - small) * (1 - Math.min(1, at(x))) ** 3.2, hill = (x) => big + (h - big - 4) * Math.min(1, Math.max(0, x - GRIP / 2) / (W - GRIP / 2)) ** 3;  // under the words, then up to the window's edge
+  const last = Math.ceil(h / (small * 0.6));
+  for (let r = last; r >= 0; r--) {  // the back rows first
+    const on = new Path2D(), off = new Path2D();
+    for (let x = GRIP / 2 + (r % 2) * tall(GRIP / 2) * 0.24; x < W + small; x += tall(x) * 0.54) {
+      const odd = Math.sin(x * 12.9898 + r * 78.233) * 43758.5453 % 1, t = tall(x) * (1 + 0.09 * odd), up = r * tall(x) * 0.6; if (r && up + t > hill(x)) continue;  // no two of the same height
+      const foot = h - up, body = at(x) <= glow + 1e-6 ? on : off;
+      body.moveTo(x + t * 0.13, foot - t * 0.8); body.arc(x, foot - t * 0.8, t * 0.13, 0, 7);
+      body.roundRect(x - t * 0.19, foot - t * 0.62, t * 0.38, t * 0.62, [t * 0.18, t * 0.18, 0, 0]);
+    }
+    const far = 0.55 * (r / last) ** 0.7, mix = (a, b) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * far))})`;
+    g.fillStyle = mix([42, 53, 72], [12, 17, 27]); g.fill(off); g.fillStyle = mix([240, 220, 78], [70, 64, 34]); g.fill(on);
+    g.lineWidth = 1; g.strokeStyle = "#070A11"; g.stroke(off); g.stroke(on);
   }
+  const x = GRIP / 2 + lit * (w - GRIP); g.fillStyle = "#F4F3EC"; g.fillRect(x - 1, h - Math.min(h, hill(x) + 14), 2, h);
 }
 $("count").onfocus = (e) => e.target.select();
 $("controls").onsubmit = (e) => { e.preventDefault(); $("count").blur(); };
@@ -189,6 +201,7 @@ const sky = find("#city canvas"), seen = (e) => { const b = e.getBoundingClientR
 let last = 0;
 function tick(t) {
   const dt = Math.min(0.25, (t - last) / 1000); last = t; if (!calm) count(dt, t);
+  const goal = Math.log10(now.people) / 5; if (!calm && glow !== goal) { glow = Math.abs(goal - glow) < 0.002 ? goal : glow + (goal - glow) * (1 - Math.exp(-dt * 7)); mass(); }
   if (seen(sky)) towers?.draw(t, calm ? 1 : dt, sky.clientWidth / 2, sky.clientHeight * 0.36);
   if (got) { if (seen($("lone-way"))) strips.lone.draw(t); if (seen($("line-way"))) strips.line.draw(t); }
   if (!calm) requestAnimationFrame(tick);
