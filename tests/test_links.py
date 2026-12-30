@@ -209,7 +209,7 @@ async def one_layer(path: Path, older="float16") -> str:
 
 
 def loud(path: Path, to: str) -> Path:
-    """The same model, whose second half has numbers that 16 bits cannot write, like the last layers of the true DeepSeek V4 Flash."""
+    """The same model, whose second half has numbers that float16 cannot write."""
     data = path.read_bytes()
     t, out = table(data, len(data)), Path(to) / path.name
     out.write_bytes(data)
