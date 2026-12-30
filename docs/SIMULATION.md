@@ -115,6 +115,8 @@ Sizes, experts and cuts come from the header of the published files ([GIANTS.md]
 |---|---:|---:|
 | A layer of DeepSeek V4 Flash at its true size on an M5, 2 to 512 words together (15 measures, [MEASURES.md](MEASURES.md) §12) | 2.9 to 111 ms | within 25 % |
 | The same, for one word | 1.4 ms | 1.8 ms |
+| The same layer on an NVIDIA T4, 8 to 128 words together ([MEASURES.md](MEASURES.md) §20) | 5.2 to 38 ms | within 15 % |
+| The same, for 512 words, as when a question is read | 151 ms | 64 ms |
 | [Lampas](https://pluralis.ai/blog/decentralized-serving-of-1t-models/): DeepSeek V4 Pro, 11 cards of 96 GB, seven countries, one person | 17.8 tokens/s | 9 |
 | [Shard](https://github.com/leyten/shard): DeepSeek V4 Flash, six RTX 5090, one person | 30 tokens/s | 22 |
 
@@ -124,7 +126,8 @@ Europe. For one person, both of these real lines are faster than what we count. 
 ## What could make it wrong
 
 - One giant has run on BLIN with its real weights, on processors without a graphics card ([MEASURES.md](MEASURES.md) §19): it says nothing of the speeds here. The testnet serves a small model.
-- We have not timed any NVIDIA card: the 70 % and 30 % are assumptions for them.
+- The only NVIDIA card that we timed is a T4, of 2018. It writes as calculated, and reads questions 2.4 times slower. If the cards above did the same, DeepSeek V4 Pro would give
+  147,000 tokens per second instead of 165,000, 7.9 times more than the same machines alone instead of 8.7; Kimi K3.1 Pro 9.4 times instead of 10.3, GLM 5.3 12.7 instead of 13.8.
 - Nothing is lost on the way here: no machine leaves, no message is late, and every connection gives 1 Gbit/s.
 - How many guesses are right is measured on our small model.
 - With long conversations, each person takes more memory, and fewer people have a place.

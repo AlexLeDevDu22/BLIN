@@ -324,7 +324,7 @@ the end of its bans, the second if it comes back at once with a new key:
   users ask half of the questions, 92 % when they ask a tenth.
 - **Honest devices lose nothing to it.** On 34 texts, whole and cut at 46 tokens (questions, documents, code, words at random, one word 400 times, line breaks, emojis,
   Chinese characters at random, Arabic, base64, zeros), the 2,040 audits of an honest GPU and of an honest processor all pass. The error in common stays under 0.20 % for
-  99 of 100 audits (limit 0.25 %), the scatter of the scores under 0.034 (limit 0.038). Not measured on an NVIDIA or an AMD card.
+  99 of 100 audits (limit 0.25 %), the scatter of the scores under 0.034 (limit 0.038). An NVIDIA card: §20. Not measured on an AMD one.
 
 What it costs a machine to keep what it had between its layers, for 16 layers of Qwen3.5-0.8B (15 places between them):
 
@@ -562,7 +562,7 @@ whether the model is cut or not.
 **Real weights** (30 December). Qwen3.5 35B, a mixture of experts of 12.2 GB (UD-Q2_K_XL), on one of GitHub's computers (x86, no graphics card): whole, then cut before its
 layers 10, 20 and 30, each part loaded alone. Over 24 passes, the scores of the words are the same to the last bit ([the run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52633004156)). To do it again: `python -m mission.ladder exact "Qwen3.5 35B" UD-Q2_K_XL`.
 
-**Not checked:** how often their guesses are right, NVIDIA cards.
+**Not checked:** how often their guesses are right.
 
 ## 13. Direct links (23 December)
 
@@ -739,6 +739,35 @@ read, and started again for nothing by anyone who copies the repository: `gh wor
   random weights could show it. They are now divided by 128 (`wide16` in `blin/wire.py`), and `tests/test_links.py` holds a model with such numbers.
 - In the same run Qwen3.5 0.8B had four lines: 164.9 tokens per second for 61 people, an answer that goes on after its machine is killed (2.08 s of silence at most), a cheater caught in 6 s.
 - Kept here, since GitHub forgets: [the report, the figures and the log](../evidence/giant-2026-12-30/).
+
+## 20. An NVIDIA card (30 December)
+
+A Tesla T4 (2018, 16 GB), lent by Google for nothing. [One notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card.ipynb) builds the engine for CUDA, computes on the card and has the processor check it, as a validator does.
+
+| | |
+|---|---:|
+| Audits of an honest card (100 questions, 15 ways to cut Qwen3.5-0.8B) | 1,500 of 1,500 pass, none in doubt |
+| Error that all the words share, 99 of 100 audits | 0.18 % at most (limit 0.40 %) |
+| Scatter of the scores, 99 of 100 audits | 0.023 at most (limit 0.038) |
+| Cheats of `tests/test_audit.py` (layers skipped, 4-bit weights, one call in five...) | all caught; 6-bit weights on several layers are in doubt, then caught the second time |
+| Cheats on the four machines of a line, drafts included | 4 of 4 caught |
+
+A layer of DeepSeek V4 Flash at its true size (3.6 GB, random weights), next to the calculation of [SIMULATION.md](SIMULATION.md):
+
+| Words computed together | Measured | Calculated |
+|---|---:|---:|
+| 1 | 0.93 ms | 1.26 ms |
+| 8 | 5.2 ms | 5.3 ms |
+| 32 | 15.5 ms | 16.7 ms |
+| 128 | 38.1 ms | 42.7 ms |
+| 256 | 77.5 ms | 52.1 ms |
+| 512 | 150.7 ms | 63.7 ms |
+
+- **To write, the calculation holds**: within 14 % from 8 to 128 words, and the card is faster than it below. **To read a long text, this card is 2.4 times slower than it.** What that changes: SIMULATION.md, "Compared with real measures".
+- **One test failed, and the test was wrong.** It wanted the very same words with and without drafts, which is true on Apple's cards only. On the T4, 2 answers of 4 part at a word whose two best choices
+  are 0.15 and 0.04 logit apart, under the 0.3 that we allow everywhere else. It now allows them there too. The corrected test has not run again on the card.
+- **Not done**: a whole giant on such cards, the limits on a mixture of experts computed by one, an AMD card, a miner with one on the testnet.
+- Kept here: [the report, the log and the times](../evidence/nvidia-t4-2026-12-30/).
 
 ## Reproduce
 

@@ -324,7 +324,7 @@ uv run python -m blin.miner --hotkey m2 --cpu --mem-mib 800 --label second-machi
 
 A miner gives BLIN half of the machine's memory by default, or the memory of its graphics card if it has its own (`--mem-mib` to choose). On a
 server with several cards, each one is a machine of its own under the same hotkey. NVIDIA cards need the CUDA toolkit, AMD ones ROCm: the build finds
-them, but we have not run it on such a card yet: [this notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card.ipynb) does, on a card that Google lends for free. A miner opens the
+them. It has run on an NVIDIA T4 ([MEASURES](docs/MEASURES.md) §20), not on an AMD card yet: [this notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card.ipynb) does it again, on a card that Google lends for free. A miner opens the
 connection itself, so it needs no open port. To run a miner on another machine, copy its hotkey from
 `.localnet/wallets/miner/hotkeys/` and point it at the chain: `BLIN_NETWORK=ws://HOST:9944`.
 

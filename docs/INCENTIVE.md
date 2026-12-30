@@ -475,8 +475,8 @@ changed gets around it; the limit on the pay does not care).
    It could also recognise our questions, which are drawn from a public list, and use the lighter weights for users only. It then loses
    more pay than it saves time, but it is not banned as long as its errors stay small: whoever wants to do harm at a loss still can.
 9. **Chips we have not measured.** The limits on small errors come from an Apple GPU, an Apple processor, and that
-   processor running the engine as it is built for a small Arm computer. On an NVIDIA or an AMD card,
-   `scripts/calibrate_audit.py` must say first that an honest one is not taken for a cheater.
+   processor running the engine as it is built for a small Arm computer. An honest NVIDIA T4 stays under them: 1,500 audits of 1,500 pass
+   ([MEASURES.md](MEASURES.md) §20). On an AMD card, `scripts/calibrate_audit.py` must say first that an honest one is not taken for a cheater.
    **A decision gives the auditor one word to check**, not 32, on the last machine of a line. Its layers are checked on the
    whole text like the others, and its other work is in the same draw.
 10. **The demo numbers in §3 are a model** of `docker/compose.yml`, where devices sleep instead of

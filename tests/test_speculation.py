@@ -2,8 +2,8 @@
 time writes. Through the router and the loop of the devices, greedy and with a temperature, one request and several at
 once, with audits that replay it all.
 
-One request at a time on a GPU, the answers are the same, token for token. A computation is rounded differently for one
-token and for four (on a CPU), or for one request and for four (everywhere): two tokens that are nearly as likely may
+One request at a time on an Apple GPU, the answers are the same, token for token. A computation is rounded differently for one
+token and for four (on a CPU, on an NVIDIA card), or for one request and for four (everywhere): two tokens that are nearly as likely may
 swap, as they do between two chips, and the texts part there.
 
     uv run python tests/test_speculation.py [--gpu-layers 0]     exit code 0 = pass
@@ -83,6 +83,7 @@ async def main():
     ap.add_argument("--gpu-layers", type=int, default=99 if cards() else 0)
     ap.add_argument("--prompts", type=int, default=4)
     a = ap.parse_args()
+    exact = a.gpu_layers > 0 and all(c.kind == "metal" for c in cards())
     gguf, router = gguf_path(MODEL, "Q8_0"), Router(MODEL, slots=SLOTS)
     router.max_ctx = CTX_PER_SEQ
     holders, tasks, loop, shared = {}, [], asyncio.get_running_loop(), collections.Counter()
@@ -116,7 +117,7 @@ async def main():
         together = await asyncio.gather(*(ask(p, t, log) for p, log in zip(prompts, logs[2])))
         for name, res, log in (("one after the other", spec, logs[1]), ("all at once", together, logs[2])):
             why = [w for x in zip(res, log, plain, logs[0]) if (w := compare(*x, t))]
-            ok = not why or (a.gpu_layers == 0 or res is together) and all(float(w.split(", ")[-1].split()[0]) < TIE for w in why if "apart" in w)
+            ok = not why or (not exact or res is together) and all(float(w.split(", ")[-1].split()[0]) < TIE for w in why if "apart" in w)
             check(ok, f"temperature {t}, {name}: {len(res) - len(why)} of {len(res)} answers are those of a line without drafts"
                       f"{'; ' + '; '.join(why) if why else ''}; {sum(r['tokens_per_pass'] or 1 for r in res) / len(res):.2f} tokens per pass")
 

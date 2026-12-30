@@ -1,0 +1,278 @@
+--- the tools to build with
+The following NEW packages will be installed:
+  ninja-build
+The following packages will be upgraded:
+  curl libcurl3t64-gnutls libcurl4-openssl-dev libcurl4t64
+4 upgraded, 1 newly installed, 0 to remove and 69 not upgraded.
+Need to get 1,484 kB of archives.
+After this operation, 364 kB of additional disk space will be used.
+Get:1 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libcurl4-openssl-dev amd64 8.5.0-2ubuntu10.18 [447 kB]
+Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 curl amd64 8.5.0-2ubuntu10.18 [226 kB]
+Get:3 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libcurl4t64 amd64 8.5.0-2ubuntu10.18 [345 kB]
+Get:4 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libcurl3t64-gnutls amd64 8.5.0-2ubuntu10.18 [337 kB]
+Get:5 http://archive.ubuntu.com/ubuntu noble/universe amd64 ninja-build amd64 1.11.1-2 [129 kB]
+Fetched 1,484 kB in 0s (11.5 MB/s)
+(Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 92808 files and directories currently installed.)
+Preparing to unpack .../libcurl4-openssl-dev_8.5.0-2ubuntu10.18_amd64.deb ...
+Unpacking libcurl4-openssl-dev:amd64 (8.5.0-2ubuntu10.18) over (8.5.0-2ubuntu10.16) ...
+Preparing to unpack .../curl_8.5.0-2ubuntu10.18_amd64.deb ...
+Unpacking curl (8.5.0-2ubuntu10.18) over (8.5.0-2ubuntu10.16) ...
+Preparing to unpack .../libcurl4t64_8.5.0-2ubuntu10.18_amd64.deb ...
+Unpacking libcurl4t64:amd64 (8.5.0-2ubuntu10.18) over (8.5.0-2ubuntu10.16) ...
+Preparing to unpack .../libcurl3t64-gnutls_8.5.0-2ubuntu10.18_amd64.deb ...
+Unpacking libcurl3t64-gnutls:amd64 (8.5.0-2ubuntu10.18) over (8.5.0-2ubuntu10.16) ...
+Selecting previously unselected package ninja-build.
+Preparing to unpack .../ninja-build_1.11.1-2_amd64.deb ...
+Unpacking ninja-build (1.11.1-2) ...
+Setting up libcurl4t64:amd64 (8.5.0-2ubuntu10.18) ...
+Setting up libcurl3t64-gnutls:amd64 (8.5.0-2ubuntu10.18) ...
+Setting up ninja-build (1.11.1-2) ...
+Setting up libcurl4-openssl-dev:amd64 (8.5.0-2ubuntu10.18) ...
+Setting up curl (8.5.0-2ubuntu10.18) ...
+Processing triggers for man-db (2.12.0-4build2) ...
+Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
+/sbin/ldconfig.real: /usr/local/lib/libtbbbind_2_5.so.3 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtbb.so.12 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtbbbind.so.3 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtbbmalloc.so.2 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libur_adapter_level_zero_v2.so.0 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libumf.so.1 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libhwloc.so.15 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtbbmalloc_proxy.so.2 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libur_adapter_level_zero.so.0 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtbbbind_2_0.so.3 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libur_adapter_opencl.so.0 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtcm.so.1 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libur_loader.so.0 is not a symbolic link
+
+/sbin/ldconfig.real: /usr/local/lib/libtcm_debug.so.1 is not a symbolic link
+
+
+--- the engine is built
+[195/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-q8_0-q8_0-dkq128-dv128.cu.o
+[196/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-q8_0-q8_0-dkq320-dv256.cu.o
+[197/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-q8_0-q8_0-dkq576-dv512.cu.o
+[198/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-q8_0-q8_0-dkq512-dv512.cu.o
+[199/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-q8_0-q8_0-dkq96-dv96.cu.o
+[200/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-tile-instance-q8_0-q8_0-dkq64-dv64.cu.o
+[201/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-bf16-bf16.cu.o
+[202/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_12_cxx.cxx.o
+[203/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_11_cxx.cxx.o
+[204/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_10_cxx.cxx.o
+[205/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_9_cxx.cxx.o
+[206/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_8_cxx.cxx.o
+[207/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_7_cxx.cxx.o
+[208/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_6_cxx.cxx.o
+[209/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_5_cxx.cxx.o
+[210/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_4_cxx.cxx.o
+[211/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_3_cxx.cxx.o
+[212/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_2_cxx.cxx.o
+[213/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_1_cxx.cxx.o
+[214/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/Unity/unity_0_cxx.cxx.o
+[215/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama.cpp.o
+[216/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-adapter.cpp.o
+[217/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-arch.cpp.o
+[218/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-batch.cpp.o
+[219/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-chat.cpp.o
+[220/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-context.cpp.o
+[221/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-cparams.cpp.o
+[222/253] Building CUDA object llama.cpp/ggml/src/ggml-cuda/CMakeFiles/ggml-cuda.dir/template-instances/fattn-vec-instance-f8_e4m3-f8_e4m3.cu.o
+[223/253] Linking CXX static library llama.cpp/ggml/src/ggml-cuda/libggml-cuda.a
+[224/253] Linking CXX static library llama.cpp/ggml/src/libggml.a
+[225/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-grammar.cpp.o
+[226/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-hparams.cpp.o
+[227/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-impl.cpp.o
+[228/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-io.cpp.o
+[229/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-graph.cpp.o
+[230/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-iswa.cpp.o
+[231/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa.cpp.o
+[232/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache.cpp.o
+[233/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsa-iswa.cpp.o
+[234/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-msa.cpp.o
+[235/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory.cpp.o
+[236/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-kv-cache-dsv4.cpp.o
+[237/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid.cpp.o
+[238/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-moe-cache.cpp.o
+[239/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-iswa.cpp.o
+[240/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-hybrid-idx.cpp.o
+[241/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-mmap.cpp.o
+[242/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-memory-recurrent.cpp.o
+[243/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model-saver.cpp.o
+[244/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model-loader.cpp.o
+[245/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-model.cpp.o
+[246/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-sampler.cpp.o
+[247/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-quant.cpp.o
+[248/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/llama-vocab.cpp.o
+[249/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/unicode-data.cpp.o
+[250/253] Building CXX object llama.cpp/src/CMakeFiles/llama.dir/unicode.cpp.o
+[251/253] Linking CXX static library llama.cpp/src/libllama.a
+[252/253] Linking CXX static library libblin-engine.a
+[253/253] Linking CXX executable blin-shard
+-rwxr-xr-x 1 root root 65031432 Dec 30 12:01 engines/llamacpp/build/blin-shard
+
+--- the Python packages
+
+--- the graphics cards that the engine sees
+Card(name='Tesla T4', kind='cuda', mib=14807.8125, shared=False)
+
+--- the small model is there
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+--- honest work on the card passes the checks made on the processor, and cheats are caught
+ok   honest first shard: pass (48 calls match: hidden states within 1.98% (median), 3.36% at worst)
+ok   honest middle shard: pass (48 calls match: hidden states within 1.50% (median), 1.77% at worst)
+ok   honest last shard + output head: pass (32 words match: logits within 0.12 (median), 0.24 at worst)
+ok   middle shard skips its layers: caught (position 0: hidden states differ by 78.9% (tolerance 30%))
+ok   first shard sends noise: caught (position 0: hidden states differ by 1682.5% (tolerance 30%))
+ok   last shard invents its answer: caught (position 39: top token 12.97 logit below the best, logits off by up to 14.22, a word left out 7.65 above the last)
+ok   last shard runs 4-bit weights: caught (position 24: top token 0.00 logit below the best, logits off by up to 3.46)
+ok   last shard looks for its words in a quarter of the vocabulary: caught (position 46: top token 0.00 logit below the best, logits off by up to 0.17, a word left out 4.14 above the last)
+ok   first shard runs 5-bit weights: caught (hidden states differ by more than 8% in 47 of 48 calls)
+ok   first shard runs 6-bit weights: doubt (hidden states off by 5.67% (median), 1.54% of it the same way everywhere (tolerance 0.90%), like lighter weights)
+ok   middle shard runs 6-bit weights: doubt (hidden states off by 4.43% (median), 1.33% of it the same way everywhere (tolerance 0.90%), like lighter weights)
+ok   last shard runs 6-bit weights: doubt (logits scattered by 0.144 around the right ones (tolerance 0.069), like lighter weights)
+ok   a device with a single layer runs 4-bit weights: caught (hidden states differ by more than 8% in 17 of 48 calls)
+ok   a device with a single layer runs 6-bit weights: caught (hidden states off by 1.93% (median), 0.54% of it the same way everywhere (tolerance 0.25%), like lighter weights)
+ok   honest device with a single layer: pass (48 calls match: hidden states within 0.23% (median), 0.41% at worst)
+ok   a first shard that lets the next one do its work: caught (position 0: hidden states differ by 1697.5% (tolerance 30%))
+ok   the next one, whose answers do not follow from what it was sent: caught (position 0: hidden states differ by 100.5% (tolerance 30%))
+ok   honest shard 1, '\n' a hundred times: pass (2 calls match: hidden states within 2.54% (median), 2.63% at worst)
+ok   honest shard 2, '\n' a hundred times: pass (2 calls match: hidden states within 1.41% (median), 1.41% at worst)
+ok   honest shard 3, '\n' a hundred times: pass (2 words match: logits within 0.10 (median), 0.13 at worst)
+ok   honest shard 1, ' the' a hundred times: pass (2 calls match: hidden states within 2.08% (median), 2.11% at worst)
+ok   honest shard 2, ' the' a hundred times: pass (2 calls match: hidden states within 1.46% (median), 1.50% at worst)
+ok   honest shard 3, ' the' a hundred times: pass (2 words match: logits within 0.13 (median), 0.16 at worst)
+ok   honest shard 1, ' time after' a hundred times: pass (2 calls match: hidden states within 1.94% (median), 2.01% at worst)
+ok   honest shard 2, ' time after' a hundred times: pass (2 calls match: hidden states within 1.19% (median), 1.26% at worst)
+ok   honest shard 3, ' time after' a hundred times: pass (2 words match: logits within 0.14 (median), 0.17 at worst)
+ok   a long text, honest: pass (1 calls match: hidden states within 1.29% (median), 1.29% at worst)
+ok   a long text, of which the device holds the last 256 tokens: caught (hidden states differ by more than 8% in 1 of 1 calls)
+ok   6-bit weights, less the shift they are known to give: caught (hidden states off by 1.76% (median), 0.52% of it the same way everywhere (tolerance 0.25%), like lighter weights)
+ok   honest, one odd token: pass (48 calls match: hidden states within 1.51% (median), 12.16% at worst)
+ok   cheats on one call in five: caught (hidden states differ by more than 8% in 10 of 48 calls)
+ok   cheats on a single call, for good: caught (position 28: hidden states differ by 50.0% (tolerance 30%))
+ok   a lone call, off by 15 %: caught (hidden states differ by more than 8% in 1 of 1 calls)
+
+--- drafts change no answer
+  FAIL  temperature 0.0, one after the other: 2 of 4 answers are those of a line without drafts; token 7, 0.15 logit apart; token 31, 0.04 logit apart; 5.00 tokens per pass
+  PASS  temperature 0.0, all at once: 2 of 4 answers are those of a line without drafts; token 34, 0.00 logit apart; token 31, 0.04 logit apart; 4.15 tokens per pass
+        requests computed together: {1: 576, 2: 106}
+  PASS  temperature 0.8, one after the other: 4 of 4 answers are those of a line without drafts; 4.67 tokens per pass
+  PASS  temperature 0.8, all at once: 3 of 4 answers are those of a line without drafts; token 2, 0.13 logit apart; 4.49 tokens per pass
+        requests computed together: {1: 523, 2: 73, 3: 25}
+  PASS  the devices compute several requests together
+  PASS  a round of drafts that costs too much is the last one
+  PASS  the work of every device is recorded, for 63 tokens
+  PASS  audit of layers 0-7, tokens taken back included: 12 calls match: hidden states within 1.98% (median), 2.88% at worst
+  PASS  audit of layers 7-8, tokens taken back included: 12 calls match: hidden states within 0.95% (median), 1.00% at worst
+  PASS  audit of layers 8-15, tokens taken back included: 12 calls match: hidden states within 1.78% (median), 1.93% at worst
+  PASS  audit of layers 15-24, tokens taken back included: 32 words match: logits within 0.15 (median), 0.27 at worst
+  PASS  conversation, question 1: 0 of 38 tokens not read again, the same answer
+  PASS  only what was not said yet is read
+  PASS  conversation, question 2: 101 of 125 tokens not read again, the same answer but for a tie: token 11, 0.05 logit apart
+  PASS  only what was not said yet is read
+  PASS  audit of layers 0-7, from what it held: 31 calls match: hidden states within 1.78% (median), 2.56% at worst
+  PASS  audit of layers 7-8, from what it held: 31 calls match: hidden states within 0.84% (median), 1.01% at worst
+  PASS  audit of layers 8-15, from what it held: 31 calls match: hidden states within 1.38% (median), 1.67% at worst
+  PASS  audit of layers 15-24, from what it held: 32 words match: logits within 0.10 (median), 0.17 at worst
+  PASS  conversation, question 3: 188 of 211 tokens not read again, the same answer but for a tie: token 41, 0.09 logit apart
+  PASS  only what was not said yet is read
+  PASS  conversation, question 4: 274 of 304 tokens not read again, the same answer but for a tie: token 59, 0.05 logit apart
+  PASS  only what was not said yet is read
+  PASS  audit of layers 0-7, from what it held: 33 calls match: hidden states within 1.74% (median), 2.19% at worst
+  PASS  audit of layers 7-8, from what it held: 33 calls match: hidden states within 0.83% (median), 0.95% at worst
+  PASS  audit of layers 8-15, from what it held: 33 calls match: hidden states within 1.42% (median), 1.76% at worst
+  PASS  audit of layers 15-24, from what it held: 32 words match: logits within 0.11 (median), 0.16 at worst
+  PASS  layers 0-7 cheats: position 0: hidden states differ by 1557.6% (tolerance 30%)
+  PASS  layers 7-8 cheats: position 0: hidden states differ by 52.1% (tolerance 30%)
+  PASS  layers 8-15 cheats: position 0: hidden states differ by 72.2% (tolerance 30%)
+  PASS  layers 15-24 cheats: position 70: top token 15.36 logit below the best, logits off by up to 15.72, a word left out 8.02 above the last
+
+1 FAILED
+
+--- how far honest work is from the limits
+[transformers] PyTorch was not found. Models won't be available and only tokenizers, configuration and file/data utilities can be used.
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+100 questions, 5349 tokens
+
+| Device | Layers | Passes | In doubt | Caught | What gives it away, 1 % / half / 99 % of the audits | Limit |
+|---|---|---:|---:|---:|---|---:|
+| honest, GPU | [0, 1) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00% | 0.25% |
+| honest, GPU | [0, 8) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.00% | 0.25%, 0.40% |
+| honest, GPU | [0, 16) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.10% | 0.25%, 0.40% |
+| honest, GPU | [0, 23) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.12% | 0.25%, 0.40% |
+| honest, GPU | [1, 3) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.00% | 0.25%, 0.40% |
+| honest, GPU | [1, 23) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.11% | 0.25%, 0.40% |
+| honest, GPU | [4, 20) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.14% | 0.25%, 0.40% |
+| honest, GPU | [8, 9) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00% | 0.25% |
+| honest, GPU | [8, 16) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.06% | 0.25%, 0.40% |
+| honest, GPU | [22, 23) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00% | 0.25% |
+| honest, GPU | [23, 24) | 100 | 0 | 0 | 0.016 / 0.018 / 0.023 | 0.038 |
+| honest, GPU | [20, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.016 / 0.018 / 0.022, 0.00% / 0.00% / 0.00% | 0.25%, 0.038, 0.40% |
+| honest, GPU | [16, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.016 / 0.019 / 0.020, 0.00% / 0.00% / 0.00% | 0.25%, 0.038, 0.40% |
+| honest, GPU | [8, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.016 / 0.020 / 0.020, 0.00% / 0.00% / 0.07% | 0.25%, 0.038, 0.40% |
+| honest, GPU | [0, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.016 / 0.018 / 0.020, 0.00% / 0.00% / 0.18% | 0.25%, 0.038, 0.40% |
+| **honest, GPU** | all | 100.0% | 0.0% | 0.0% | 403 s | |
+| honest, CPU | [0, 1) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00% | 0.25% |
+| honest, CPU | [0, 8) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.03% | 0.25%, 0.40% |
+| honest, CPU | [0, 16) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.14% | 0.25%, 0.40% |
+| honest, CPU | [0, 23) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.20% | 0.25%, 0.40% |
+| honest, CPU | [1, 3) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.00% | 0.25%, 0.40% |
+| honest, CPU | [1, 23) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.08% | 0.25%, 0.40% |
+| honest, CPU | [4, 20) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.02% | 0.25%, 0.40% |
+| honest, CPU | [8, 9) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00% | 0.25% |
+| honest, CPU | [8, 16) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.00% / 0.00% / 0.00% | 0.25%, 0.40% |
+| honest, CPU | [22, 23) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00% | 0.25% |
+| honest, CPU | [23, 24) | 100 | 0 | 0 | 0.000 / 0.000 / 0.000 | 0.038 |
+| honest, CPU | [20, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.000 / 0.000 / 0.000, 0.00% / 0.00% / 0.00% | 0.25%, 0.038, 0.40% |
+| honest, CPU | [16, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.000 / 0.000 / 0.000, 0.00% / 0.00% / 0.00% | 0.25%, 0.038, 0.40% |
+| honest, CPU | [8, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.000 / 0.000 / 0.000, 0.00% / 0.00% / 0.00% | 0.25%, 0.038, 0.40% |
+| honest, CPU | [0, 24) | 100 | 0 | 0 | 0.00% / 0.00% / 0.00%, 0.000 / 0.000 / 0.000, 0.00% / 0.00% / 0.10% | 0.25%, 0.038, 0.40% |
+| **honest, CPU** | all | 100.0% | 0.0% | 0.0% | 3040 s | |
+
+--- layers of the giants at their true size, without their weights
+CMAKE_BUILD_TYPE=Release
+kimi-k3.1-pro: 1560 GB, 2900 tensors, header 3.2 MB
+deepseek-v4-pro: 865 GB, 1986 tensors, header 2.5 MB
+deepseek-v4-flash: 160 GB, 1402 tensors, header 2.4 MB
+glm-5.3: 803 GB, 1811 tensors, header 3.0 MB
+deepseek-v4.1-flash: 507 GB, 1043 tensors, header 2.9 MB
+mistral-5-flash: 233 GB, 1348 tensors, header 5.0 MB
+
+--- how long a layer of DeepSeek V4 Flash takes
+round 1 of 2 done
+round 2 of 2 done
+   1 tokens:    0.934 ms per layer (0.934 per token)
+   2 tokens:    1.406 ms per layer (0.703 per token)
+   3 tokens:    1.869 ms per layer (0.623 per token)
+   4 tokens:    2.321 ms per layer (0.580 per token)
+   5 tokens:    2.719 ms per layer (0.544 per token)
+   6 tokens:    3.227 ms per layer (0.538 per token)
+   7 tokens:    3.740 ms per layer (0.534 per token)
+   8 tokens:    5.226 ms per layer (0.653 per token)
+   9 tokens:    5.645 ms per layer (0.627 per token)
+  13 tokens:    7.616 ms per layer (0.586 per token)
+  17 tokens:    9.150 ms per layer (0.538 per token)
+  32 tokens:   15.472 ms per layer (0.483 per token)
+  64 tokens:   24.983 ms per layer (0.390 per token)
+ 128 tokens:   38.122 ms per layer (0.298 per token)
+ 256 tokens:   77.492 ms per layer (0.303 per token)
+ 512 tokens:  150.657 ms per layer (0.294 per token)
+a pass, whatever it carries: {1: 1.163, 512: 1.163} ms
+one layer, several sequences at once: {'2x1': 1.4065, '2x2': 2.3725, '2x3': 3.3775, '2x4': 5.216, '2x5': 6.479, '2x7': 8.379, '2x9': 10.0185, '3x1': 1.912, '3x2': 3.4215, '3x3': 5.933, '3x4': 7.228, '3x5': 8.4195, '3x7': 11.133, '3x9': 13.9935, '4x1': 2.4355, '4x2': 5.5035, '4x3': 7.0015, '4x4': 9.2815, '4x5': 11.183, '4x7': 14.494, '4x9': 17.396, '6x1': 3.4705, '6x2': 7.286, '6x3': 9.965, '6x4': 12.4575, '6x5': 15.0555, '6x7': 19.608, '6x9': 22.564, '8x1': 5.715, '8x2': 9.5415, '8x3': 12.349, '8x4': 15.5465, '8x5': 18.7445, '8x7': 23.095, '8x9': 28.3075, '16x1': 9.524, '16x3': 20.8405, '32x1': 16.0335, '32x3': 33.833, '64x1': 26.041, '64x3': 58.0705} 
+head for 1, 2... tokens: {1: 3.872, 2: 3.388, 3: 3.351, 4: 3.633, 5: 3.508, 8: 4.692, 9: 4.43, 12: 4.876, 16: 5.158, 17: 5.549, 48: 12.86, 96: 43.459, 192: 105.581} 
+a draft, for 1, 2... sequences: {1: 2.492, 2: 3.603, 3: 4.863, 4: 6.268, 6: 8.612, 8: 11.477, 16: 19.969, 32: 34.502, 64: 59.569}
+written to /root/BLIN/blin/calibration/new_card.json
+

@@ -164,6 +164,7 @@ const v4 = {{active: 13e9, chosen: [6, 256], layers: 43, state: 0.1126, pieces: 
 // a layer of 3.569 GB, of which a word reads 0.227, on an M5: 166 GB/s seen for one word, 4.2 TFLOPS
 const x = (3.569 - 0.227) / (1 - 6 / 256), one = {{active: 13e9 / 43, chosen: [6, 256], experts: x, rest: 0.227 - x * 6 / 256}};
 out.m5 = Object.fromEntries({json.dumps([int(n) for n in json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]])}.map((n) => [n, takes(one, {{gbs: 166 / 0.7, tf: 4.2}}, n)]));
+out.t4 = Object.fromEntries([8, 9, 13, 17, 32, 64, 128, 512].map((n) => [n, takes(one, {{gbs: 320, tf: 8.1}}, n)]));  // 320 GB/s, 8.1 TFLOPS: NVIDIA's figures
 out.lampas = line(AIS.deepseek, many({{gpu: 11}}), {{ms: 12.6, gbit: 1}}, 1).each; out.shard = line(v4, many({{gaming: 6}}), {{ms: 10, gbit: 1}}, 1).each;
 out.router = Object.entries(AIS).flatMap(([k, ai]) => [1, 100, 10000, 100000].map((people) => {{ const r = router(ai, people), crew = Array(r.n).fill(KINDS[r.kind]), net = network(ai, crew, people); return {{k, people, r, name: KINDS[r.kind].name, reads: reads(ai, 1), net, alone: apart(ai, crew, net.lines, people)}}; }}));
 out.gap = ["deepseek", "glm", "kimi"].flatMap((k) => {{ const r = router(AIS[k], 10000), crew = Array(r.n).fill(KINDS[r.kind]); return [1, 16, r.people].map((people) => ({{k, people, with: network(AIS[k], crew, people).total, alone: apart(AIS[k], crew, 1, people)}})); }});
@@ -227,6 +228,8 @@ def test_simulation():
     assert all(f"<b>{float(f'{v:.3g}'):,.0f}</b>" in home for v in (r["alone"], r["net"]["total"]))
     timed = json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]
     assert all(abs(SPEED["m5"][n] / ms - 1) < 0.25 for n, ms in timed.items() if n != "1") and f"| {timed['1']:.1f} ms | {SPEED['m5']['1']:.1f} ms |" in doc
+    t4 = json.loads((ROOT / "evidence/nvidia-t4-2026-12-30/layer-times.json").read_text())["layer_ms"]
+    assert all(abs(ms / t4[n] - 1) < 0.15 for n, ms in SPEED["t4"].items() if n != "512") and f"| {t4['512']:.0f} ms | {SPEED['t4']['512']:.0f} ms |" in doc
     assert f"| 17.8 tokens/s | {SPEED['lampas']:.0f} |" in doc and f"| 30 tokens/s | {SPEED['shard']:.0f} |" in doc
     page = (SITE / "simulation/index.html").read_text()
     assert "Calculated, not measured: no AI runs on this page." in page and 'href="/speed.js"' in page and 'href="/giants.js"' in page
