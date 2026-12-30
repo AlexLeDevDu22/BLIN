@@ -117,7 +117,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for _ in $(seq 180); do gh run download ${{ github.run_id }} -n door -D door 2>/dev/null && break; sleep 5; done
+          for _ in $(seq 400); do gh run download ${{ github.run_id }} -n door -D door 2>/dev/null && break; sleep 5; done
           at=$(cat door/pilot)
           cp mission/start.sh key/
           BLIN_LABEL="computer ${{ matrix.n }}" BLIN_AT=$at sh key/start.sh "$(cat door/code)" & me=$!
