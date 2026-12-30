@@ -17,7 +17,7 @@ from scripts.giants import giants  # noqa: E402
 SITE = ROOT / "site/public"
 PAGE = (SITE / "index.html").read_text().replace("&nbsp;", " ")
 GIANTS = (ROOT / "docs/GIANTS.md").read_text()
-MEASURES = (ROOT / "docs/MEASURES.md").read_text()
+MEASURES = re.sub(" +", " ", (ROOT / "docs/MEASURES.md").read_text())  # an editor may align the columns of the tables
 WORLD = json.loads((ROOT / "docs/perf/world.json").read_text())
 M = json.loads(subprocess.run(["node", "--input-type=module", "-e", f"""
 import {{LAND}} from "{ROOT}/site/public/land.js";

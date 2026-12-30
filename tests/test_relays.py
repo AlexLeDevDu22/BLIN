@@ -25,7 +25,7 @@ from blin import common, miner, relays, worker
 from blin.engines import model_profile
 from blin.planner import CTX_PER_SEQ
 from blin.relays import ROOM, Relays, Report, place, price
-from blin.validator import SR25519, Validator
+from blin.validator import SR25519, Score, Validator
 from blin.weights import gguf_path
 from giants import giants
 
@@ -55,7 +55,7 @@ def rules():
 
     class Fake:
         a, url, prof = Namespace(model="a", demo=False), "main", big
-        known = staticmethod(lambda hk: scores.setdefault(hk, Namespace(work=0.0, banned=False)))
+        known = staticmethod(lambda hk: scores.setdefault(hk, type("Known", (Score,), {"banned": False})()))
         event, ban, bans, phones = staticmethod(lambda *a: None), staticmethod(lambda *a: bans.append(a)), staticmethod(dict), {}
         standing = staticmethod(lambda: {"url": "main", **net(1, 1000)})
 

@@ -23,7 +23,9 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import blin.api
 import blin.audit
 import blin.planner
+import blin.paydays
 import blin.router
+import blin.second
 import blin.validator
 from blin import common, worker
 from blin.audit import RNG
@@ -389,7 +391,7 @@ async def come_back():
 
     async def chain(_):  # it wrote weights 60 blocks ago
         metagraph = type("Metagraph", (list,), {"block": 1000, "owner_hotkey": "owner"})
-        return metagraph([Namespace(hotkey="me", uid=3, incentive=0.0, last_update=940, validator_permit=True)]), {3: {5: 1.0}}
+        return metagraph([Namespace(hotkey="me", uid=3, incentive=0.0, last_update=940, validator_permit=True)]), {3: {5: 1.0}}, None
     again.hotkey, again.netuid, again.chain, again.weights_block = "me", 7, chain, None
     await again.refresh()
     assert again.weights_block == 940, "short epochs until the chain takes weights again: the scores forget the past in minutes"
@@ -481,7 +483,7 @@ def every_parameter_is_the_one_of_the_code():
     code, checked = (ROOT / "blin/validator.py").read_text(), 0
     for names, value, _ in table("Parameters"):
         said = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", re.sub(r"(?<=\d)[ ,](?=\d{3}\b)", "", value))]
-        have = {n: next(getattr(m, n) for m in (blin.validator, blin.router, blin.audit, blin.planner, blin.api, blin.links, blin.relays) if hasattr(m, n))
+        have = {n: next(getattr(m, n) for m in (blin.validator, blin.router, blin.audit, blin.planner, blin.api, blin.links, blin.relays, blin.paydays, blin.second) if hasattr(m, n))
                 for n in re.findall(r"`([A-Z][A-Z_0-9]+)`", names + value)}
         have |= {n: float(x[1]) for n in re.findall(r"`(--[a-z-]+)`", names) if (x := re.search(f'"{n}".*default=([0-9.]+)', code))}
         for name, x in have.items():

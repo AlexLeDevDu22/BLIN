@@ -46,11 +46,12 @@ from starlette.requests import HTTPConnection
 from blin import api, common, devices
 from blin.audit import RNG, Auditor
 from blin.engines import MAX_DRAFT, crossing, model_profile
+from blin.paydays import TURN, Paydays
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, knock, locate
 from blin.relays import CALM, MOVED, SHARE, Relays, Report
 from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
-from blin.second import Records, pack_work
+from blin.second import Records, answers, blind, pack_work, question, unpack_work
 from blin.timing import Timing
 from blin.weights import gguf_path, pinned, title
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
@@ -80,7 +81,7 @@ JOINS_PER_HOUR = 20  # phones registered on chain at the subnet's expense, at mo
 CURVE = [1, 2, 3, 4, 6, 8, 12, 16, 24]  # questions asked at once when measuring how the network takes load
 CURVE_TOKENS = 32
 ED25519, SR25519 = 0, 1  # signature schemes of the hotkeys
-KEPT = "name", "device", "score", "audits_ok", "audits_failed", "streak", "banned_until", "drops", "wait_until", "measured", "right", "right_at"
+KEPT = "name", "device", "score", "audits_ok", "audits_failed", "streak", "banned_until", "drops", "wait_until", "measured", "right", "right_at", "made", "due"
 STATIC = Path(__file__).parent / "static"
 FRESH = {"Cache-Control": "no-cache"}  # or a browser keeps an old version
 # validation traffic: random task and topic, sampled with a fresh seed. Short questions people ask, in matched languages:
@@ -110,6 +111,8 @@ class Score:
     released: float = 0.0  # part of `earned` cleared by a passed audit (or wiped by a failed one)
     work: float = 0.0  # layers x tokens released since the last epoch: what the score counts
     score: float = 0.0  # moving average of work per second
+    made: float = 0.0  # layers x tokens released in this turn of the paydays (blin/paydays.py), which the next one pays
+    due: float = 0.0  # and in the turn before: what this one pays
     audits_ok: int = 0
     audits_failed: int = 0
     streak: int = 0  # audits passed since joining or since the last failure
@@ -137,6 +140,12 @@ class Score:
 
     def left(self) -> float:
         return self.right * math.exp((self.right_at - time.time()) / WEEK_S)
+
+    def release(self, work: float):
+        self.work, self.made = self.work + work, self.made + work
+
+    def wipe(self):
+        self.released, self.score, self.work, self.made, self.due, self.sample, self.right = self.earned, 0.0, 0.0, 0.0, 0.0, None, 0.0
 
     def add_right(self, tokens: float):
         self.right, self.right_at = max(self.left() + tokens, 0.0), time.time()
@@ -172,6 +181,8 @@ class Validator:
     leaving = frozenset()
     away: dict[str, tuple] = {}  # Worker.id -> a machine that vanished while it served, until when its line waits
     saved = None  # what save_lines wrote last
+    proof = None  # what the last replay found, for the validators that have to find it as well (blin/second.py)
+    epoch_no = None  # of the chain. None: it shows the weights at once, and there are no paydays
 
     def __init__(self, a):
         self.a = a
@@ -223,6 +234,7 @@ class Validator:
         # what miners have earned and proved, and their bans, outlive a restart; what waits for an audit does not
         self.scores_file = None if a.demo else common.ROOT / ".localnet" / f"scores-{self.netuid}{mine}.json"
         self.load()
+        self.paydays = Paydays(self.scores_file and self.scores_file.with_name(self.scores_file.name.replace("scores", "paydays")))
         self.joining: dict[str, asyncio.Task] = {}
         self.joins, self.limits = deque(maxlen=JOINS_PER_HOUR), api.Limits()
         self.secret = secrets.token_bytes(32)  # seals the keys of the miners, which last an hour
@@ -258,8 +270,8 @@ class Validator:
 
     async def refresh(self):
         async def read(c):
-            return await c.subnets.metagraph(netuid=self.netuid), await c.weights.weights(self.netuid)
-        mg, rows = await self.chain(read)
+            return await c.subnets.metagraph(netuid=self.netuid), await c.weights.weights(self.netuid), await common.epoch_no(c, self.netuid)
+        mg, rows, self.epoch_no = await self.chain(read)
         self.block = mg.block
         self.uids = {n.hotkey: n.uid for n in mg}
         self.incentive = {n.uid: round(n.incentive, 4) for n in mg}
@@ -272,6 +284,16 @@ class Validator:
             s.uid = self.uids.get(hk)
         for w in self.router.workers:
             w.uid = self.number(w.id)
+        self.new_turn()
+
+    def new_turn(self):
+        """At the first epoch of a turn: what was done in the last one is what is due in this one, and the wheel is drawn."""
+        if self.epoch_no is None or self.reports or self.paydays.turn == self.epoch_no // TURN:
+            return
+        for s in self.scores.values():
+            s.due, s.made = s.made, 0.0
+        self.paydays.draw(self.epoch_no, {hk: s.due for hk, s in self.scores.items()})
+        self.save()
 
     async def serve_endpoint(self):
         ip = self.a.external_ip or common.local_ip()
@@ -350,8 +372,10 @@ class Validator:
         if self.reports:  # the main validator writes the weights, for the work of all the relays
             self.weights_block = self.block
             return
-        weights = {s.uid: s.score for s in self.scores.values()
-                   if s.uid is not None and s.uid != self.my_uid and s.score > 1e-3}
+        worth = {hk: s.score for hk, s in self.scores.items() if s.score > 1e-3}
+        if self.epoch_no is not None and (days := self.paydays.now(self.epoch_no)):
+            worth = {hk: s.due * days.get(hk, 0.0) for hk, s in self.scores.items()}
+        weights = {uid: x for hk, x in worth.items() if x > 0 and (uid := self.scores[hk].uid) is not None and uid != self.my_uid}
         burn = not weights and self.owner_uid is not None  # or the last ones would go on paying who left
         if burn:
             weights = {self.owner_uid: 1.0}
@@ -554,8 +578,8 @@ class Validator:
         s = self.known(hotkey)
         if until <= s.banned_until:
             return
-        s.banned_until, s.audits_failed, s.streak, s.released = until, max(s.audits_failed, failed), 0, s.earned
-        s.score, s.work, s.sample, s.right = 0.0, 0.0, None, 0.0
+        s.banned_until, s.audits_failed, s.streak = until, max(s.audits_failed, failed), 0
+        s.wipe()
         for w in self.router.workers:
             if w.hotkey == hotkey:
                 w.role = "banned"
@@ -1221,9 +1245,14 @@ class Validator:
             except TimeoutError:
                 pass
 
-    async def replay(self, *work) -> tuple[bool, str, dict]:
+    async def computing(self, fn, *args):
         async with self.ref_lock:
-            return await asyncio.get_running_loop().run_in_executor(self.audit_pool, self.auditor.replay, *work)
+            return await asyncio.get_running_loop().run_in_executor(self.audit_pool, fn, *args)
+
+    async def replay(self, *work) -> tuple[bool, str, dict]:
+        done = await self.computing(self.auditor.replay, *work)
+        self.proof = await self.computing(self.auditor.told, *work[:3]) if blind(work) else None
+        return done
 
     async def audit(self, s: Score, w: Worker, l0: int, l1: int, calls: list | tuple, entry: dict):
         """Replays one layer of a device for a whole request, or all of them if it cannot be checked on one. A pass releases what the
@@ -1255,7 +1284,7 @@ class Validator:
                  "why": why, "req": entry["id"], "t": time.time(), **seen}
         self.publish("audit", found)
         self.records.add({"hotkey": w.hotkey, **{k: found[k] for k in ("uid", "name", "l0", "l1", "status", "why")},
-                          "paid": max(mark - s.released, 0.0) if ok else 0.0, "owed": max(mark - s.released, 0.0)}, work)
+                          "paid": max(mark - s.released, 0.0) if ok else 0.0, "owed": max(mark - s.released, 0.0)}, work, self.proof)
         if doubt:
             s.released = max(s.released, mark)
             self.event(f"audit in doubt: {w.name} layers [{l0},{l1}): {why}. Its work since the last one is not paid", "warn", uid=w.uid)
@@ -1265,7 +1294,7 @@ class Validator:
         if ok:
             s.audits_ok += 1
             s.streak += 1
-            s.work += (paid := max(mark - s.released, 0.0))
+            s.release(paid := max(mark - s.released, 0.0))
             if self.reports:
                 self.reports.add(w.hotkey, paid)
             s.add_right(paid / units(0, self.prof["n_layer"], self.prof["n_layer"], self.prof["head_units"]) * RIGHT)
@@ -1285,7 +1314,8 @@ class Validator:
         s.streak = 0
         ban = self.a.ban * 2 ** (s.audits_failed - 1)
         s.banned_until = time.time() + ban
-        s.released, s.score, s.work, s.sample, s.doubt, s.right = s.earned, 0.0, 0.0, None, False, 0.0
+        s.doubt = False
+        s.wipe()
         for o in {w, *(o for o in self.router.workers if o.hotkey == w.hotkey)}:  # all the machines of its key
             if o.role != "gone":
                 o.role = "banned"
@@ -1524,12 +1554,38 @@ class Validator:
         async def audits(since: int = 0):
             return self.records.after(since)
 
-        @app.get("/api/audits/{no}")
-        async def one_audit(no: int, request: Request):
-            validator(request)
+        def record(no: int) -> tuple:
             if (work := self.records.work(no)) is None:
                 raise HTTPException(404, "this audit is no longer kept")
+            return work
+
+        @app.get("/api/audits/{no}")
+        async def one_audit(no: int, request: Request):
+            who, work = validator(request), record(no)
+            self.records.show(who, no)
             return Response(await asyncio.to_thread(pack_work, work), media_type="application/octet-stream")
+
+        @app.get("/api/audits/{no}/question")
+        async def asked(no: int, request: Request):
+            validator(request)
+            return Response(await asyncio.to_thread(question, record(no)), media_type="application/octet-stream")
+
+        @app.post("/api/audits/{no}/question")
+        async def answered(no: int, request: Request):
+            body = await request.body()
+            who, work = validator(request, body), record(no)
+            try:
+                told, = unpack_work(body)
+            except (ValueError, KeyError, TypeError, IndexError) as e:
+                raise HTTPException(400, "not a result") from e
+            return Response(await asyncio.to_thread(answers, work, self.records.prove(who, no, told)), media_type="application/octet-stream")
+
+        @app.get("/api/paydays")
+        async def paydays(request: Request):
+            """The payday of this epoch, for the validators that check: who copies the weights of the others must not know it."""
+            lacks = self.records.lacks(validator(request))
+            known = self.epoch_no is not None and not lacks
+            return {"epoch": self.epoch_no, "lacks": lacks, "factors": self.paydays.now(self.epoch_no) if known else {}}
 
         @app.post("/api/audits/{no}")
         async def checked(no: int, request: Request):

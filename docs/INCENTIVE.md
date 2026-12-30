@@ -35,15 +35,17 @@ goes a little faster and loses all that users bring: when they ask a tenth of th
 **Lying about itself does not pay either.** On the demo network, a machine that says it is twice as slow loses about half of its pay, one split into two keys
 loses 21 to 58 % (§3), and one that claims memory it does not have earns nothing.
 
-We know of 44 attacks: 43 have a defence with an automatic test, and one is an accepted limit, the copy of weights (§5). The limits are in §7.
+**Copying the weights of another validator does not pay either.** On most subnets a copier earns as much as a validator that works. Here it earns 37 % of it at best (§4, simulated with the chain's own rules).
 
-**Versions.** This is version 3, `SPEC_VERSION` 4. Version 0 paid the same price but served one request per line, so a line's fast
+We know of 47 attacks, and each has a defence with an automatic test (§5). What these defences do not stop is in §7.
+
+**Versions.** This is version 4, `SPEC_VERSION` 5. Version 0 paid the same price but served one request per line, so a line's fast
 devices did nearly all the work and every device waited most of the time: on the six-device demo, the
 two smallest had no work at all and the fastest was busy 40 % of the time. Version 1 changed who gets to
 work and when work counts as verified, not the price. Version 2 closes what our red team had found: weights lighter than
 the ones assigned, answers known by heart, devices that slow down or leave again and again, users who flood the network.
 Version 3 pays the reading of a question whose answer is a choice, where nothing is written, lets miners use the model
-they serve, and no longer pays what an audit left in doubt.
+they serve, and no longer pays what an audit left in doubt. Version 4 does not change the pay of anybody: it draws the hour when it comes, so that weights cannot be copied.
 
 ## 1. Price
 
@@ -51,7 +53,8 @@ they serve, and no longer pays what an audit left in doubt.
 units(miner) = layers it holds  (+ head_units if it holds the output head)
 work         = Σ units over the tokens of the answers it worked on, released by a passed audit (§4)
 score       ← 0.3 · work / epoch_seconds + 0.7 · score        (0 while banned)
-weights      ∝ score
+weights      ∝ score                                          (where the chain shows them at once: the demo)
+weights      ∝ work of the last turn × payday of this epoch   (where it hides them for an hour: the testnet. §4, "Why copying does not pay")
 ```
 
 The last device projects hidden states onto the 248k-word vocabulary, checks the drafts of the pass and
@@ -331,7 +334,8 @@ A second validator does (`blin/second.py`). It has its own key, its own computer
 
 1. The first validator publishes the list of its audits: which machine, which layers, its verdict, and what this audit paid.
 2. The second one **draws** which of them to look at, those of the machine it has looked at the longest ago first. The first cannot know which, and the list came before.
-3. It gets the record (what went into the layers and what the machine answered, 0.45 MB for 37 passes of the small model) and **computes it again itself**.
+3. It gets the record (what went into the layers and what the machine answered, 0.45 MB for 37 passes of the small model) and **computes it again itself**. When what
+   comes out goes to another layer (6 audits of 8 in our test), it has to tell what it finds *before* it is shown what the machine answered.
 4. It writes **its own weights**. A machine counts only if the second validator has found some of its work right since its last weights; one whose work is wrong gets nothing from it, whatever the first one says.
 
 So a validator that favours a friend, or bans somebody for nothing, no longer writes the same weights as the other, and everybody sees it on chain. Yuma consensus then has
@@ -341,6 +345,36 @@ two opinions to compare, and cuts what the majority of the stake does not confir
 one audit every 30 seconds take less than 1 MB per second from the first validator. `tests/test_validators.py` plays 2 to 64 of them on this code and on the rule of Yuma consensus, with a first
 validator that pays a friend ten times for made-up work and refuses to pay an honest machine. Each of the others sees both. As long as the liar holds most of the stake, it gets its way (at 60 %, its friend
 takes 27.5 % of the pay of 20 machines, and the victim nothing); below half, the friend gets nothing and the victim more than half of its fair share.
+
+### Why copying does not pay
+
+A validator can skip all this work and write on chain the weights of another one. Bittensor hides the weights for a while (commit-reveal), so a copier is late. That is enough when the ranking
+of the miners changes. It [is not when it is stable](https://docs.learnbittensor.org/concepts/weight-copying-in-bittensor), and ours is on purpose: a machine is paid for what it computes, which hardly
+changes from one hour to the next. A copy one hour late earned 102 % of what an honest validator earns: more, since it makes no error of its own.
+
+So we do not touch what a machine earns, and draw **when** the chain pays it (`blin/paydays.py`):
+
+1. **A turn** is 8 epochs of the chain, 9.6 hours. It pays the work of the turn before, exactly.
+2. **The wheel.** At each turn the machines are laid around a wheel in an order drawn at random, each on an arc as long as its work. Each epoch pays one eighth of the wheel, and almost nothing to the others.
+3. **The weights of an hour ago are now those of other machines.** Whoever writes them is far from what the others write, and the chain takes its dividends away.
+4. **The payday of the hour is earned by working.** The first validator tells it only to validators that have computed 20 audits again in the last hour, or half of them if there were fewer, *each time before seeing the answer of the
+   machine*. Zeros, noise, the result of another audit, or what entered the layer are all refused: a result must be 4 times closer to the right one than what entered the layer. An honest one is 43 times closer at least, on another chip.
+
+What a validator earns with the same stake, next to an honest one. `scripts/copiers.py` plays the chain's rules (hidden weights, consensus, bonds of Yuma 3, liquid alpha) with the settings of our subnet and 100 miners:
+
+| The validator | Before | With paydays | And if the chain hid weights for 3 epochs |
+|---|---:|---:|---:|
+| Checks the work | 100 % | **100 %** | 100 % |
+| Copies the last weights shown on chain | 102 % | **5 %** | 8 % |
+| Writes the average of all the past ones | 102 % | **16 %** | 16 % |
+| Knows the exact score of each miner and every past payday, and deduces who is left | 102 % | **37 %** | 22 % |
+| Bets on some of those left | 30 % | **22 %** | 19 % |
+
+**The machines lose nothing but time.** Over a turn each one receives exactly its share, and a unit of work is worth the same at every epoch: the simulation finds 0.7 % of difference, which comes from the errors of the validators. Working only at
+the start of a turn, or leaving once paid, brings no more than the work done. A machine waits 9.6 hours for its pay on average, and a cheater loses what it is still owed: up to 19 hours of work.
+It gets 5 % of its pay at every epoch whatever the wheel says, because the chain drops the miner that earned the least at the last one.
+
+**The first validator cannot use it to favour a friend.** The others keep count: over a turn, they give each machine its due and never more, whatever the first one tells them (`Due`), and pay a machine that it leaves out.
 
 **If the first validator stops**, its machines look on chain again and go to the next validator, by stake, that has published an address and proves its name (`blin/miner.py`). The iPhone app only knows the
 subnet owner's validator for now.
@@ -398,7 +432,10 @@ brackets are its own tests.
 | Stay on the model that pays best | Work is counted in what a machine reads for it (§1), and the validator chooses. To claim less memory in order to be sent elsewhere means fewer layers, so less pay | `tests/test_relays.py` |
 | Earn a lot, then stop, and live on the last weights | Scores fade; when nobody earns, the weight goes to the owner of the subnet, which burns it | `tests/test_attacks.py` (`old_weights`) |
 | A validator favours a miner, or bans one for nothing | A second validator draws its audits, computes them again, and writes its own weights: work that it finds wrong is worth nothing to it, and a verdict that it does not confirm shows on chain (§4) | `tests/test_second.py`, `tests/test_api.py` |
-| Weight copying | Commit-reveal; weights are stable by design, so copying stays possible | accepted limit (§7) |
+| Copy the weights of another validator instead of checking the work | Each machine is paid at an epoch drawn at random in its turn: the best copy earns 37 % of an honest validator (§4) | `tests/test_copiers.py`, `scripts/copiers.py` |
+| Say that it checks, to be told the paydays, and compute nothing | It tells its result before it sees the machine's; whatever can be made without computing is refused, and an audit counts once | `tests/test_second.py`, `tests/test_api.py` |
+| A first validator that uses the paydays to favour a miner, or to starve one | The other validators give each machine exactly its due over a turn, whatever it tells them | `tests/test_copiers.py` |
+| Stop working once paid, until the next turn | A turn pays the work of the one before: what is not done is not paid | `tests/test_copiers.py` |
 
 Four defenses we had planned turned out useless, and are not in the code:
 an audit in 20 on the whole line (each shard is already replayed on exact inputs, so a whole line adds nothing),
@@ -445,6 +482,8 @@ changed gets around it; the limit on the pay does not care).
 | `ROOM`, `SHARE` | 1.3, 0.05 | memory gathered for the first line of a model, in times its size, and the least part of a model that a machine must hold to work for it |
 | `BUSIER`, `SETTLED_S`, `CALM` | 0.3, 1 hour, 0.02 | a machine goes to a model whose places are this much fuller than those of its own, then stays that long: it has just downloaded its layers. What users ask is averaged over about 50 reports, so a rush moves nobody |
 | `REPORT_S`, `LOST_S` | 10 s, 40 s | how often a relay tells the main validator the work it has checked, and the silence after which it gets nobody |
+| `TURN`, `FLOOR` | 8, 0.05 | epochs that a turn of the paydays lasts, and the part of its pay that a machine gets at every epoch. With 4 epochs the best copy earns 56 %, with 16 it earns 24 % and a machine waits 19 hours |
+| `PROOFS`, `PROVED_S`, `GUESS` | 20, 1 hour, 0.25 | audits that a validator computes again, in how long, to be told the payday, and how far its result may be, next to what entered the layer (another chip: 0.023 at most) |
 | `ALPHA`, `HEAD_UNITS` | 0.3, 16 | one epoch moves a score by 30 % at most; measured cost of the head and the drafts of Qwen3.5-0.8B (another model has its own, §1) |
 
 ## 7. Limits we know of
@@ -453,8 +492,9 @@ changed gets around it; the limit on the pay does not care).
    weights (§4), so its verdicts are no longer taken on trust; the number of words that it counts still is. Two validators do so on the testnet since 29 December ([MEASURES.md](MEASURES.md) §17). Both are ours, and
    the first one has nearly all of the stake: a disagreement would show, it would not win. A second *planner* is designed, not built: machines would serve several validators at once.
    One validator can already run several relays, which add up their scores (`--main`).
-2. **Weight copying.** Weights follow compute and are stable, so a copy is nearly lossless. Commit-reveal delays it, and a second validator that does the work has records to show for its weights,
-   which a copier has not; nothing on chain asks for them yet. Validators also earn as paid API gateways.
+2. **Copying weights pays little; it is not impossible.** The best copy still earns 37 % of an honest validator, and 22 % if the owner of the subnet hides the weights for 3 epochs instead of 1, which also hides a
+   ban for as long. With few miners there is little to hide: 39 % with 10, 45 % with 5, 67 % with 2, as on our testnet today. A validator that works can give the paydays to a friend that does not: no subnet can
+   prevent it. The first validator can refuse them to a rival, which then earns no more than a copier; it cannot use them to favour a machine. All this is played on the chain's rules: no copier has come to our subnet yet.
 3. **The pay waits for the audit.** The larger the region, the longer: about 2 minutes for 500 devices on two CPU cores.
    Weights are set every 20 minutes at most, so this hardly shows. Auditor miners are on the roadmap.
 4. **The validator relays every activation of the machines that cannot be reached** (`--port` opens a machine to its

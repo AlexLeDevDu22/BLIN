@@ -24,7 +24,7 @@ from typing import NamedTuple
 import numpy as np
 
 from blin.engines import TOP_K, LlamaCppShard, Spec, sampled
-from blin.links import SUMS
+from blin.links import SUMS, digest
 from blin.wire import Packed
 
 RNG = random.SystemRandom()  # what will be checked: the seeds of the questions, which miners see, must say nothing of it
@@ -112,6 +112,16 @@ def runs(places: list[int]) -> list[tuple[int, int]]:
     return [(some[0], some[-1] + 1) for some in (places[a:b] for a, b in zip([0, *ends], [*ends, len(places)]))]
 
 
+def sums(parts: list[np.ndarray]) -> np.ndarray:
+    """A digest of numbers, token by token (blin/links.py, summed)."""
+    return np.hstack([v.reshape(len(v), SUMS, -1).sum(-1) if v.shape[1] % SUMS == 0 else v for v in parts])
+
+
+def split(rows: np.ndarray, parts: tuple) -> list[np.ndarray]:
+    """Part by part: a large one would hide the errors of a small one."""
+    return np.split(rows, np.cumsum([p.width for p in parts])[:-1], axis=1)
+
+
 def held(calls: list, n: int) -> np.ndarray:
     """What a miner was given for the first n tokens of a text, from its passes: each one overwrites the drafts that
     were refused in the one before."""
@@ -127,6 +137,7 @@ class Auditor:
 
     def __init__(self, gguf: str, threads: int = 2):
         self.gguf, self.threads, self.engine = gguf, threads, None
+        self.found = None, []  # the last text whose hidden states it computed, and these
 
     def layers(self, l0: int, l1: int) -> LlamaCppShard:
         """The engine, about to compute these layers, with an empty memory."""
@@ -135,6 +146,23 @@ class Auditor:
         self.engine = self.engine or LlamaCppShard(self.gguf, 0, -1, gpu_layers=0, threads=self.threads)
         self.engine.select(l0, l1)
         return self.engine
+
+    def hidden(self, l0: int, l1: int, x: np.ndarray) -> list[np.ndarray]:
+        """What these layers make of this text, part by part. Kept: who has to tell it before it sees the miner's computes it once."""
+        if self.found[0] != (what := (l0, l1, digest(x.tobytes()))):
+            ref = self.layers(l0, l1)
+            self.found = what, split(ref.forward(0, 0, x, "h"), ref.gives)
+        return self.found[1]
+
+    def told(self, l0: int, l1: int, calls: list) -> tuple[np.ndarray, np.ndarray]:
+        """What an auditor finds after these layers, from the texts alone, and what there was of it before them (0: nothing): whoever does
+        not compute can only guess the first from the second (blin/second.py). calls: [(pos, x, ...)]."""
+        calls = [(pos, read(x)) for pos, x, *_ in calls]
+        x = held(calls, calls[-1][0] + len(calls[-1][1]))
+        ref, found = self.layers(l0, l1), sums(self.hidden(l0, l1, x)).astype(np.float32)
+        same = lambda p: (p.name.rpartition("-")[0], p.width)  # "l_out-4" enters layer 5, which makes "l_out-5" of it
+        came = dict(zip(map(same, ref.takes), split(x, ref.takes))) if x.ndim == 2 else {}
+        return found, sums([came.get(same(p), np.zeros((len(x), p.width))) for p in ref.gives]).astype(np.float32)
 
     def replay(self, l0: int, l1: int, calls: list, inside: Inside | None = None) -> tuple[bool, str, dict]:
         """calls: [(pos, x, out, y, check)] in order, as the miner received and answered them. y None: a pass of an
@@ -148,17 +176,16 @@ class Auditor:
         ends = [c[0] for c in calls[1:]] + [calls[-1][0] + len(calls[-1][1])]  # the next pass starts where drafts were refused
         done = [(*c, end) for c, end in zip(calls, ends) if c[3] is not None]
         ref, x, layers, verdicts = self.layers(l0, l1), held(calls, ends[-1]), inside.layers if inside else l1 - l0, []
-        split = lambda rows, parts: np.split(rows, np.cumsum([p.width for p in parts])[:-1], axis=1)  # a large part would hide the errors of a small one
         if inside and inside.before:
             given = dict(zip((p.name for p in ref.takes), split(x, ref.takes)))
             verdicts.append(self.same(inside.sums_before, [given[p.name] for p in inside.before], f"before layer {l0}"))
         if inside and inside.after:
-            want = split(ref.forward(0, 0, x, "h"), ref.gives)
+            want = self.hidden(l0, l1, x)
             verdicts.append(self.same(inside.sums_after, want, f"after layer {l1 - 1}"))
             return self.worst(verdicts + [self.judge("h", l1 - l0, [(i, row[None], found[i:i + 1]) for i, row in zip(sampled(0, len(x)).tolist(), sent)])
                                for sent, found in zip(split(inside.rows, ref.gives), want)])
         if done[0][2] == "h":
-            want = split(ref.forward(0, 0, x, "h"), ref.gives)
+            want = self.hidden(l0, l1, x)
             calls = [(pos, split(read(y)[:end - pos], ref.gives), end) for pos, _, _, y, _, end in done]
             for k, found in enumerate(want):
                 verdicts.append(self.judge("h", layers, [(pos, y[k], found[pos:end]) for pos, y, end in calls]))
@@ -184,12 +211,12 @@ class Auditor:
     @staticmethod
     def same(sent: np.ndarray, found: list[np.ndarray], where: str) -> tuple[bool, str, dict]:
         """Whether the sums that a miner told of what it had there are those of what the auditor found, part by part."""
-        sums = np.hstack([v.reshape(len(v), SUMS, -1).sum(-1) if v.shape[1] % SUMS == 0 else v for v in found])
-        size, sent = np.sqrt((sums ** 2).mean(0)) + 1e-9, sent[:len(sums)]
-        off, why = np.median(np.abs(sent - sums) / size) if np.isfinite(sent).all() else np.inf, f"what it said it had {where} is off by "
+        want = sums(found)
+        size, sent = np.sqrt((want ** 2).mean(0)) + 1e-9, sent[:len(want)]
+        off, why = np.median(np.abs(sent - want) / size) if np.isfinite(sent).all() else np.inf, f"what it said it had {where} is off by "
         if not off <= TOL_HIDDEN:
             return False, f"{why}{off:.1%} (tolerance {TOL_HIDDEN:.0%})", {}
-        light = shared(sent / size, sums / size)
+        light = shared(sent / size, want / size)
         return light <= LIGHT_SUMS, f"{why}{light:.2%} the same way everywhere (tolerance {LIGHT_SUMS:.2%}), like lighter weights", {
             "sums": light} | ({"light": light <= SURE * LIGHT_SUMS} if light > LIGHT_SUMS else {})
 

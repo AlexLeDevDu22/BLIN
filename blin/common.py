@@ -4,10 +4,11 @@ import socket
 from pathlib import Path
 
 from bittensor._generated import calls
+from bittensor._generated.storage import SubtensorModule
 from bittensor.wallet import Wallet
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC_VERSION = 4  # sent with the weights; the subnet's weights_version rejects validators running older scoring
+SPEC_VERSION = 5  # sent with the weights; the subnet's weights_version rejects validators running older scoring
 TESTNET_NETUID = 733  # BLIN's subnet on the public testnet
 URL_MARK = "blin:"  # what the address of a BLIN validator starts with, in its on-chain commitment
 NETWORK = os.environ.get("BLIN_NETWORK", "local")
@@ -40,6 +41,13 @@ async def published_url(client, hotkey: str) -> str | None:
     """The public address a validator wrote on chain, if any."""
     c = await client.identity.commitment(netuid=netuid(), hotkey_ss58=hotkey)
     return c.data[len(URL_MARK):] if c and c.data.startswith(f"{URL_MARK}https://") else None
+
+
+async def epoch_no(client, netuid_: int) -> int | None:
+    """The number of the epoch the subnet is in. None if its weights are public at once: there is no payday to hide (blin/paydays.py)."""
+    if not await client.subnets.commit_reveal_enabled(netuid_):
+        return None
+    return int(await client._substrate.query(*SubtensorModule.SubnetEpochIndex, [netuid_]) or 0)
 
 
 def local_ip() -> str:

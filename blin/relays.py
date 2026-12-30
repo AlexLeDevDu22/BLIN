@@ -102,7 +102,7 @@ class Relays:
             unit = price(self.v.prof)
             for hk, work in d["work"].items():
                 if not (s := self.v.known(hk)).banned:
-                    s.work += work / unit
+                    s.release(work / unit)
         for hk, (until, failed) in d["bans"].items():
             self.v.ban(hk, until, failed)
         if new := d["url"] not in self.of or time.time() - self.of[d["url"]]["t"] > LOST_S:

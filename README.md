@@ -83,8 +83,9 @@ refused, adds up the counters below, and reads on chain who writes the weights. 
 |---|---|---|
 | Does it run on Bittensor? | Subnet **733**, on a rented server for **75 hours**, restarted twice by us: 35,530 answers, **1,015,968 words**, **222 writes of the weights** on chain | [live](https://blin.garinio.com/network), `scripts/verify.py` |
 | Is the work really checked? | **26,051 audits**, no honest machine accused. Skipped layers, invented words, and weights of 4 or 6 bits instead of 8 are caught | [INCENTIVE](docs/INCENTIVE.md) §4, `tests/test_audit.py` |
-| Can it be cheated? | 44 attacks written down, **43 with an automatic test**, one accepted limit. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
+| Can it be cheated? | 47 attacks written down, **each with an automatic test**. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
 | Who checks the validator? | **The other validators.** Each draws its audits, computes them again on its own copy of the model, and writes its own weights. Live from another computer, chip and network: **551 checks, 551 times the same verdict** | [log](evidence/testnet-733/second-validator.log), `tests/test_second.py` |
+| Can a validator copy the others instead of checking? | It would earn **37 %** of an honest one at best, instead of 102 % before (simulated on the chain's own rules). Each machine is paid at an hour drawn at random, told only to validators that prove they computed | [INCENTIVE](docs/INCENTIVE.md#why-copying-does-not-pay), `tests/test_copiers.py` |
 | How many validators? | Tested **from 2 to 64**, Bittensor's maximum. Once the others hold most of the stake, a first validator that lies pays nothing to its friend | [below](#as-many-validators-as-bittensor-allows), `tests/test_validators.py` |
 | Which models? | **259 of the 300** most downloaded open models that write text have an architecture that BLIN cuts, the largest ones included, and **Mistral 5, twelve days after its release** | [MODELS](docs/MODELS.md) |
 | Is the answer the same? | To the last bit, for 150 models cut everywhere they can be | `tests/test_architectures.py` |
@@ -368,6 +369,7 @@ uv run python tests/test_audit.py       # honest shards pass the audit, every ki
 uv run python tests/test_one_layer.py   # an audit looks at one layer of a machine, and lighter weights do not pass
 uv run python tests/test_attacks.py     # one test for each attack of INCENTIVE.md that the others do not cover
 uv run python tests/test_validators.py  # 2 to 64 validators, a first one that lies, and one that stops
+uv run python tests/test_copiers.py     # a validator that copies the others earns less than half of one that works
 uv run python tests/test_second.py      # a second validator finds the same verdicts, and sees a first one that favours or harms somebody
 uv run python tests/test_draw.py        # who is audited, on what, and when
 uv run python tests/test_api.py         # the format of OpenAI's API, the limits of each client, clients that leave

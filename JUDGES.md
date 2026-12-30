@@ -31,8 +31,10 @@ Building the engine takes a few more minutes the first time, and the small model
 - **Checked by computing again.** The layer and the request are drawn after the work: nobody knows what will be looked at. 26,051 audits in 75 hours, no honest machine accused.
 - **Cheating pays less.** One day of each strategy on the validator's own code: lighter weights 0 %, one answer in ten made up 0 to 3 %, the best cheat we know 57 % of honest pay
   when users ask half of the questions, 92 % when they ask a tenth.
-- **44 attacks written down**, 43 with an automatic test, one accepted limit (weight copying).
-- Read [docs/INCENTIVE.md](docs/INCENTIVE.md), its first page is enough. Run `tests/test_attacks.py`, `tests/test_audit.py`, `scripts/strategies.py`.
+- **Copying weights does not pay.** The known weakness of subnets whose ranking is stable: a copier earned 102 % of an honest validator. Each machine is now paid at an hour drawn at random, told only to validators that prove
+  they computed. Same pay for the machines, **37 % at best for the copier** (simulated on the chain's own rules): `tests/test_copiers.py`, [INCENTIVE](docs/INCENTIVE.md#why-copying-does-not-pay).
+- **47 attacks written down**, each with an automatic test. What the defences do not stop is written too (INCENTIVE §7).
+- Read [docs/INCENTIVE.md](docs/INCENTIVE.md), its first page is enough. Run `tests/test_attacks.py`, `tests/test_audit.py`, `scripts/strategies.py`, `scripts/copiers.py`.
 
 ### Technical execution (25 %)
 

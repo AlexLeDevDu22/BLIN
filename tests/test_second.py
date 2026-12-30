@@ -10,7 +10,7 @@ import numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from blin.audit import Auditor
 from blin.engines import TOP_K, gguf_path
-from blin.second import Ledger, Records, pack_work, unpack_work
+from blin.second import Ledger, Records, answers, frame, pack_work, question, unpack_work, whole
 from blin.validator import Validator
 from blin.wire import Packed, pack
 from test_one_layer import MODEL, QUANT, ask, network
@@ -46,11 +46,34 @@ async def main():
         assert len(audits) >= 6 and all(d["status"] == "pass" for d in audits), audits
         assert real.after(audits[2]["no"])["audits"] == audits[3:]
         for d in audits:  # honest work: the same verdict, from what travelled
-            frame = pack_work(real.work(d["no"]))
-            ok, why, seen = second.replay(*unpack_work(frame))
+            record = pack_work(real.work(d["no"]))
+            ok, why, seen = second.replay(*unpack_work(record))
             ledger.listed(d)
             assert ledger.replayed(d, ok, "light" in seen), why
-        print(f"  PASS  {len(audits)} audits replayed by a second validator, the same verdict each time; the last record weighs {len(frame) / 1e6:.2f} MB")
+        print(f"  PASS  {len(audits)} audits replayed by a second validator, the same verdict each time; the last record weighs {len(record) / 1e6:.2f} MB")
+
+        blind, far = [d for d in audits if d["blind"]], []
+        assert len(blind) >= 4 and real.lacks("honest") == max(len(blind) // 2, 3), audits
+        for d in blind:  # it tells what it computes before it sees what the machine answered: who only copies has nothing to tell
+            work, (found, before) = real.work(d["no"]), real.proofs[d["no"]]
+            asked = unpack_work(question(work))
+            assert len(asked) == 3 and all(len(c) == 2 for c in asked[2]), "the question gives the answer away"
+            mine, _ = second.told(*asked)
+            told = unpack_work(frame([mine]))[0]
+            guesses = {"zeros": found * 0, "nothing": None, "noise": found + np.random.default_rng(0).normal(0, found.std() / 2, found.shape).astype(np.float32), "half": found[:-1],
+                       "another audit's": np.resize(real.proofs[next(o["no"] for o in blind if o is not d)][0], found.shape)}
+            off = lambda v: np.median(np.linalg.norm(v - found, axis=1) / np.linalg.norm(found, axis=1))
+            far.append(off(before))
+            assert off(told) < 0.1 * off(before)
+            guesses |= {"what entered": before, "what entered, corrected": before + (found - before).mean(0)}
+            for i, (name, guess) in enumerate(guesses.items()):
+                assert not real.prove(f"lazy {i}", d["no"], guess), name
+            assert real.prove("honest", d["no"], told) and not real.prove("honest", d["no"], told), "it counts once"
+            assert not real.prove("lazy 0", d["no"], told), "after it has seen the answers, it is too late"
+            back = whole(asked, unpack_work(answers(work, True)))
+            assert second.replay(*back)[0] and frame(back) == pack_work(work)
+        assert real.lacks("honest") == 0 and real.lacks("lazy 0") >= 3
+        print(f"  PASS  {len(blind)} audits computed before the answer is shown; every guess is refused. What enters these layers is {min(far):.0%} to {max(far):.0%} off")
 
         for d in audits:  # the first validator says yes to made-up work, or no to honest work
             ok, _, seen = second.replay(*unpack_work(pack_work(damaged(real.work(d["no"])))))
