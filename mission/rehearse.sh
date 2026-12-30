@@ -19,11 +19,11 @@ end() { docker rm -fv $(docker ps -aqf name=blin-pc) >/dev/null 2>&1 || true; do
 trap end EXIT
 uv run python -m mission.pilot --plain --yes --local --expect "$n" "$@" > "$t/pilot.log" 2>&1 & pilot=$!
 c=0  # each has a core of its own: programs that share one wait for each other
-computer() {  # NUMBER COMMAND: its folder of the key is its own, so that it can be taken out
+computer() {  # NUMBER COMMAND: its folder of the key is its own, so that it can be taken out. The first has a terminal, where it draws its screen
   local net=blin-mission gate; [ "$1" != "$n" ] || net=blin-far
   gate=$(docker network inspect $net -f '{{(index .IPAM.Config 0).Gateway}}')
   mkdir -p "$t/key-$1"; cp "$t"/key/* "$t/key-$1/"; chmod -R a+rX "$t/key-$1"
-  docker run -d --name "blin-pc$1" --hostname "pc$1" --network $net --init --memory "$mem" --cpuset-cpus $((c++ % $(nproc))) --user 1234:1234 -e HOME=/home/me --tmpfs /home/me:size=5m,mode=777 \
+  docker run -d $([ "$1" != 1 ] || echo -t) --name "blin-pc$1" --hostname "pc$1" --network $net --init --memory "$mem" --cpuset-cpus $((c++ % $(nproc))) --user 1234:1234 -e HOME=/home/me --tmpfs /home/me:size=5m,mode=777 \
     --tmpfs /tmp:size=5m,mode=1777 --tmpfs /var/tmp:size=5m,mode=1777 -v /goinfre -v "$t/key-$1:$usb/me/BLIN:ro" -e BLIN_AT="http://$gate:8790" "$image" sh -c "$2" >/dev/null
 }
 docker run --rm "$image" true  # the image is here before the clock starts
@@ -53,6 +53,11 @@ wait "$pilot" || true
 sleep 3; kill $look
 grep "did not join" "$t/pilot.log" && docker logs "blin-pc$n" 2>&1 | tail -15
 bad=0
+drawn=$(docker logs blin-pc1 2>&1)
+for words in "What these computers can run together" "checks passed\|tokens per second"; do
+  grep -q "$words" <<< "$drawn" || { echo "WRONG: the screen of pc1 never shows: $words"; bad=1; }
+done
+[ "$bad" = 1 ] || echo "ok    the screen of a computer is drawn by the kit"
 for i in $(seq "$n"); do
   said=$(docker logs "blin-pc$i" 2>&1 | tail -4)
   grep -q "exit 0" <<< "$said" || { echo "WRONG: pc$i: $said"; bad=1; }
