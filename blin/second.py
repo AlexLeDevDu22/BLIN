@@ -42,7 +42,8 @@ ALPHA = 0.3  # as the first one (validator.py)
 SURE_S = 600  # how long a miner whose work was not right gets nothing, doubled each time
 DTYPES = ("float16", "float32", "int32", "int64", "int8")
 RNG = random.SystemRandom()
-PROVED_S, PROOFS = 3600, 20  # to be told the payday: this many audits computed again in the last hour, or half of them if there were fewer
+PROVED_S, PROOFS = 3600, 20  # to be told the payday: this many audits computed again in the last hour, or half of them if there were fewer.
+# With several validators, that is for all the others together
 GUESS = 0.25  # what a validator computed is this much closer to the right result, at least, than what the machine had received
 
 
@@ -185,10 +186,10 @@ class Records:
             self.proved.setdefault(who, deque(maxlen=PROOFS)).append(time.time())
         return right
 
-    def lacks(self, who: str) -> int:
-        """How many audits this validator still has to compute again to be told the payday."""
+    def lacks(self, who: str, others: int = 1) -> int:
+        """How many audits this validator still has to compute again to be told the payday. others: how many we are, besides it."""
         recent = lambda times: sum(time.time() - t < PROVED_S for t in times)
-        return max(max(min(recent(self.offered) // 2, PROOFS), 3) - recent(self.proved.get(who, ())), 0)
+        return max(max(min(recent(self.offered) // 2, PROOFS) // others, 3) - recent(self.proved.get(who, ())), 0)
 
     def found(self, who: str, uid: int | None, no: int, same: bool):
         """A validator says whether it finds what we found."""

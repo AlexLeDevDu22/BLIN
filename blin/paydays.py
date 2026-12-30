@@ -12,13 +12,17 @@ So the weights of an hour ago are now those of other machines: who writes them o
 chain takes its dividends away (scripts/copiers.py plays it with the chain's rules). A machine loses nothing by it but time, and
 gains nothing by leaving once it is paid: what it computes today is what the next turn pays.
 
-The wheel is not public. The first validator tells the payday of this epoch, and of this one only, to the validators that have just
-proved that they compute audits again themselves (blin/second.py, Records.prove). It cannot use it to favour anybody: over a turn
-each machine must have received the same, and each validator sees to it by itself (Due).
+No validator knows the payday alone. Each one has a secret for each epoch, and gives it only to those that have just proved that they compute
+audits again themselves (blin/second.py, Records.prove). All the secrets together say which part of the wheel is paid (parts_of): the
+council writes down beforehand which secrets count, by their digest, so that nobody can choose (blin/council.py, calendar).
+
+A validator that runs alone keeps the wheel for itself (Paydays), and tells the payday of this epoch only to those that check it. It cannot
+use it to favour anybody: over a turn each machine must have received the same, and each validator sees to it by itself (Due).
 
 Nothing would be hidden if the chain showed the weights at once: there are paydays only where commit-reveal is on (common.epoch_no).
 """
 
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -28,8 +32,37 @@ FLOOR = 0.05  # of its pay that a machine gets at every epoch: the chain drops t
 RNG = random.SystemRandom()
 
 
+def around(some: list[tuple[str, float]]) -> dict[str, tuple[float, float]]:
+    """The arc of each machine on the wheel, as long as what it is due."""
+    total, at, arcs = sum(work for _, work in some), 0.0, {}
+    for who, work in some:
+        arcs[who] = at / total, (at := at + work) / total
+    return arcs
+
+
+def factors(arcs: dict[str, tuple[float, float]], n: int, parts: list[int]) -> dict[str, float]:
+    """By how much what is due to each machine counts when these parts are paid, of a wheel cut in n."""
+    paid = lambda a, b: sum(max(min(b, (p + 1) / n) - max(a, p / n), 0.0) for p in parts)
+    return {who: FLOOR + (1 - FLOOR) * n * paid(a, b) / (b - a) for who, (a, b) in arcs.items()}
+
+
+def parts_of(epoch: int, since: int, paid: dict[str, list[int]], secrets: list[str]) -> list[int]:
+    """The parts of the wheel that this epoch pays: one of those that are left, drawn by all the secrets. The last epoch of a turn pays them all."""
+    left = sorted({*range(TURN - since)} - {p for some in paid.values() for p in some})
+    if epoch % TURN == TURN - 1 or not left:
+        return left
+    return [left[int(hashlib.sha256(json.dumps([epoch, sorted(secrets)]).encode()).hexdigest(), 16) % len(left)]]
+
+
+def together(pay: dict, epoch: int, secrets: list[str]) -> tuple[list[int], dict[str, float]]:
+    """(the parts of the wheel paid at this epoch, by how much what is due to each machine counts), from what the council wrote down."""
+    mixed = sorted(pay["due"].items(), key=lambda x: hashlib.sha256(f"{pay['wheel']}{x[0]}".encode()).digest())
+    parts = parts_of(epoch, pay["since"], {e: p for e, p in pay["paid"].items() if int(e) < epoch}, secrets)
+    return parts, factors(around(mixed), TURN - pay["since"], parts)
+
+
 class Paydays:
-    """The first validator's side: the wheel."""
+    """A validator that runs alone: the wheel."""
 
     def __init__(self, file: Path | None = None):
         self.turn, self.order, self.arcs, self.file = None, [], {}, file
@@ -43,9 +76,7 @@ class Paydays:
         self.order = RNG.sample(range(TURN - k), TURN - k)
         some = [(who, work) for who, work in due.items() if work > 0]
         RNG.shuffle(some)
-        total, at, self.arcs = sum(work for _, work in some), 0.0, {}
-        for who, work in some:
-            self.arcs[who] = at / total, (at := at + work) / total
+        self.arcs = around(some)
         if self.file:
             new = self.file.with_suffix(".new")
             new.write_text(json.dumps([self.turn, self.order, self.arcs]))
@@ -56,8 +87,7 @@ class Paydays:
         turn, k = divmod(epoch, TURN)
         if turn != self.turn:
             return {}
-        n, part = len(self.order), self.order[k - TURN]
-        return {who: FLOOR + (1 - FLOOR) * n * max(min(b, (part + 1) / n) - max(a, part / n), 0.0) / (b - a) for who, (a, b) in self.arcs.items()}
+        return factors(self.arcs, len(self.order), [self.order[k - TURN]])
 
 
 class Due:

@@ -12,6 +12,7 @@ import asyncio
 import json
 import os
 import platform
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -22,7 +23,13 @@ from bittensor.sp_core import Keypair
 from blin import common
 from blin.engines import cards
 from blin.timing import Timing
-from blin.worker import Holder, capabilities, device_resources, other_cards, serve, with_parent
+from blin.links import Peers
+from blin.seats import LEAVE_S, Machine
+from blin.worker import FEATURES, Desk, Holder, capabilities, computing, device_resources, dial, other_cards, serve, with_parent
+
+
+ALONE_S = 120  # without any validator of the model it works for, a machine goes back to the main network
+MEMBERS_S = 300  # the list of the validators is read again on chain this often
 
 
 def answers(public: str, hotkey: str) -> bool:
@@ -95,6 +102,76 @@ def handshake(key: Keypair, validator: str) -> tuple[Callable, Callable]:
     return headers, check
 
 
+async def everywhere(key: Keypair, hello: dict, holder: Holder, port: int):
+    """Works for all the validators of the subnet at once (blin/seats.py). It reads on chain, by itself, who they are and what they weigh. And it
+    goes to the network of another model when two thirds of the stake send it there: the same validators, at the same addresses, under /m/."""
+    netuid, members, looked = common.netuid(), {}, 0.0
+    first, hello = Peers(port), {**hello, **FEATURES, "moves": False, "port": port or None}
+    orders: dict[str, tuple[int, int]] = {}  # of the network of each model: the last one, or an old one could be told again
+    await first.listen()
+
+    async def work(model: str, compute) -> str:
+        """In the network of this model, until it is sent to another one: returns which."""
+        nonlocal members, looked
+        path, calls, seen = f"/m/{model}" * bool(model), {}, time.monotonic()
+        desk = Desk(holder, compute)
+        machine = Machine(f"{netuid}{'/' * bool(model)}{model}", f"{key.ss58_address}/{hello['part']}", holder, compute, desk.drop)
+        machine.no = orders.get(model, machine.no)
+
+        async def call(validator: str):
+            peers, (headers, check) = Peers(beside=first), handshake(key, validator)
+
+            def welcome(frame):
+                check(frame)
+                print(f"validator {validator} verified: uid {frame['uid']} on subnet {frame['netuid']}, model {frame['model']} {frame['quant']}", flush=True)
+            try:
+                while validator in members:
+                    try:
+                        await dial(members[validator][0].replace("http", "ws", 1) + path + "/ws", hello, holder, headers, welcome, 3, compute, peers,
+                                   desk=desk, machine=machine, who=validator)
+                    except Exception as e:  # unreachable, or not who it says: the others go on
+                        print(f"validator {validator}: {type(e).__name__} {e}", flush=True)
+                        await asyncio.sleep(5)
+            finally:
+                peers.close()
+        try:
+            while machine.to is None:
+                if time.monotonic() - looked > (MEMBERS_S if members else 10):
+                    looked = time.monotonic()
+                    try:
+                        async with bt.Subtensor(common.NETWORK) as client:
+                            members = await common.members(client, netuid)
+                    except Exception as e:  # the chain may be away: those that we know are still there
+                        print(f"the chain does not answer: {type(e).__name__} {e}", flush=True)
+                    if not members:
+                        print("waiting for a validator", flush=True)
+                machine.members = {hk: stake for hk, (_, stake) in members.items()}
+                for hk in members:
+                    if hk not in calls or calls[hk].done():
+                        calls[hk] = asyncio.create_task(call(hk))
+                if machine.there:
+                    seen = time.monotonic()
+                elif model and time.monotonic() - seen > ALONE_S:  # this model went back to sleep
+                    return ""
+                await asyncio.sleep(0.5)
+            await machine.until(lambda: not machine.grants, LEAVE_S)  # the other validators finish what they do here
+            await asyncio.sleep(0.5)
+            return machine.to
+        finally:
+            orders[model] = machine.no
+            for task in calls.values():
+                task.cancel()
+            await asyncio.gather(*calls.values(), return_exceptions=True)
+            desk.task.cancel()
+            await compute(holder.load, None, None, None, None)
+
+    async with computing(holder) as compute:
+        model = ""
+        while True:
+            model = await work(model, compute)
+            print(f"the council sends this machine to {model or 'the main network'}", flush=True)
+
+
 async def run(a):
     wallet = common.wallet(a.wallet, a.hotkey)
     me = wallet.hotkey.ss58_address
@@ -113,6 +190,9 @@ async def run(a):
     if a.like:
         hello["gpu"] = "simulated" if a.like == "gpu" else None
     print(f"miner {a.hotkey} ({me}): {hello}", flush=True)
+    port = a.port and a.port + (a.card or 0)
+    if not a.validator:
+        return await everywhere(wallet.hotkey, hello, holder, port)
     while True:
         try:
             url, validator = await find_validator(netuid, a.validator)
@@ -128,7 +208,7 @@ async def run(a):
                   f"model {frame['model']} {frame['quant']}", flush=True)
 
         try:
-            await serve(url, hello, holder, headers, welcome, stop_after_errors=3, port=a.port and a.port + (a.card or 0))
+            await serve(url, hello, holder, headers, welcome, stop_after_errors=3, port=port)
         except Exception as e:  # unreachable or untrusted validator: look it up on chain again
             print(f"validator {url}: {type(e).__name__} {e}", flush=True)
             await asyncio.sleep(5)
@@ -138,8 +218,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--wallet", default="miner")
     ap.add_argument("--hotkey", required=True)
-    ap.add_argument("--validator", help="ws://HOST:PORT/ws, when the validator's address on chain is not "
-                                        "reachable from here (tunnel, container)")
+    ap.add_argument("--validator", help="ws://HOST:PORT/ws: work for this validator only, and do what it says (default: for all those of the "
+                                        "subnet at once, by the decisions that two thirds of the stake signed)")
     ap.add_argument("--label", help="name shown on the dashboard (default: host name)")
     ap.add_argument("--mem-mib", type=float, help="memory given to BLIN (default: the container's limit, "
                                                    "or half of this machine's memory)")

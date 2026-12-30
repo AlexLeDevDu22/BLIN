@@ -21,13 +21,18 @@ scripts/council.py plays thousands of machines and up to 64 validators with it.
 
 import hashlib
 import json
+import math
 from collections.abc import Callable
 
-from blin.planner import SEARCH_MAX, SLOTS, Device, held, keep, line_slots, plan, value
+from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, Device, held, keep, line_slots, plan, value
 
 PERIOD_S = 300  # the plan is looked at again this often, and at once when a machine comes or goes
 ROUND_S, EACH_S = 10, 0.02  # time given to the validator that was drawn before the next one, and more for each machine: a large plan takes longer to compute
 GAP_S = 3  # between two decisions, at least
+WAKE_S = 1800  # a model that woke up and has no line for so long goes back to sleep
+SLEEP_S = 3600  # and stays asleep for so long
+REST_S = 600  # a machine that has had no work for so long in the network of a model goes back to the main one
+UNFAIR_S = 20  # a validator that could have a place on a line and has none, or the reverse, waits so long: a connection may only blink
 STALE_S = 900  # what a validator said is forgotten after that
 MOVE_GAIN, WORK_GAIN = 1.25, 1.02  # what a new plan must bring to move machines that work, and if it gives work to one that had none
 CLOSE = 0.02  # by how much the share of a validator in the stake may differ between two readings of the chain
@@ -160,10 +165,78 @@ def seats(slots: int, stakes: dict[str, int], seed: str) -> dict[str, list[int]]
     return out
 
 
-def decide(last: dict | None, height: int, said: dict[str, dict], stakes: dict[str, int], seed: str, prof: dict, slots: int = SLOTS) -> dict:
-    """The next state of the network, from the last one and what the validators saw."""
-    last = last or {"lines": [], "machines": []}
-    devices = roster(said, stakes, seed)
+def shared(line: dict, who) -> bool:
+    """Whether a line is shared between all those that can use it, or as many as it has places."""
+    return set(line["seats"]) <= set(who) and len(line["seats"]) == min(len(who), line["slots"])
+
+
+def share_out(last: dict, devices: list[Device], said: dict[str, dict], stakes: dict[str, int], t: float, menu: list) -> tuple[dict, dict, dict]:
+    """Which models are awake, {name: when it last worked}, which ones have just gone back to sleep, {name: when}, and which machines go to
+    another model, {id: [name, since when]}. menu: [name, MiB of a line, MiB that a machine must have] of each, the first one being ours: it
+    never sleeps. Another one wakes up as soon as the machines that ours can do without are enough to hold it: first what users ask for, then
+    the largest. A miner counts for a third of that at most: one that boasts about its memory wakes up nothing."""
+    from blin.relays import BUSIER, ROOM, place
+    by, (first, need, _) = {d.id: d for d in devices}, menu[0]
+    of = lambda name, what: median([((s["models"].get(name) or {}).get(what, 0), stakes[who]) for who, s in said.items()])
+    nets = {n: {"need_mib": whole, "least_mib": least, **{k: of(n, k) for k in ("mib", "lines", "busy")}} for n, whole, least in menu}
+    awake = {n: t if nets[n]["lines"] else at for n, at in last.get("awake", {}).items() if n in nets and (nets[n]["lines"] or t - at < WAKE_S)}
+    slept = {n: at for n, at in last.get("slept", {}).items() if t - at < SLEEP_S} | {n: t for n in last.get("awake", {}) if n in nets and n not in awake}
+    go = {id: [n, at] for id, (n, at) in last.get("go", {}).items() if id in by and n in awake and t - at < REST_S}
+    for id, (n, _) in go.items():
+        nets[n]["mib"] += by[id].mem_mib
+    left, idle = sum(d.mem_mib for d in devices if d.id not in go), set(last.get("idle", ()))
+    stay = sorted((d for d in devices if d.id not in go), key=lambda d: (d.id not in idle, -d.mem_mib, d.id))  # those without work leave first, then the largest
+    lacks = [n for n in awake if not nets[n]["lines"]]
+    for n in [*lacks, *sorted((n for n in nets if n not in awake and n not in slept and n != first), key=lambda n: (-of(n, "asked"), -nets[n]["need_mib"], n))]:
+        some, takes, whole, of_one = [], 0.0, ROOM * nets[n]["need_mib"], {}
+        for d in stay:
+            if nets[n]["mib"] + sum(of_one.values()) < whole and d.mem_mib >= nets[n]["least_mib"] and left - takes - d.mem_mib >= ROOM * need:
+                hk = d.id.split("/")[0]
+                some, takes, of_one[hk] = [*some, d], takes + d.mem_mib, min(of_one.get(hk, 0.0) + d.mem_mib, whole / 3)
+        if some and nets[n]["mib"] + sum(of_one.values()) >= whole * (1 - 1e-9):
+            awake.setdefault(n, t)
+            go |= {d.id: [n, t] for d in some}
+            nets[n]["mib"], left, stay = nets[n]["mib"] + takes, left - takes, [d for d in stay if d not in some]
+    nets[first]["mib"], names = left, [first, *sorted(awake)]
+    if len(last["lines"]) > 1 and any(nets[n]["busy"] >= nets[first]["busy"] + BUSIER for n in awake):
+        idle |= {id for id, _, _ in last["lines"][-1]["parts"]}  # people wait elsewhere: one line at a time
+    for d in stay:
+        if d.id in idle and (i := place(d.mem_mib, [nets[n] for n in names], 0)):
+            go[d.id] = [names[i], t]
+            nets[names[i]]["mib"] += d.mem_mib
+            nets[first]["mib"] -= d.mem_mib
+    return awake, slept, go
+
+
+def sound(m: dict) -> bool:
+    """Whether a statement has the shape of one. Who signs nonsense says nothing: it must not stop those that compute with it."""
+    number = lambda x, top=1e12: type(x) in (int, float) and 0 <= x < top
+    text = lambda x: type(x) is str and len(x) < 200
+    each = lambda d, value: type(d) is dict and all(text(k) and value(v) for k, v in d.items())
+    seen = lambda x: x is None or (type(x["is"]) is list and len(x["is"]) == len(FIELDS) and all(number(v, math.inf) or v == math.inf for v in x["is"])
+                                   and type(x["port"]) is bool and type(x["at"]) is list and all(number(abs(v)) for v in x["at"]))
+    pay = lambda p: (type(p["epoch"]) is int and each(p["work"], lambda x: number(x, 1e18)) and each(p["mark"], text) and each(p["has"], lambda x: all(map(text, x)))
+                     and each(p["paid"], lambda x: type(x) is list and all(type(i) is int for i in x)))
+    try:
+        return (number(m["t"]) and type(m["height"]) is int and each(m["machines"], seen) and each(m["models"], lambda x: each(x, number))
+                and (m["pay"] is None or pay(m["pay"])))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def decide(last: dict | None, height: int, said: dict[str, dict], stakes: dict[str, int], seed: str, prof: dict, slots: int = SLOTS,
+           menu: list | None = ()) -> dict:
+    """The next state of the network, from the last one and what the validators saw. menu: the models of the main network (share_out). None: this
+    is the network of one of them, from which the machines that find no work go back."""
+    last, t = last or {"lines": [], "machines": []}, median([(s["t"], stakes[by]) for by, s in said.items()])
+    whole = roster(said, stakes, seed)
+    if menu is not None:
+        awake, slept, go = share_out(last, whole, said, stakes, t, menu) if len(menu) > 1 else ({}, {}, {})
+        rest = {}
+    else:
+        there, rest = {d.id for d in whole}, last.get("rest", {})
+        awake, slept, go = {}, {}, {id: ["", t] for id, at in rest.items() if id in there and t - at > REST_S}
+    devices = [d for d in whole if d.id not in go]
     old = {json.dumps(line["parts"]): line for line in last["lines"]}
     chains, idle = lines([line["parts"] for line in last["lines"]], devices, prof, slots, height, seed)
     out = []
@@ -172,7 +245,7 @@ def decide(last: dict | None, height: int, said: dict[str, dict], stakes: dict[s
         # a validator that a machine of the line does not know has no place on it
         who = {by: stakes[by] for by in said if all(said[by]["machines"].get(d.id) for d, _, _ in c)}
         was = old.get(json.dumps(parts))
-        if was and s / 2 < was["slots"] < 2 * s and set(was["seats"]) <= set(who) and (len(who) == len(was["seats"]) or len(was["seats"]) == was["slots"]):
+        if was and s / 2 < was["slots"] < 2 * s and shared(was, who):
             out.append(was)  # nothing moves: the answers in progress go on
         else:
             out.append({"parts": parts, "slots": s, "seats": seats(s, who, f"{seed}{i}")})
@@ -183,7 +256,9 @@ def decide(last: dict | None, height: int, said: dict[str, dict], stakes: dict[s
             for id, _, _ in line["parts"]:
                 watch.setdefault(id.split("/")[0], set()).update(line["seats"])
         pay = {**pay, "watch": {hk: sorted(watch[hk]) for hk in sorted(watch)}}
-    return {"lines": out, "idle": [d.id for d in idle], "machines": [d.id for d in devices], "here": sorted(said), "pay": pay}
+    like = {"model": prof["model"], "quant": prof["quant"], "ctx": CTX_PER_SEQ, "keeps": "wide16", "cuts": [i for i, cut in enumerate(prof["cuts"]) if cut]}
+    return {"as": like, "lines": out, "idle": [d.id for d in idle], "machines": [d.id for d in whole], "here": sorted(said), "pay": pay,
+            "awake": awake, "slept": slept, "go": go, "rest": {} if menu is not None else {d.id: rest.get(d.id, t) for d in idle}}
 
 
 # ---- the paydays, without anybody who knows them before the others (blin/paydays.py) ----------------------------------------------------
@@ -191,7 +266,7 @@ def decide(last: dict | None, height: int, said: dict[str, dict], stakes: dict[s
 def calendar(last: dict | None, said: dict[str, dict], stakes: dict[str, int], seed: str) -> dict | None:
     """What the validators agree on about the pay: what each machine is owed for the last turn, the median of what was counted by
     each of the validators that had a place on its line; how the machines lie on the wheel; and which secrets, put together, tell the payday of an epoch. The secrets
-    themselves are not here: a validator only gets them from the others by working (blin/validator.py, shares)."""
+    themselves are not here: a validator only gets them from the others by working (blin/assembly.py, trade)."""
     from blin.paydays import TURN
     some = {by: s["pay"] for by, s in said.items() if s.get("pay")}
     if not some or not enough(sum(stakes[by] for by in some), sum(stakes.values())):
@@ -201,8 +276,9 @@ def calendar(last: dict | None, said: dict[str, dict], stakes: dict[str, int], s
         counted = {by: p["work"] for by, p in some.items() if p["epoch"] // TURN == epoch // TURN}
         if not enough(sum(stakes[by] for by in counted), whole):
             return last  # a few seconds later they will all have seen the new epoch
-        owed = {hk: round(median([(counted[by].get(hk, 0), stakes[by]) for by in some if by in counted] or [(0, 1)]))
-                for hk, some in sorted((last["watch"] if last else {}).items())}
+        watch = last["watch"] if last else {}  # who worked on another model was watched by the relays of all (blin/relays.py)
+        owed = {hk: round(median([(counted[by].get(hk, 0), stakes[by]) for by in watch.get(hk, counted) if by in counted] or [(0, 1)]))
+                for hk in sorted({*watch, *(hk for w in counted.values() for hk in w)})}
         last = {"turn": epoch // TURN, "since": epoch % TURN, "due": {hk: x for hk, x in owed.items() if x > 0}, "wheel": seed,
                 "keys": {e: k for e, k in (last or {}).get("keys", {}).items() if int(e) >= epoch}, "paid": {}, "watch": {}}
     keys = {e: k for e, k in last["keys"].items() if int(e) >= epoch - 1}
@@ -231,13 +307,10 @@ def ballot(net: str, height: int, view: int, head: str) -> dict:
     return {"net": net, "kind": "vote", "height": height, "view": view, "head": head}
 
 
-def leaf(net: str, line: dict | None, id: str | None = None) -> dict:
-    """What a machine is told: its line, or that it has no work."""
-    return {"net": net, **(line or {"idle": id})}
-
-
 def leaves(net: str, body: dict) -> list[dict]:
-    return [leaf(net, line) for line in body["lines"]] + [leaf(net, None, id) for id in body["idle"]]
+    """What the machines are told: their line, and of which model, or that they have no work, or to go where another model is."""
+    return [{"net": net, "as": body["as"], **line} for line in body["lines"]] + [{"net": net, "idle": id} for id in body["idle"]] + [
+        {"net": net, "idle": id, "go": name} for id, (name, _) in sorted(body["go"].items())]
 
 
 def head_of(net: str, height: int, prev: str | None, seed: str, body: dict) -> dict:
@@ -284,6 +357,7 @@ class Council:
     def __init__(self, net: str, me: str, sign: Callable, check: Callable, plan: Callable):
         self.net, self.me, self.sign, self.check, self.plan = net, me, sign, check, plan
         self.stakes: dict[str, int] = {}  # of the validators that may vote, read on chain
+        self.near: dict[str, int] = {}  # of the others that we can hear now: who comes back follows what they decided without it
         self.seed: Callable[[int], str | None] = lambda block: None  # the hash of a block, None if it is not known or too old
         self.block = 0  # the last one whose hash may be used
         self.last: dict | None = None  # the decision in force: {"head", "body", "view", "votes"}
@@ -293,11 +367,11 @@ class Council:
         self.votes: dict[tuple[int, int], dict[str, tuple[str, str]]] = {}
         self.plans: dict[str, tuple[dict, dict]] = {}  # digest of the head -> (head, body), of what we have computed
         self.made: dict[str, str] = {}  # facts -> digest of the head: the same proposal in a later round is not computed again
-        self.since: float | None = None  # since when a decision is wanted
         self.voted, self.proposed = (0, -1), (0, -1)
         self.parked: dict | None = None  # a proposal that waits for a statement
         self.twice: set[str] = set()  # who signed two decisions in one round: nobody counts them any more
         self.sent = -1e9, None
+        self.unfair: float | None = None  # since when a line is not shared as it could be
 
     # ---- messages ---------------------------------------------------------------------------------------------------------------------
 
@@ -320,13 +394,15 @@ class Council:
 
     # ---- 1. what we see ---------------------------------------------------------------------------------------------------------------
 
-    def see(self, machines: dict[str, dict | None], pay: dict | None, now: float) -> list:
-        """What this validator sees now. It says it again when something changed, or every minute."""
-        gist = digest([sorted((id, bool(m)) for id, m in machines.items()), pay and {k: v for k, v in pay.items() if k != "work"}, self.height])
+    def see(self, machines: dict[str, dict | None], pay: dict | None, now: float, models: dict | None = None) -> list:
+        """What this validator sees now. It says it again when something changed, or every minute. models: of each one, how much memory works on it,
+        its lines, the share of their places that users take, and how many asked for it lately."""
+        models = models or {}
+        gist = digest([sorted((id, bool(m)) for id, m in machines.items()), sorted((n, x.get("lines")) for n, x in models.items()), pay and {k: v for k, v in pay.items() if k != "work"}, self.height])
         if gist == self.sent[1] and now - self.sent[0] < 60:
             return []
         self.sent = now, gist
-        m = self.signed({"kind": "seen", "t": round(now, 3), "height": self.height, "machines": machines, "pay": pay})
+        m = self.signed({"kind": "seen", "t": round(now, 3), "height": self.height, "machines": machines, "models": models, "pay": pay})
         return [(None, m), *self.hear(m, now)]
 
     def fresh(self, now: float) -> dict[str, dict]:
@@ -347,6 +423,10 @@ class Council:
                 a[not seen] += self.stakes[by]
         if {id for id, (yes, no) in there.items() if 2 * yes > heard and 3 * no <= whole} != set(self.last["body"]["machines"]):
             return True
+        fair = all(shared(line, [by for by in said if all(said[by]["machines"].get(p[0]) for p in line["parts"])]) for line in self.last["body"]["lines"])
+        self.unfair = None if fair else now if self.unfair is None else self.unfair
+        if self.unfair is not None and now - self.unfair > UNFAIR_S:
+            return True
         pay = calendar(self.last["body"]["pay"], said, self.stakes, "")
         return (pay and {**pay, "wheel": ""}) != ((was := self.last["body"]["pay"]) and {**was, "wheel": ""})
 
@@ -354,19 +434,22 @@ class Council:
 
     @property
     def round_s(self) -> float:
-        return ROUND_S + EACH_S * len(self.last["body"]["machines"] if self.last else max((m["machines"] for m in self.said.values()), key=len, default=()))
+        """The same for all of us, or we would not count the same rounds: it only depends on the last decision."""
+        return ROUND_S + EACH_S * len(self.last["body"]["machines"]) if self.last else 1.5 * ROUND_S
 
     def leader(self, height: int, view: int) -> str:
         here = self.last["body"]["here"] if self.last else []  # who had something to say last time: one that is away is not waited for twice
         turn = drawn(f"{digest(self.last['head']) if self.last else ''}{height}", {by: s for by, s in self.stakes.items() if by in here} or self.stakes)
         return turn[view % len(turn)]
 
+    def view(self, now: float) -> int:
+        """The round, by the clock: so that whoever was away, or cut off, is in the same one as the others as soon as it is back."""
+        return int(now / self.round_s)
+
     def tick(self, now: float) -> list:
         if not self.stakes or not self.wanted(now):
-            self.since = None
             return []
-        self.since = now if self.since is None else self.since
-        turn = self.height + 1, int((now - self.since) / self.round_s)
+        turn = self.height + 1, self.view(now)
         if turn <= self.proposed or self.leader(*turn) != self.me or (seed := self.seed(self.block)) is None:
             return []
         self.proposed, said = turn, self.fresh(now)
@@ -380,7 +463,7 @@ class Council:
         """Whether we may vote for what comes out of this proposal."""
         turn, mine, theirs = (m["height"], m["view"]), sum(self.stakes.values()), sum(m["stakes"].values())
         return (m["height"] == self.height + 1 and m["prev"] == (self.last and digest(self.last["head"])) and turn > self.voted and m["by"] == self.leader(*turn)
-                and now - self.at >= GAP_S / 2 and (m["view"] == 0 or self.since is not None and now >= self.since + (m["view"] - 1) * self.round_s)
+                and now - self.at >= GAP_S / 2 and abs(m["view"] - self.view(now)) <= 1
                 and self.seed(m["block"]) == m["seed"] and set(m["stakes"]) == set(self.stakes)
                 and all(abs(m["stakes"][by] / theirs - s / mine) <= CLOSE for by, s in self.stakes.items())
                 and set(m["said"]) <= set(self.stakes) and enough(sum(self.stakes[by] for by in m["said"]), mine))
@@ -397,7 +480,7 @@ class Council:
             return []
         kind, by, out = m["kind"], m["by"], []
         if kind == "seen":
-            if by in self.said and m["t"] <= self.said[by]["t"] or abs(m["t"] - now) > STALE_S:
+            if not sound(m) or by in self.said and m["t"] <= self.said[by]["t"] or abs(m["t"] - now) > STALE_S:
                 return []
             self.said[by] = self.kept[digest(m)] = m
             if len(self.kept) > 4 * len(self.stakes) + 8:
@@ -415,7 +498,6 @@ class Council:
             if not m["want"] and self.last:
                 out.append((by, {"kind": "decided", **self.last}))
         elif kind == "propose":
-            self.since = now if self.since is None else self.since
             if m["height"] > self.height + 1:
                 return [(by, self.signed({"kind": "ask", "want": []}))]
             if not self.fair(m, now):
@@ -455,6 +537,8 @@ class Council:
         if not self.check(by, canon(ballot(self.net, *turn, m["head"])), m["sig"]):
             return []
         box = self.votes.setdefault(turn, {})
+        if len(self.votes) > 64:  # somebody votes in rounds that are not
+            del self.votes[max(self.votes, key=lambda one: abs(one[1] - self.view(now)))]
         if box.setdefault(by, (m["head"], m["sig"]))[0] != m["head"]:
             self.twice.add(by)
             del box[by]
@@ -474,9 +558,10 @@ class Council:
         no = head["height"], m["view"]
         if no <= self.no or head_of(self.net, head["height"], head["prev"], head["seed"], body) != head:
             return []
-        if not signed_by(self.net, *no, digest(head), m["votes"], self.stakes, self.check):
-            return []
-        self.last, self.at, self.since, self.parked = {k: m[k] for k in ("head", "body", "view", "votes")}, now, None, None
+        if not any(signed_by(self.net, *no, digest(head), m["votes"], some, self.check) for some in (self.stakes, self.near)):
+            return []  # a decision that a minority makes us believe misleads us alone: the machines count for themselves
+        self.last, self.at, self.parked = {k: m[k] for k in ("head", "body", "view", "votes")}, now, None
+        self.unfair = None
         self.votes = {turn: box for turn, box in self.votes.items() if turn > no}
         self.plans, self.made = {}, {}
         return []

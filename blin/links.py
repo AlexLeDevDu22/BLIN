@@ -162,10 +162,12 @@ class BadStates(ValueError):
 
 
 class Peers:
-    """The links of a machine, one from the machine before it and one to the next, and the states it keeps for the validator."""
+    """The links of a machine, one from the machine before it and one to the next, and the states it keeps for the validator. beside: those
+    it has for another validator (blin/seats.py). One port serves them all."""
 
-    def __init__(self, port: int = 0):
-        self.port, self.server = port, None
+    def __init__(self, port: int = 0, beside: "Peers | None" = None):
+        self.port, self.server, self.all = port, None, beside.all if beside else []
+        self.all.append(self)
         self.caller: tuple[int, bytes] | None = None  # (link, secret) of the machine that may call
         self.way = None  # (link, connection, what waits to leave) to the next machine
         self.pump = None
@@ -184,6 +186,7 @@ class Peers:
     def close(self):
         self.caller = None
         self.leave()
+        self.all.remove(self)
         if self.server:
             self.server.close()
             self.server = None
@@ -200,15 +203,16 @@ class Peers:
         """The machine before calls. We prove that we have the secret, then only read what was sealed with it."""
         try:
             first = json.loads(await asyncio.wait_for(ws.recv(), 10))
-            caller = self.caller
-            if not caller or first["link"] != caller[0]:
+            me = next((p for p in self.all if p.caller and p.caller[0] == first["link"]), None)
+            if not me:
                 return
+            caller = me.caller
             await ws.send(seal(caller[1], bytes.fromhex(first["nonce"])))
             async for frame in ws:
-                if self.caller != caller:  # the line has changed
+                if me.caller != caller:  # the line has changed
                     return
                 h, states = unpack(unseal(caller[1], frame))
-                self.arrive(h["pass"], 1, states)
+                me.arrive(h["pass"], 1, states)
         except (ValueError, KeyError, TypeError, TimeoutError, websockets.WebSocketException):
             pass  # a stranger, or a connection that ended
 

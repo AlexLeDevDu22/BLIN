@@ -14,14 +14,16 @@ import council as play
 from blin import council
 from blin.council import canon, decide, digest, drawn, median, obey, orders, seats, told
 from blin.paydays import TURN
+from blin.planner import Device
+from blin.weights import MODELS
 
 THREE = {"a": 400, "b": 300, "c": 300}
 # the digest of one plan of 60 machines, computed on a Mac (ARM) and by GitHub's computers (x86) at every push: a plan that depends on the processor could not be voted
-GOLDEN = "e610bf1b80a28cec8091c898200ce6eb44b61b8bff1847a895a94b5e9a0384cb"
+GOLDEN = "56f8ae5fc7e5dc3d83495c1fe7bbaf7dcdddef6863a941e3fb017161bcad46db"
 
 
-def said(stakes, devices, pay=None):
-    return {v: {"machines": {d.id: told(d) for d in devices}, "pay": pay and pay[v]} for v in stakes}
+def said(stakes, devices, pay=None, t=0.0, models=None):
+    return {v: {"t": t, "height": 0, "machines": {d.id: told(d) for d in devices}, "models": models or {}, "pay": pay and pay[v]} for v in stakes}
 
 
 def fails(why: str, *a):
@@ -36,7 +38,7 @@ def fails(why: str, *a):
 def same_everywhere():
     prof, some = play.prof(), play.crowd(60)
     first = decide(None, 1, said(THREE, some), THREE, digest("block"), prof)
-    turned = {v: {"machines": dict(reversed(s["machines"].items())), "pay": None} for v, s in reversed(said(THREE, some).items())}
+    turned = {v: {"t": 0.0, "machines": dict(reversed(s["machines"].items())), "pay": None} for v, s in reversed(said(THREE, some).items())}
     assert canon(decide(None, 1, turned, dict(reversed(THREE.items())), digest("block"), play.prof())) == canon(first), "the order in which facts come changes the plan"
     assert decide(None, 1, said(THREE, some), THREE, digest("another block"), prof)["lines"] != first["lines"], "who chooses its measures could choose its line"
     if "--print" in sys.argv:
@@ -66,6 +68,11 @@ def faults():
         body = w.honest[0].last["body"]
         assert not [id for id in body["machines"] if id.startswith("ghost")] and len(body["machines"]) == 30, kinds
         assert w.at_work() > .9, (kinds, w.at_work())
+    # at the start, one of them does not see all the machines yet: they count the same rounds all the same
+    w = play.World({f"v{i}": 100 for i in range(4)}, play.crowd(30))
+    w.blind = {"v0": {f"m{i:05}" for i in range(9)}, "v1": {"m00000"}}
+    w.run(60, until=lambda: all(c.last for c in w.honest))
+    assert all(c.last for c in w.honest), "they never vote in the same round"
     # the validator with the most stake stops in the middle: the others go on without it
     w = play.World({"big": 300, "b": 250, "c": 250, "d": 200}, play.crowd(30))
     w.run(60, until=w.settled)
@@ -157,10 +164,56 @@ def the_pay():
     print("ok    one validator in four that lies about the work changes the pay of nobody")
 
 
+def the_models():
+    """The models wake up as the machines arrive, up to the largest open one; and nobody wakes one up with words."""
+    menu = [["qwen3.5-0.8b", 1000, 200], *([n, *m["mib"]] for n, m in MODELS.items() if "mib" in m)]
+    machines = [Device(f"k{i % 200:03}/{i}", 24000 if i % 3 else 80000, 1.0) for i in range(200)]
+    here, there, last, t, woke = [], {}, {"lines": []}, 0.0, []
+    for n in range(5, 201, 5):
+        t += 60
+        here += machines[n - 5:n]
+        for _ in range(3):  # those that are sent away arrive at the other model, which has its line
+            now = {n: {"mib": sum(d.mem_mib for d in some), "lines": 1, "busy": 0.0} for n, some in there.items()}
+            awake, slept, go = council.share_out(last, here, said(THREE, here, t=t, models=now), THREE, t, menu)
+            last = {"lines": [], "awake": awake, "slept": slept, "go": {}}
+            for d in [d for d in here if d.id in go]:
+                there.setdefault(go[d.id][0], []).append(d)
+                here.remove(d)
+        woke += [n for n in there if n not in woke]
+    assert {*woke} == {n for n, *_ in menu[1:]} and woke.index("kimi-k3.1-pro") > 3, woke
+    assert all(sum(d.mem_mib for d in some) >= next(need for m, need, _ in menu if m == n) for n, some in there.items())
+    assert all(d.mem_mib >= next(least for m, _, least in menu if m == n) for n, some in there.items() for d in some)
+    print(f"ok    {len(machines)} machines arrive, 5 at a time: {len(woke)} models wake up one after the other: {', '.join(woke)}")
+
+    ours = [Device(f"h{i}/0", 8000, 1.0) for i in range(3)]
+    wakes = lambda some, last={"lines": []}, **k: council.share_out(last, some, said(THREE, some, **k), THREE, k.get("t", 0.0), menu)[0]
+    assert not wakes([*ours, Device("liar/0", 9e6, 1.0), Device("liar/1", 9e6, 1.0)]), "one miner woke up a giant"
+    some = [Device(f"b{i}/0", 80000, 1.0) for i in range(6)]
+    assert "deepseek-v4.1-flash" in wakes(some) and "gpt-oss-120b" in wakes(some, models={"gpt-oss-120b": {"asked": 5}})
+    said_ = said(THREE, some)
+    said_["a"]["models"] = {"gpt-oss-120b": {"asked": 10**6}}  # one validator alone says that people want it
+    assert "deepseek-v4.1-flash" in council.share_out({"lines": []}, some, said_, THREE, 0.0, menu)[0]
+    # nobody can hold it any more: it goes back to sleep, and rests
+    last = {"lines": [], "awake": {"glm-5.3": 0.0}}
+    awake, slept, _ = council.share_out(last, ours, said(THREE, ours, t=2000.0), THREE, 2000.0, menu)
+    assert not awake and slept == {"glm-5.3": 2000.0}
+    home = decide({"lines": [], "machines": [], "rest": {ours[0].id: 0.0}}, 1, said(THREE, ours[:1], t=700.0), THREE, digest("block"), play.prof(), menu=None)
+    assert home["go"] == {ours[0].id: ["", 700.0]} and council.leaves("733/x", home)[-1]["go"] == ""
+    print("ok    what users ask for wakes up first; the word of one validator, or the memory that one miner claims, wakes up nothing")
+
+    m = {"t": 1.0, "height": 0, "machines": {"a/1": told(ours[0]), "b/1": None}, "models": {"x": {"mib": 1, "lines": 1, "busy": 0.5}}, "pay": None}
+    assert council.sound(m)
+    for bad in ({"t": float("nan")}, {"machines": {"a/1": {"is": [1]}}}, {"machines": []}, {"models": {"x": 3}}, {"pay": {"epoch": "1"}},
+                {"machines": {"a/1": {**told(ours[0]), "at": ["x"]}}}, {"machines": {"a" * 300: None}}):
+        assert not council.sound({**m, **bad}), bad
+    print("ok    a statement that makes no sense is not read: it stops nobody")
+
+
 if __name__ == "__main__":
     same_everywhere()
     if "--print" not in sys.argv:
         draws()
         orders_are_checked()
         the_pay()
+        the_models()
         faults()

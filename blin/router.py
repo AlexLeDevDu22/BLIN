@@ -68,7 +68,7 @@ REST = 16  # passes without drafts, once those of a request have taken more time
 LONG_COPY = 9  # after a match of this many tokens, the copy goes on by itself: the last device drafts nothing
 COPY_P = [0, .20, .48, .57, .62, .66, .71, .74, .77, .80, .82, .84, .86, .88, .90, .92, .95]  # chance that a copied token
 # is right after a match of this many (measured on 40 answers of Qwen3.5-0.8B, scripts/bench_prompts.json not included)
-_ids = itertools.count()
+_ids = itertools.count(secrets.randbits(50))  # a machine works for several validators: their passes and links must not have the same numbers
 
 
 def ema(old: float | None, new: float) -> float:
@@ -153,6 +153,8 @@ class Worker:
         self.failed_at = 0.0
         self.work = deque(maxlen=4000)  # (time, compute ms) of its recent hops, for the dashboard
         self.line = None  # the line of the plan it belongs to
+        # several validators (blin/assembly.py): our share of its places, the order it obeys, the layers it has downloaded for the next one, orders it refused in a row
+        self.share, self.leaf, self.fetched, self.refused = 1.0, None, None, 0
         self.shard = None
         self.set_shard(hello.get("shard"))
 
@@ -320,7 +322,7 @@ class Worker:
             again, first = [], next((c[1] for c in calls if not isinstance(c[1], np.ndarray)), None)
             for i in range(0, total, AGAIN):  # piece by piece, so that the passes of the others go in between
                 n = min(AGAIN, total - i)
-                _, body = await self.call({"op": "again", "at": a, "pos": i, "n": n, "dtype": first and first.dtype, "passes": [
+                _, body = await self.call({"op": "again", "at": a, "pos": i, "n": n, "of": total, "dtype": first and first.dtype, "passes": [
                     [c[5].at, c[0], c[5].n, [] if first is None else c[1].parts] for c in calls if c[0] < i + n and c[0] + c[5].n > i]}, timeout=120)
                 again.append(Packed(body, self.keeps, made[a]).check(n).pick(mine).read())
             again = np.concatenate(again)
@@ -381,7 +383,8 @@ class Worker:
         if n > MAX_DRAFT + 1 or before - sent <= self.rtt_ms / 1000:
             return
         took, expected, passes = self.stint
-        self.stint = took + (self.heard - before) * 1000, expected + self.compute_ms(n, check, draft), passes + 1
+        # between two of our passes, those of the other validators
+        self.stint = took + (self.heard - before) * 1000, expected + self.compute_ms(n, check, draft) / self.share, passes + 1
         if self.stint[0] > STINT_MS and passes > 20:
             self.slow, self.stint = max(self.stint[0] / self.stint[1], 1.0), (0.0, 0.0, 0)
 

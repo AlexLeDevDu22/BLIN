@@ -109,13 +109,13 @@ class Relays:
             self.v.event(f"a relay serves {d['name']} at {d['url']}", "join")
         self.of[d["url"]] = {k: d[k] for k in ("url", "model", "name", "machines", "lines", "mib", "need_mib", "least_mib", "busy", "tok_s")} | {
             "t": time.time(), "who": set(d["who"])}
-        return {"bans": self.v.bans(), "phones": self.v.phones, "go": {} if new else self.moves(d["spare"], d["url"])}
+        return {"bans": self.v.bans(), "phones": self.v.phones, "go": {} if new or self.v.council else self.moves(d["spare"], d["url"])}
 
     async def loop(self):
         while True:
             await asyncio.sleep(REPORT_S)
             self.v.look()
-            if self.live():
+            if self.live() and not self.v.council:  # with the others, the council says who goes where (blin/council.py, share_out)
                 self.v.send_away(self.moves(self.v.spare(), self.v.url))
 
 

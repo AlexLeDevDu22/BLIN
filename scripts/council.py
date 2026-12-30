@@ -41,7 +41,7 @@ class World:
     def __init__(self, stakes: dict[str, int], machines: list[Device], kinds: dict | None = None, seed: int = 0, slots: int = SLOTS, a_prof=None):
         self.stakes, self.kinds, self.rng, self.prof = stakes, kinds or {}, random.Random(seed), a_prof or prof()
         self.there = {d.id: d for d in machines}
-        self.now, self.queue, self.ids = 0.0, [], itertools.count()
+        self.now, self.queue, self.ids = 1.8e9, [], itertools.count()  # as a real clock: rounds are counted from 1970
         self.known: dict[tuple, dict] = {}  # facts -> plan: every honest validator computes the same, one of them is enough here
         self.up = {v for v in stakes if self.kinds.get(v) != "silent"}
         self.at = {v: (self.rng.uniform(0, 60), self.rng.uniform(0, 60)) for v in stakes}
@@ -52,6 +52,7 @@ class World:
             c = self.v[who] = Council(NET, who, lambda data, who=who: mark(who, data), check, lambda *facts: self.plan(slots, *facts))
             c.stakes, c.block, c.seed = dict(stakes), 1, lambda block: hashlib.sha256(f"block {block}".encode()).hexdigest()
         self.caught: dict[str, set] = {}  # validator -> machines it caught
+        self.blind: dict[str, set] = {}  # and those that it does not see yet
 
     def plan(self, slots, last, height, said, stakes, seed):
         key = digest([last and last["lines"], height, said, stakes, seed])
@@ -68,6 +69,8 @@ class World:
             return self.eyes[key]
         rng, out = random.Random(f"{who}{int(self.now / 60)}"), {}
         for id, d in self.there.items():
+            if id in self.blind.get(who, ()):
+                continue
             out[id] = None if id in self.caught.get(who, ()) else told(Device(id, d.mem_mib, d.unit_ms * rng.uniform(.95, 1.05), d.rtt_ms * rng.uniform(.9, 1.1)))
         if self.kinds.get(who) in ("liar", "two-faced"):
             out = {id: None if i % 2 else {**m, "is": [m["is"][0], 1000.0, *m["is"][2:]]} for i, (id, m) in enumerate(out.items()) if m}

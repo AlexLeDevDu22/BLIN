@@ -193,14 +193,17 @@ def error(status: int, message: str) -> dict:
                       "code": {404: "model_not_found", 429: "rate_limit_exceeded"}.get(status)}}
 
 
-def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict):
+def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asleep: Callable = dict, wanted: Callable = lambda name: None):
     """The routes. answer(question, request) starts an answer: it returns a queue of what happens to it, or raises. others(): the models that
-    run elsewhere, and where."""
+    run elsewhere, and where. asleep(): those that wake up when enough machines are there, and the memory they take, in MiB; wanted(name): somebody
+    asks for one of them."""
     app.add_middleware(Small)
 
     @app.get("/v1/models")
     def models():
-        return {"object": "list", "data": [{"id": m, "object": "model", "created": 0, "owned_by": "blin"} for m in (model, *others())]}
+        awake, rest = others(), asleep()
+        return {"object": "list", "data": [{"id": m, "object": "model", "created": 0, "owned_by": "blin", "status": "awake" if m in (model, *awake) else "asleep",
+                                            **({"wakes_at_gib": round(rest[m] / 1024)} if m in rest else {})} for m in (model, *awake, *rest)]}
 
     @app.exception_handler(ValidationError)
     async def malformed(_, e: ValidationError):
@@ -214,6 +217,9 @@ def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict):
         if asked != model:
             if url := others().get(asked):
                 raise HTTPException(307, f"this model runs at {url}", {"Location": url + r.url.path})
+            if asked in (rest := asleep()):
+                wanted(asked)
+                raise HTTPException(503, f"{asked} sleeps: it wakes up by itself as soon as {rest[asked] / 1024:,.0f} GiB of machines are free for it", {"Retry-After": "600"})
             raise HTTPException(404, f"the model {asked!r} does not exist here: this network runs {', '.join((model, *others()))}")
 
     @app.post("/v1/systemone")

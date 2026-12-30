@@ -9,6 +9,7 @@ connection or a phone network, with no port to open. It either loads fixed layer
 
 import argparse
 import asyncio
+import contextlib
 import hashlib
 import os
 import platform
@@ -26,6 +27,7 @@ import websockets
 from blin.audit import held
 from blin.engines import DRAFT_VOCAB, MAX_DRAFT, TOP_K, LlamaCppShard, cards, gguf_path, sampled
 from blin.links import SUMS, BadStates, Peers, Told, summed
+from blin.seats import Machine, Seat
 from blin.timing import Timing
 from blin.weights import room
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
@@ -407,24 +409,75 @@ class Holder:
             self.engine.reset(seq)
 
 
-async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None = None):
-    """Answers the frames of a connection. run(fn, *args): calls fn where the device computes. While it computes, the
-    next frames arrive and the last answers leave. on_welcome(frame): nobody is obeyed before it has accepted them.
-    peers: its direct links with the other machines of its line."""
-    waiting, news, replies, calls = [], asyncio.Event(), asyncio.Queue(), set()
+class Desk:
+    """What a machine computes next: a single list for all the validators it works for, so that their passes are computed together.
+    run(fn, *args): calls fn where the device computes. While it computes, the next frames arrive and the last answers leave."""
 
-    def ready(frame):
-        waiting.append(frame)
-        news.set()
+    def __init__(self, holder: Holder, run):
+        self.holder, self.run, self.waiting, self.news = holder, run, [], asyncio.Event()
+        self.task = asyncio.create_task(self.work())
+
+    def put(self, h: dict, payload: bytes, seat: Seat):
+        self.waiting.append((h, payload, seat))
+        self.news.set()
+
+    def drop(self, seat: Seat):
+        """Nobody waits any more for what this validator asked."""
+        self.waiting[:] = [f for f in self.waiting if f[2] is not seat]
+
+    async def work(self):
+        holder = self.holder
+        while True:
+            if not self.waiting:
+                self.news.clear()
+                await self.news.wait()
+                continue
+            frames = holder.batcher.take(self.waiting) if holder.batcher else [self.waiting.pop(0)]
+            t0 = time.perf_counter()
+            answers = await answer(holder, self.run, [f[:2] for f in frames], frames[0][2].peers)
+            ms = (time.perf_counter() - t0) * 1000
+            for (h, payload, seat), y in zip(frames, answers):  # report an error to the validator, keep serving
+                extra, body = ({}, y) if isinstance(y, bytes) else (y, b"") if isinstance(y, dict) else (failure(y), b"")
+                if seat.peers and "pass" in h:
+                    told, body = seat.peers.hand(h, payload, y, holder.inside.pop(h["pass"], ()), holder.first)
+                    extra = extra | told
+                seat.replies.put_nowait(pack({"id": h.get("id"), "ok": True, "ms": ms, "b": len(frames), **extra}, body))
+
+
+def failure(e: Exception) -> dict:
+    return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None = None, desk: Desk | None = None, machine: Machine | None = None,
+                  who: str | None = None):
+    """Answers the frames of a connection. on_welcome(frame): nobody is obeyed before it has accepted them. peers: its direct links with the
+    other machines of its line. desk, machine: what it shares with its connections to the other validators, this one being `who`."""
+    seat, calls, own = Seat(peers, who), set(), desk is None
+    desk, replies = desk or Desk(holder, run), seat.replies
 
     async def reach(h):
         try:
-            told = await (asyncio.to_thread(holder.fetch, h["model"], h["quant"], h["l0"], h["l1"]) if h["op"] == "fetch" else
-                          peers.dial(h) if h["op"] == "dial" else peers.reach(h["to"]))
+            if h["op"] == "fetch" and machine and "order" in h:
+                machine.ordered(seat, h)
+            elif h["op"] == "fetch" and machine:
+                raise PermissionError("no order says to download this")
+            if h["op"] == "assign":
+                told = {"shard": await machine.assign(seat, h)}
+            else:
+                told = await (asyncio.to_thread(holder.fetch, h["model"], h["quant"], h["l0"], h["l1"]) if h["op"] == "fetch" else
+                              peers.dial(h) if h["op"] == "dial" else peers.reach(h["to"]))
             told = {**(told or {}), "ok": True}
         except Exception as e:
-            told = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            told = failure(e)
         replies.put_nowait(pack({"id": h.get("id"), **told}))
+
+    async def again(h, payload):
+        await machine.redo(seat, h)
+        desk.put(h, payload, seat)
+
+    def later(coro):
+        calls.add(task := asyncio.create_task(coro))
+        task.add_done_callback(calls.discard)
 
     def linked(h, payload) -> bool:
         """What concerns the links, or a download, does not wait for the computations."""
@@ -444,40 +497,44 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
             replies.put_nowait(pack({"id": h.get("id"), "ok": True}))
             return True
         elif h["op"] in ("dial", "knock", "fetch"):
-            calls.add(task := asyncio.create_task(reach(h)))
-            task.add_done_callback(calls.discard)
+            later(reach(h))
             return True
         elif h["op"] in ("keep", "show"):
             try:
                 told, body = {"ok": True}, peers.show(h["what"]) if h["op"] == "show" else peers.keep(h["passes"]) or b""
             except Exception as e:
-                told, body = {"ok": False, "error": f"{type(e).__name__}: {e}"}, b""
+                told, body = failure(e), b""
             replies.put_nowait(pack({"id": h.get("id"), **told}, body))
             return True
         return False
     if peers:
         peers.forget(None)
-        peers.deliver = ready
+        peers.deliver = lambda frame: desk.put(*frame, seat)
 
     async def read():
         known = on_welcome is None
-        try:
-            async for frame in ws:
-                h, payload = unpack(frame)
-                if h["op"] != "welcome":
-                    if not known:
-                        raise PermissionError("this validator did not say who it is")
-                    if h["op"] == "go":
-                        raise Moved(h["url"])
-                    if h["op"] == "assign":  # whatever was asked of the layers it held, nobody waits for it any more
-                        waiting.clear()
-                    if not peers or not linked(h, payload):
-                        ready((h, payload))
-                elif on_welcome:
+        async for frame in ws:
+            h, payload = unpack(frame)
+            if h["op"] == "welcome":
+                if on_welcome:
                     on_welcome(h)
                     known = True
-        finally:
-            news.set()
+                    if machine:
+                        machine.there.add(who)
+                continue
+            if not known:
+                raise PermissionError("this validator did not say who it is")
+            if h["op"] == "go" and not machine:
+                raise Moved(h["url"])
+            if h["op"] == "assign":  # whatever was asked of the layers it held, nobody waits for it any more
+                desk.drop(seat)
+            if machine and not machine.mine(seat, h):
+                replies.put_nowait(pack({"id": h.get("id"), **failure(PermissionError("this validator has no such place here"))}))
+            elif not peers or not linked(h, payload):
+                if machine and h["op"] in ("assign", "again"):
+                    later(reach(h) if h["op"] == "assign" else again(h, payload))
+                else:
+                    desk.put(h, payload, seat)
 
     async def send():
         while True:
@@ -485,27 +542,13 @@ async def session(ws, holder: Holder, run, on_welcome=None, peers: Peers | None 
 
     reader, sender = asyncio.create_task(read()), asyncio.create_task(send())
     try:
-        while not reader.done():
-            if not waiting:
-                news.clear()
-                await news.wait()
-                continue
-            frames = holder.batcher.take(waiting) if holder.batcher else [waiting.pop(0)]
-            t0 = time.perf_counter()
-            answers = await answer(holder, run, frames, peers)
-            ms = (time.perf_counter() - t0) * 1000
-            for (h, payload), y in zip(frames, answers):  # report an error to the validator, keep serving
-                extra, body = ({}, y) if isinstance(y, bytes) else (y, b"") if isinstance(y, dict) else (
-                    {"ok": False, "error": f"{type(y).__name__}: {y}"}, b"")
-                if peers and "pass" in h:
-                    told, body = peers.hand(h, payload, y, holder.inside.pop(h["pass"], ()), holder.first)
-                    extra = extra | told
-                replies.put_nowait(pack({"id": h.get("id"), "ok": True, "ms": ms, "b": len(frames), **extra}, body))
-        await reader  # raises what ended the connection, if anything did
+        await asyncio.wait({reader, desk.task}, return_when=asyncio.FIRST_COMPLETED)
+        await (reader if reader.done() else desk.task)  # raises what ended the connection, if anything did
     finally:
-        reader.cancel()
-        sender.cancel()
-        for task in calls:
+        desk.drop(seat)
+        if machine:
+            machine.gone(seat)
+        for task in (reader, sender, *calls, *[desk.task] * own):
             task.cancel()
 
 
@@ -539,6 +582,9 @@ class Moved(Exception):
     """The validator sends this machine to another of its relays (blin/relays.py)."""
 
 
+FEATURES = {"direct": True, "marks": True, "moves": True}  # what a validator may ask of this client
+
+
 async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=None, stop_after_errors=0, port: int = 0, moved=None):
     """Serves the router or validator at `url`, reconnecting forever.
 
@@ -547,25 +593,35 @@ async def serve(url: str, hello: dict, holder: Holder, headers=None, on_welcome=
     directly (blin/links.py). Without one, it can only call the next machine. moved(url): called when it is sent to another relay, which
     has to prove the same identity.
     """
-    peers, hello = Peers(port), {**hello, "direct": True, "marks": True, "moves": True, "port": port or None}
+    peers, hello = Peers(port), {**hello, **FEATURES, "port": port or None}
+    try:
+        async with computing(holder) as run:
+            await peers.listen()
+            await dial(url, hello, holder, headers, on_welcome, stop_after_errors, run, peers, moved)
+    finally:
+        peers.close()
+
+
+@contextlib.asynccontextmanager
+async def computing(holder: Holder):
+    """Where a machine computes: run(fn, *args)."""
     compute = ThreadPoolExecutor(max_workers=1)  # one compute thread: engines are not re-entrant
     loop = asyncio.get_running_loop()
+    run = lambda fn, *args: loop.run_in_executor(compute, fn, *args)
 
     async def rest():
         while True:
             await asyncio.sleep(5)
-            await loop.run_in_executor(compute, holder.rest)
-
+            await run(holder.rest)
     resting = asyncio.create_task(rest())
     try:
-        await peers.listen()
-        await _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers, moved)
+        yield run
     finally:
         resting.cancel()
-        peers.close()
 
 
-async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, compute, loop, peers, moved=None):
+async def dial(url, hello, holder, headers, on_welcome, stop_after_errors, run, peers, moved=None, **shared):
+    """Keeps a connection to a validator. shared: what it has in common with those to the others (session)."""
     failures = 0
     while True:
         try:
@@ -575,8 +631,9 @@ async def _serve(url, hello, holder, headers, on_welcome, stop_after_errors, com
                 await ws.send(pack({"op": "hello", **hello, "shard": holder.info}))
                 print(f"connected to {url}", flush=True)
                 failures = 0
-                holder.active.clear()  # requests of a lost connection never come back
-                await session(ws, holder, lambda fn, *args: loop.run_in_executor(compute, fn, *args), on_welcome, peers)
+                if not shared:
+                    holder.active.clear()  # requests of a lost connection never come back
+                await session(ws, holder, run, on_welcome, peers, **shared)
         except Moved as e:
             url = str(e)
             print(f"another relay needs this machine: {url}", flush=True)

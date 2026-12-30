@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 import numpy as np
-from test_relays import BIG, SAID, port, post, stage, until
+from test_relays import BIG, SAID, alone, port, post, stage, until
 
 from blin import miner, validator
 from blin.engines import LlamaCppShard, cards, gguf_path
@@ -51,6 +51,7 @@ def shared_out():
 async def server():
     keys, uids, written, _, make = stage("ab")
     at = port()
+    alone(keys["validator"], f"http://127.0.0.1:{at}")
     v = make(BIG, "Q8_0", at, None)
     v.owner_uid = uids[keys["b"].ss58_address]  # it gets the weight that nobody earned, and burns it
     asyncio.create_task(v.run())
@@ -109,9 +110,17 @@ def lend():
     _, _, base, host, *rest = sys.argv
     keys = stage("ab")[0]
 
-    async def find(netuid, url):
-        return base.replace("http", "ws") + "/ws", keys["validator"].ss58_address
-    miner.find_validator, miner.platform.node, sys.argv = find, lambda: host, [sys.argv[0], *rest]
+    class Nothing:
+        def __init__(self, *_):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+    alone(keys["validator"], base)
+    miner.bt.Subtensor, miner.platform.node, sys.argv = Nothing, lambda: host, [sys.argv[0], *rest]
     miner.main()
 
 

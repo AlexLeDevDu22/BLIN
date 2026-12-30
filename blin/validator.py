@@ -44,16 +44,17 @@ from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 
 from blin import api, common, devices
+from blin.assembly import Assembly
 from blin.audit import RNG, Auditor
 from blin.engines import MAX_DRAFT, crossing, model_profile
 from blin.paydays import TURN, Paydays
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, knock, locate
-from blin.relays import CALM, MOVED, SHARE, Relays, Report
-from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Router, Worker
+from blin.relays import CALM, MOVED, ROOM, SHARE, Relays, Report
+from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Refused, Router, Worker
 from blin.second import Records, answers, blind, pack_work, question, unpack_work
 from blin.timing import Timing
-from blin.weights import gguf_path, pinned, title
+from blin.weights import MODELS, gguf_path, pinned, title
 from blin.wire import PING_S, SILENT_S, Packed, Part, pack, unpack
 
 ALPHA = 0.3  # weight of the last epoch in a miner's score: one lucky epoch must not swing weights
@@ -178,6 +179,8 @@ class Validator:
     anew = False  # the next plan owes nothing to the present lines
     scores_file: Path | None = None
     relays = reports = None  # the only one of its network
+    council = None  # it decides alone: a simulation, or a relay (blin/assembly.py)
+    path, parent = "", None  # where the network of another model answers, at the address of the main one (open)
     leaving = frozenset()
     away: dict[str, tuple] = {}  # Worker.id -> a machine that vanished while it served, until when its line waits
     saved = None  # what save_lines wrote last
@@ -223,7 +226,11 @@ class Validator:
         self.planner, self.turn = None, 0  # the process that plans a large network; plans made, in all
         self.started = self.last_epoch = time.time()
         self.ids = itertools.count(1)
-        mine = f"-{a.port}" if a.main else ""  # relays on one computer have their own files
+        self.path = getattr(a, "path", "")
+        self.others: dict[str, Validator | None] = {}  # those that are awake here, None while one is being opened
+        self.asked: dict[str, deque] = {}  # when users asked for the models that sleep
+        self.tasks: set[asyncio.Task] = set()
+        mine = f"-{self.path[3:] or a.port}" if a.main else ""  # relays on one computer have their own files
         # last measure of how the total time grows with the questions asked at once
         self.curve_file = common.ROOT / ".localnet" / f"curve-{self.netuid}{mine}.json"
         self.curve: dict | None = json.loads(self.curve_file.read_text()) if self.curve_file.exists() else None
@@ -246,6 +253,9 @@ class Validator:
         self.askers, self.resting, self.leaving = 0.0, {}, set()  # what `look` finds; machines on their way to another relay
         self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
         self.used = time.time()  # last request or audit
+        me = self.standing()  # and what the council chooses from: [name, MiB of a line, MiB that a machine must have], ours first
+        self.menu = None if self.path else [[a.model, round(me["need_mib"]), round(me["least_mib"])],
+                                            *([n, *m["mib"]] for n, m in MODELS.items() if "mib" in m and n != a.model)]
 
     # ---- live updates -------------------------------------------------------------------------
 
@@ -271,6 +281,18 @@ class Validator:
     async def refresh(self):
         async def read(c):
             return await c.subnets.metagraph(netuid=self.netuid), await c.weights.weights(self.netuid), await common.epoch_no(c, self.netuid)
+        if self.parent:  # the main network has just read all of it
+            for k in ("block", "uids", "incentive", "validators", "my_uid", "owner_uid", "onchain", "weights_block", "epoch_no"):
+                setattr(self, k, getattr(self.parent, k))
+        else:
+            await self.read_chain(read)
+        for hk, s in self.scores.items():
+            s.uid = self.uids.get(hk)
+        for w in self.router.workers:
+            w.uid = self.number(w.id)
+        self.new_turn()
+
+    async def read_chain(self, read):
         mg, rows, self.epoch_no = await self.chain(read)
         self.block = mg.block
         self.uids = {n.hotkey: n.uid for n in mg}
@@ -280,14 +302,10 @@ class Validator:
         self.onchain = {int(k): round(v, 4) for k, v in rows.get(self.my_uid, {}).items()}
         if self.weights_block is None and self.onchain:  # it restarts: an epoch lasts as long as before, or the scores forget faster
             self.weights_block = next(n.last_update for n in mg if n.uid == self.my_uid)
-        for hk, s in self.scores.items():
-            s.uid = self.uids.get(hk)
-        for w in self.router.workers:
-            w.uid = self.number(w.id)
-        self.new_turn()
 
     def new_turn(self):
-        """At the first epoch of a turn: what was done in the last one is what is due in this one, and the wheel is drawn."""
+        """At the first epoch of a turn: what was done in the last one is what is due in this one, and the wheel is drawn. With other
+        validators, both are only our word, and the council draws (blin/council.py, calendar)."""
         if self.epoch_no is None or self.reports or self.paydays.turn == self.epoch_no // TURN:
             return
         for s in self.scores.values():
@@ -307,7 +325,7 @@ class Validator:
         while True:
             try:
                 if rate is None:
-                    rate = await self.chain(lambda c: c.hyperparameters.weights_rate_limit(self.netuid))
+                    rate = 0 if self.parent else await self.chain(lambda c: c.hyperparameters.weights_rate_limit(self.netuid))
                 await self.refresh()
                 due = self.weights_block is None or self.block - self.weights_block > rate  # chain rate limit
                 if due and time.time() - self.last_epoch >= self.a.epoch:
@@ -373,7 +391,9 @@ class Validator:
             self.weights_block = self.block
             return
         worth = {hk: s.score for hk, s in self.scores.items() if s.score > 1e-3}
-        if self.epoch_no is not None and (days := self.paydays.now(self.epoch_no)):
+        if self.council and (agreed := self.council.payday()) is not None:
+            worth = {hk: x for hk, x in agreed.items() if not self.known(hk).banned}
+        elif self.epoch_no is not None and (days := self.paydays.now(self.epoch_no)):
             worth = {hk: s.due * days.get(hk, 0.0) for hk, s in self.scores.items()}
         weights = {uid: x for hk, x in worth.items() if x > 0 and (uid := self.scores[hk].uid) is not None and uid != self.my_uid}
         burn = not weights and self.owner_uid is not None  # or the last ones would go on paying who left
@@ -520,7 +540,60 @@ class Validator:
 
     @property
     def url(self) -> str:
+        return self.home + self.path
+
+    @property
+    def home(self) -> str:
         return self.a.public_url or f"http://{self.a.external_ip or common.local_ip()}:{self.a.external_port or self.a.port}"
+
+    def spawn(self, coro):
+        self.tasks.add(task := asyncio.create_task(coro))
+        task.add_done_callback(self.tasks.discard)
+
+    def models(self) -> dict[str, dict]:
+        """How each model that runs here is, for the council (blin/council.py, share_out)."""
+        if self.path:
+            return {}
+        like = {d["model"]: d for d in [*self.relays.live(), self.standing()]}
+        return {n: {"mib": round((d := like.get(n, {})).get("mib", 0)), "lines": d.get("lines", 0), "busy": round(d.get("busy", 0.0), 2),
+                    "asked": sum(time.time() - t < 3600 for t in self.asked.get(n, ()))} for n in {*like, *self.asked}}
+
+    def asleep(self) -> dict[str, int]:
+        """The other models that this network serves as soon as it has the machines for: the memory that each one takes, in MiB."""
+        return {n: round(ROOM * need) for n, need, _ in (self.menu or [])[1:] if n not in self.relays.menu()}
+
+    def keep_awake(self, names: set[str]):
+        """Opens the networks of these models here, and closes the other ones."""
+        for name in names - self.others.keys():
+            self.others[name] = None
+            self.spawn(self.open(name))
+        for name in [n for n, v in self.others.items() if v and n not in names]:
+            self.spawn(self.others.pop(name).close())
+
+    async def open(self, name: str):
+        """The network of another model, in this program and at this address: its own machines, lines, audits and council (blin/relays.py)."""
+        try:
+            v = await asyncio.to_thread(Validator, argparse.Namespace(**{**vars(self.a), "model": name, "quant": pinned(name, "")[1], "sponsor": None,
+                                                                         "main": f"http://127.0.0.1:{self.a.port}", "path": f"/m/{name}"}))
+            v.parent = self
+            await v.start()
+            self.http.mount(v.path, v.app())
+            self.others[name] = v
+            self.event(f"{title(name)} wakes up: enough machines are here to hold it", "plan")
+        except Exception as e:
+            self.event(f"{name} could not be opened here: {type(e).__name__} {e}", "fail")
+            await asyncio.sleep(60)
+            self.others.pop(name, None)
+
+    async def close(self):
+        """Nobody works on this model any more."""
+        self.parent.http.router.routes = [r for r in self.parent.http.router.routes if getattr(r, "path", None) != self.path]
+        for w in list(self.router.workers):
+            with contextlib.suppress(Exception):
+                await w.ws.close(code=MOVED, reason="this model goes back to sleep")
+        for task in self.tasks - {asyncio.current_task()}:
+            task.cancel()
+        self.auditor.close()
 
     def look(self):
         """Every few seconds: how many users ask at once, on average, and since when each machine on standby has had no work."""
@@ -592,7 +665,7 @@ class Validator:
         s, now = self.score(w), time.time()
         if w.line is not None and not self.paused and now - w.failed_at > RETRY_S:  # its line stops, and it had not failed before
             self.drop(w)
-            if self.place(w) is not None and now > s.wait_until:
+            if self.place(w) is not None and now > s.wait_until and not self.council:
                 load_s = w.load_ms * self.to_load(w.shard["l0"], w.shard["l1"]) / 1000
                 self.away = {id: self.away[id] for id in self.awaited()} | {w.id: (w, now + min(BACK_S, load_s))}
         lost = [o for o in self.scores.values() if o.drops and now - o.drops[-1] < 10]
@@ -669,7 +742,7 @@ class Validator:
             w.role, w.failed_at = "failed", time.time()
 
     def assign(self, w: Worker, l0: int | None, l1: int | None, slots: int) -> dict:
-        return {"op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
+        return {**(self.council.order(w, l0, l1, slots) if self.council else {}), "op": "assign", "model": self.a.model, "quant": self.a.quant, "l0": l0, "l1": l1,
                 "n_ctx": CTX_PER_SEQ * slots, "n_seq": slots, "marks": [l for l, _ in self.marks(w, l0, l1)], "keeps": "wide16"}
 
     def marks(self, w: Worker, l0: int | None, l1: int | None) -> list:
@@ -744,6 +817,9 @@ class Validator:
         has proved, and its line is never paid for more (Worker.credit)."""
         while w.seqs:  # requests of a line it was on before it failed are still ending
             await asyncio.sleep(0.2)
+        if self.council and self.council.adopt(w):
+            w.shard, w.role = None, "standby"
+            return
         try:
             few, many = self.trial(w.hello["mem_mib"])
             self.event(f"measuring {w.name} on layers {many[0]}–{many[1] - 1} of the model", "probe", uid=w.uid)
@@ -781,8 +857,16 @@ class Validator:
             w.ms, w.slow, w.role = hk, 1.0, "standby"
             self.event(f"{w.name}: {w.unit_ms:.2f} ms per layer, plus {w.base_ms:.1f} ms per hop", "probe", uid=w.uid)
         except Exception as e:
-            self.fail(w)
-            self.event(f"{w.name} could not be measured: {e}", "fail", uid=w.uid)
+            if self.council and isinstance(e, Refused) and w.refused < 5 and w.role != "gone":  # the others gave it a place meanwhile
+                w.refused, w.role = w.refused + 1, "new"
+            else:
+                self.fail(w)
+                self.event(f"{w.name} could not be measured: {e}", "fail", uid=w.uid)
+        finally:
+            if self.council and w.role != "gone":  # to the next validator
+                with contextlib.suppress(Exception):
+                    await w.call(self.assign(w, None, None, self.a.slots), timeout=60)
+                w.shard = None
         self.replan.set()
 
     async def upload(self, w: Worker) -> float:
@@ -873,6 +957,9 @@ class Validator:
                 if w.role == "new":
                     w.role = "probing"
                     asyncio.create_task(self.probe(w))
+            if self.council:  # it is not for us to say who holds what
+                self.replan.clear()
+                continue
             if not large and (self.awaited() or any(w.role in ("probing", "loading") for w in self.router.workers)):
                 continue  # plan with every device measured and loaded; the request to replan stays set
             # broken lines are replanned at once; a device that joined (or came back) is placed if that pays, and a line
@@ -1060,12 +1147,18 @@ class Validator:
                 w.fetch_ms = 0.0
                 self.check_shard(w, h["shard"], *want)
                 w.set_shard(h["shard"], role="serve")
+                w.refused = 0
                 self.event(f"{w.name} serves layers [{want[0]},{want[1]})"
                            + (" + output head" if want[1] == self.prof["n_layer"] else ""), "assign", uid=w.uid)
             else:
                 w.shard, w.role = None, "standby"
                 self.event(f"{w.name} on standby", "assign", uid=w.uid)
         except Exception as e:
+            if self.council and isinstance(e, Refused) and w.refused < 5:  # it has not seen yet what the others signed, or it knows better
+                w.refused += 1
+                await asyncio.sleep(3)
+                w.shard, w.role = None, "standby" if w.role != "gone" else "gone"
+                return
             if want and w.role != "gone":
                 self.drop(w)
             self.fail(w)
@@ -1182,7 +1275,7 @@ class Validator:
             return
         share = w.credit(max(sum(c[3] is not None for c in calls), made / (MAX_DRAFT + 1)))  # what a pass can make at most
         if self.router.trusted(w):
-            s.earned += work * share
+            s.earned += work * share / w.share  # what it does for all the validators, as far as we can tell
             if share < 1:
                 self.event(f"{w.name} answers faster than its line proved it can: {1 - share:.0%} of this work is not paid", "warn", uid=w.uid)
         s.unseen += work
@@ -1580,11 +1673,39 @@ class Validator:
                 raise HTTPException(400, "not a result") from e
             return Response(await asyncio.to_thread(answers, work, self.records.prove(who, no, told)), media_type="application/octet-stream")
 
+        @app.websocket("/api/council")
+        async def council(ws: WebSocket):
+            """What another validator tells the council."""
+            try:
+                who = bt.http_auth.verify(ws.headers, b"", method="GET", path="/api/council", self_hotkey_ss58=self.hotkey, expected_crypto_type=SR25519).hotkey_ss58
+            except bt.http_auth.AuthError:
+                who = None
+            if not self.council or who not in self.council.members:
+                return await ws.close(code=4003, reason="only for the validators of the subnet")
+            await ws.accept()
+            with contextlib.suppress(WebSocketDisconnect, ValueError), self.council.present(who):
+                while True:
+                    await self.council.hear(await ws.receive_text())
+
+        @app.get("/api/share")
+        def share(request: Request):
+            """Our secrets for the next paydays, and those of the others, for a validator that has proved to us that it works."""
+            who = validator(request)
+            if not self.council:
+                raise HTTPException(404, "this validator is alone")
+            lacks = self.records.lacks(who, max(len(self.council.members) - 1, 1))
+            return {"lacks": lacks, "shares": {} if lacks else self.council.shares}
+
+        @app.get("/api/council")
+        def decision():
+            """The last decision, with the signatures that make it one."""
+            return self.council and self.council.c.last
+
         @app.get("/api/paydays")
         async def paydays(request: Request):
             """The payday of this epoch, for the validators that check: who copies the weights of the others must not know it."""
             lacks = self.records.lacks(validator(request))
-            known = self.epoch_no is not None and not lacks
+            known = self.epoch_no is not None and not lacks and (not self.council or len(self.council.members) < 2)
             return {"epoch": self.epoch_no, "lacks": lacks, "factors": self.paydays.now(self.epoch_no) if known else {}}
 
         @app.post("/api/audits/{no}")
@@ -1696,8 +1817,10 @@ class Validator:
             gone.add_done_callback(lambda _: task.cancel())
             return q
 
+        def wanted(name: str):
+            self.asked.setdefault(name, deque(maxlen=1000)).append(time.time())
         api.add(app, self.a.model, lambda question, r: answer(ApiRequest(**question), r),
-                lambda: self.relays.menu() if self.relays else {})
+                lambda: self.relays.menu() if self.relays else {}, self.asleep if self.relays and self.council else dict, wanted)
 
         @app.websocket("/api/generate")
         async def ask(ws: WebSocket):
@@ -1727,7 +1850,7 @@ class Validator:
 
         return app
 
-    async def run(self):
+    async def start(self):
         await self.refresh()
         if self.my_uid is None:
             raise SystemExit(f"validator hotkey {self.hotkey} is not registered on subnet {self.netuid}")
@@ -1741,11 +1864,18 @@ class Validator:
         except Exception as e:  # written by another version: the lines are made again
             self.lines, self.away = [], {}
             self.event(f"the last lines could not be read: {type(e).__name__} {e}", "warn")
+        if not self.a.demo and (self.path or not self.reports):
+            self.council = Assembly(self)
+            self.spawn(self.council.loop())
         for coro in ((self.reports or self.relays).loop(), self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(),
                      *(self.audit_loop() for _ in range(AHEAD))):
-            asyncio.create_task(coro)
+            self.spawn(coro)
+
+    async def run(self):
+        await self.start()
         self.event(f"validator uid {self.my_uid} on subnet {self.netuid}: dashboard on port {self.a.port}")
-        config = uvicorn.Config(self.app(), host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,
+        self.http = self.app()
+        config = uvicorn.Config(self.http, host=self.a.host, port=self.a.port, log_level="warning", ws_max_size=64 * 1024 * 1024,
                                 ws_ping_interval=PING_S, ws_ping_timeout=SILENT_S,
                                 ws_per_message_deflate=False,  # hidden states: 5 % smaller, for 70 times the work
                                 timeout_graceful_shutdown=2)  # live feeds never end

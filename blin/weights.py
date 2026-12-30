@@ -34,6 +34,40 @@ MODELS = {
         "hf": "Qwen/Qwen3.5-0.8B",
         "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf"),
     },
+    # The next ones wake up by themselves, by the vote of the validators, once the machines that are there can hold them (blin/council.py,
+    # share_out). mib: the memory of a line, and the least that a machine must have. scripts/catalogue.py reads both in the published files
+    "qwen3.5-35b": {
+        "hf": "Qwen/Qwen3.5-35B-A3B", "mib": (22823, 1464), "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
+        "gguf": ("unsloth/Qwen3.5-35B-A3B-GGUF", "Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf"),
+    },
+    "gpt-oss-120b": {
+        "hf": "openai/gpt-oss-120b", "mib": (61901, 2813), "revision": "f59990363fbbb67f01bce03e5e7bf0929e3e320b",
+        "gguf": ("ggml-org/gpt-oss-120b-GGUF", "gpt-oss-120b-MXFP4.gguf"),
+    },
+    "deepseek-v4-flash": {
+        "hf": "deepseek-ai/DeepSeek-V4-Flash", "mib": (153197, 13555), "revision": "e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0",
+        "gguf": ("unsloth/DeepSeek-V4-Flash-GGUF", "UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-00001-of-00005.gguf"),
+    },
+    "qwen3.5-397b": {
+        "hf": "Qwen/Qwen3.5-397B-A17B", "mib": (237792, 5665), "revision": "da33c16fa4440f831149fcf53b98a22bc07785e5",
+        "gguf": ("unsloth/Qwen3.5-397B-A17B-GGUF", "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00001-of-00006.gguf"),
+    },
+    "deepseek-v4.1-flash": {
+        "hf": "deepseek-ai/DeepSeek-V4.1-Flash-1214", "mib": (288659, 46086), "revision": "d84dcdef7b153330554f89c54070152486b12b8f",
+        "gguf": ("unsloth/DeepSeek-V4.1-Flash-1214-GGUF", "UD-Q4_K_XL/DeepSeek-V4.1-Flash-1214-UD-Q4_K_XL-00001-of-00009.gguf"),
+    },
+    "glm-5.3": {
+        "hf": "zai-org/GLM-5.3", "mib": (448726, 33208), "revision": "346b3591c7f28d1a23716f97a065ecf12ec14771",
+        "gguf": ("unsloth/GLM-5.3-GGUF", "UD-Q4_K_XL/GLM-5.3-UD-Q4_K_XL-00001-of-00011.gguf"),
+    },
+    "kimi-k3.1-pro": {
+        "hf": "moonshotai/Kimi-K3.1-Pro", "mib": (695574, 12287), "revision": "0f362b9a0f7072f21571972189142a9ad219811b",
+        "gguf": ("KarLexAI/Kimi-K3.1-Pro-GGUF", "KLX-IQ2_XXS/Kimi-K3.1-Pro-KLX-IQ2_XXS-00001-of-00017.gguf"),
+    },
+    "deepseek-v4-pro": {
+        "hf": "deepseek-ai/DeepSeek-V4-Pro-0813", "mib": (820468, 45524), "revision": "6d053616d152293da72569f56b861466f10ace7d",
+        "gguf": ("unsloth/DeepSeek-V4-Pro-0813-GGUF", "UD-Q4_K_XL/DeepSeek-V4-Pro-0813-UD-Q4_K_XL-00001-of-00020.gguf"),
+    },
 }
 ANY = re.compile(r"([\w-][\w.-]*/[\w-][\w.-]*?)(?:@([0-9a-f]{40}))?/((?:[\w-][\w.-]*/)*[\w-][\w.-]*\.gguf)")  # no part starts with a dot
 QUANT = re.compile(r"[-.]((?:UD-)?(?:I?Q\d\w*|B?F16|F32|MXFP4\w*))$", re.I)  # how its numbers are written, at the end of its name
@@ -50,7 +84,7 @@ def source(model: str, quant: str | None = None) -> tuple[str, str | None, str]:
     """(repository, revision, file) of a model."""
     if model in MODELS:
         repo, name = MODELS[model]["gguf"]
-        return repo, None, name.replace("Q4_0", quant) if quant else name
+        return repo, MODELS[model].get("revision"), name.replace("Q4_0", quant) if quant else name
     if not (m := ANY.fullmatch(model)):
         raise ValueError(f"no such model: {model!r}. One of {', '.join(MODELS)}, or owner/repository/file.gguf on Hugging Face")
     return m[1], m[2], m[3]
@@ -382,7 +416,7 @@ def bring(model, quant, span, keep, told, wanted) -> str:
 def pinned(model: str, quant: str) -> tuple[str, str]:
     """The model at its revision of today, so that every machine of the network has the same; and how its numbers are written."""
     if model in MODELS:
-        return model, quant
+        return model, QUANT.search(stem(model))[1] if "mib" in MODELS[model] else quant
     repo, revision, name = source(model)
     if not revision:
         revision = ask(repo, name).commit_hash

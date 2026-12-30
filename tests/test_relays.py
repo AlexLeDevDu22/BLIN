@@ -54,6 +54,7 @@ def rules():
     scores, bans = {}, []
 
     class Fake:
+        council = None
         a, url, prof = Namespace(model="a", demo=False), "main", big
         known = staticmethod(lambda hk: scores.setdefault(hk, type("Known", (Score,), {"banned": False})()))
         event, ban, bans, phones = staticmethod(lambda *a: None), staticmethod(lambda *a: bans.append(a)), staticmethod(dict), {}
@@ -127,6 +128,16 @@ async def until(what: str, check, timeout: float = 90):
     return value
 
 
+def alone(key: Keypair, url: str):
+    """The council of a single validator: it has all the stake."""
+    async def members(client, netuid):
+        return {key.ss58_address: (url, 100)}
+
+    async def block_hash(client, block):
+        return f"{block:064x}"
+    common.members, common.block_hash = members, block_hash
+
+
 def stage(names: str):
     """Keys for a validator and these miners, and what makes a validator, with nothing fake but the chain."""
     keys = {name: Keypair.create_from_uri(f"//{name}", crypto_type=SR25519) for name in ("validator", *names)}
@@ -183,8 +194,9 @@ async def network():
     async def find(netuid, url):
         return f"ws://127.0.0.1:{at}/ws", keys["validator"].ss58_address
     miner.find_validator = find
+    alone(keys["validator"], f"http://127.0.0.1:{at}")
     for name in "abcde":
-        asyncio.create_task(miner.run(Namespace(wallet="", hotkey=name, key=False, validator=None, threads=2, like=None, slow=1.0, cheat=None, label=name, mem_mib=900.0,
+        asyncio.create_task(miner.run(Namespace(wallet="", hotkey=name, key=False, validator="this one", threads=2, like=None, slow=1.0, cheat=None, label=name, mem_mib=900.0,
                                                 cpu=False, card=None, port=0)))
         await asyncio.sleep(0.3)
     names = lambda v: sorted(w.name for w in v.router.workers)
@@ -197,7 +209,7 @@ async def network():
 
     base, ask = f"http://127.0.0.1:{at}", {"messages": [{"role": "user", "content": "Name three colours."}], "max_tokens": 16}
     models = await asyncio.to_thread(lambda: json.load(urllib.request.urlopen(f"{base}/v1/models")))
-    assert [m["id"] for m in models["data"]] == [BIG, small]
+    assert [m["id"] for m in models["data"] if m["status"] == "awake"] == [BIG, small]
     status, _, said = await asyncio.to_thread(post, f"{base}/v1/chat/completions", {"model": BIG, **ask})
     assert status == 200 and said["choices"][0]["message"]["content"]
     status, headers, _ = await asyncio.to_thread(post, f"{base}/v1/chat/completions", {"model": small, **ask})

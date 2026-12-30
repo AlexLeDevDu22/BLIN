@@ -10,6 +10,7 @@ from bittensor.wallet import Wallet
 ROOT = Path(__file__).resolve().parent.parent
 SPEC_VERSION = 5  # sent with the weights; the subnet's weights_version rejects validators running older scoring
 TESTNET_NETUID = 733  # BLIN's subnet on the public testnet
+ACTIVE = 7200  # blocks: a day
 URL_MARK = "blin:"  # what the address of a BLIN validator starts with, in its on-chain commitment
 NETWORK = os.environ.get("BLIN_NETWORK", "local")
 WALLET_PATH = os.environ.get("BT_WALLET_PATH", str(ROOT / ".localnet" / "wallets"))
@@ -41,6 +42,22 @@ async def published_url(client, hotkey: str) -> str | None:
     """The public address a validator wrote on chain, if any."""
     c = await client.identity.commitment(netuid=netuid(), hotkey_ss58=hotkey)
     return c.data[len(URL_MARK):] if c and c.data.startswith(f"{URL_MARK}https://") else None
+
+
+async def members(client, netuid_: int) -> dict[str, tuple[str, int]]:
+    """The validators that decide together (blin/council.py): those with a permit, an address on chain, and weights written in the last day.
+    {hotkey: (address, stake)}. Validators and machines read the same list by themselves."""
+    mg, out = await client.subnets.metagraph(netuid=netuid_), {}
+    for n in mg.validators:
+        if n.total_stake.rao > 0 and mg.block - n.last_update < ACTIVE:
+            url = await published_url(client, n.hotkey) or (f"http://{n.axon}" if n.axon and not n.axon.startswith("0.0.0.0") else None)
+            if url:
+                out[n.hotkey] = url.rstrip("/"), n.total_stake.rao
+    return out
+
+
+async def block_hash(client, block: int) -> str:
+    return await client._substrate.block_hash(block)
 
 
 async def epoch_no(client, netuid_: int) -> int | None:

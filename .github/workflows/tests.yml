@@ -77,12 +77,13 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04]
-        name: [test_validators, test_council, test_copiers, test_second 0, test_attacks, test_audit, test_reference --gpu-layers 0, test_pipeline, test_planner, test_draw,
+        name: [test_validators, test_council, test_together faults, test_together pay, test_together models, test_copiers, test_second 0, test_attacks, test_audit, test_reference --gpu-layers 0, test_pipeline, test_planner, test_draw,
                test_assign, test_move, test_silent, test_api, test_join, test_drafts, test_testing_switch, test_words, test_markdown, test_site, test_mission]
         include:
           - {os: ubuntu-24.04, name: "work of the testnet computed again, x86", run: scripts/verify.py --offline}
           - {os: ubuntu-24.04-arm, name: "work of the testnet computed again, Arm", run: scripts/verify.py --offline}
           - {os: ubuntu-24.04-arm, name: "test_second, Arm", run: tests/test_second.py 0}
+          - {os: ubuntu-24.04, name: "the giants of the catalogue, read in the files published today", run: scripts/catalogue.py}
           - {os: ubuntu-24.04-arm, name: "test_audit, Arm", run: tests/test_audit.py}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
