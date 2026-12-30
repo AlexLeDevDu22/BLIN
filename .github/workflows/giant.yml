@@ -48,7 +48,7 @@ jobs:
   pilot:
     needs: kit
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -56,36 +56,46 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {name: kit, path: key}
       - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; df -h /  # the validator has the whole model on its disk
-      - name: two doors on the internet
+      - name: a door on the internet
         run: |
           curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
           mkdir door mission-out
-          door() {  # a new address takes seconds or minutes to be known, and some never are: we ask for two, keep the first that answers, and start again after four minutes
-            for try in 1 2 3; do
-              pids=()
-              for i in 1 2; do nohup ./cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$2" > "$1.$i.log" 2>&1 & pids+=($!); done
-              for _ in $(seq 48); do
-                sleep 5
-                for i in 1 2; do
-                  at=$(grep -om1 'https://[a-z0-9.-]*\.trycloudflare\.com' "$1.$i.log") || continue
-                  code=$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/") || true
-                  if [ "$code" = 502 ]; then  # it is there, and nothing runs behind it yet
-                    echo "$at" > "door/$1"; echo "$1: $at after $SECONDS s"; kill "${pids[2 - i]}"; return
-                  fi
-                done
-              done
-              echo "$1, try $try: $code from ${at:-no address}"; tail -n 5 "$1".*.log; kill "${pids[@]}"
-            done
+          # one address for both: the validator is behind /chief/
+          cat > door.conf <<'EOF'
+          events {}
+          pid /tmp/door.pid;
+          error_log /tmp/door.log;
+          http {
+            access_log off; client_max_body_size 0; proxy_http_version 1.1; proxy_buffering off; proxy_request_buffering off; proxy_read_timeout 2h; proxy_send_timeout 2h;
+            map $http_upgrade $up { default upgrade; '' ''; }
+            proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $up; proxy_set_header Host $host;
+            server {
+              listen 127.0.0.1:8080;
+              location = /door { return 204; }
+              location /chief/ { proxy_pass http://127.0.0.1:8791/; }
+              location / { proxy_pass http://127.0.0.1:8790; }
+            }
           }
-          door pilot 8790 & door chief 8791 & wait %1 %2 || true
-          [ -s door/pilot ] && [ -s door/chief ]
+          EOF
+          sudo nginx -c "$PWD/door.conf"
+          # a new address takes minutes to be known, and some never are: we ask for one more every two minutes and keep the first that answers
+          for n in $(seq 180); do
+            if [ $((n % 24)) = 1 ]; then nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 > "tunnel.$n.log" 2>&1 & fi
+            sleep 5
+            for log in tunnel.*.log; do
+              at=$(grep -om1 'https://[a-z0-9-]*-[a-z0-9.-]*\.trycloudflare\.com' "$log") || continue
+              code=$(curl -s -m 8 --doh-url https://cloudflare-dns.com/dns-query -o /dev/null -w '%{http_code}' "$at/door") || true
+              if [ "$code" = 204 ]; then echo "$at after $SECONDS s"; echo "$at" > door/pilot; break 2; fi
+            done
+          done
+          [ -s door/pilot ]
           openssl rand -hex 10 | tee mission-out/code > door/code
       - uses: actions/upload-artifact@v7
         with: {name: door, path: door, retention-days: 1}
       - run: |
           cp mission/start.sh key/
           (sleep 5; BLIN_LABEL=validator BLIN_AT=http://127.0.0.1:8790 sh key/start.sh "$(cat door/code)" > validator.log 2>&1) &
-          BLIN_MISSION=$PWD/mission-out uv run python -m mission.pilot --plain --yes --local --chief-at "$(cat door/chief)" \
+          BLIN_MISSION=$PWD/mission-out uv run python -m mission.pilot --plain --yes --local --chief-at "$(cat door/pilot)/chief" \
             --expect $((COMPUTERS + 1)) --least "$COMPUTERS" --hours 1 --only "$MODEL"
           cat mission-out/20*/report.md >> "$GITHUB_STEP_SUMMARY"
           uv run python - <<'EOF'
@@ -96,7 +106,7 @@ jobs:
           assert all(a["right"] for a in m["answers"]) and not m["audits"]["failed"], (m["answers"], m["audits"])
           EOF
       - if: always()
-        run: tail -n 15 pilot.*.log chief.*.log validator.log
+        run: tail -n 15 tunnel.*.log /tmp/door.log validator.log
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: results, path: "mission-out/20*", if-no-files-found: ignore, retention-days: 14}
@@ -109,7 +119,7 @@ jobs:
       matrix:
         n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
