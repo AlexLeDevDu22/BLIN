@@ -60,6 +60,7 @@ print(f"ok    what we say fits, the planner of the network finds too: {made}")
 # the validator has the whole model on its disk
 top = ladder.choose(crowd(20, 13), 1.0, 9)[-1]
 assert ladder.choose(crowd(20, 13), 1.0, 9, disk=top["gb"] - 1)[-1]["gb"] < top["gb"]
+assert abs(ladder.choose(crowd(20, 13), 1.0, 9, alone_gb_s=0.1)[-1]["minutes"] - top["minutes"] - top["gb"] / 6) <= 1  # the validator downloads it whole, before the others
 with tempfile.TemporaryDirectory() as d:
     pilot.HOME = Path(d)
     p = pilot.Pilot(argparse.Namespace(local=True, chief_at=None, port=8790, plain=False, small=True))

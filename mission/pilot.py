@@ -423,6 +423,10 @@ class Pilot:
         if slow := [m.name for m in far if not near or not m.calls("pilot")]:
             self.say(f"Very slow, because it goes by the site: {', '.join(slow)}. If they are in this building, put this Mac on their network and start again.", step=True)
 
+    def chief_gb_s(self) -> float:
+        """What the validator downloads alone. Not measured: 100 Mbit/s."""
+        return max((self.chief.d.get("speed") or 0) / 1e9, 0.0125)
+
     async def run_stage(self, s: dict):
         crew = self.crew()
         self.stage, self.live, self.crowd, self.question, self.answer, self.up, self.last_result = s, {}, [], "", "", None, None
@@ -432,7 +436,10 @@ class Pilot:
                                                "speeds": self.speeds, "slots": ladder.SLOTS, "cheat": small, "phones": self.phones if self.a.phones else None,
                                                "load_s": max(self.a.hours * 3600 - (time.time() - self.t0), 1800),
                                                "skip": self.a.skip.split(",")})
-        if not await self.until(lambda: self.up or self.chief.d.get("crashed") or not self.chief.here, 300) or not self.up:
+        first = s["gb"] / self.chief_gb_s()
+        if first > 60:
+            self.say(f"The validator first downloads the whole model, to check any part of it: about {first / 60:.0f} min.")
+        if not await self.until(lambda: self.up or self.chief.d.get("crashed") or not self.chief.here, 300 + 3 * first) or not self.up:
             return self.lost(s, "the validator did not start: " + " | ".join(self.chief.d.get("log", [])[-3:]))
         ip, port = self.chief.d["facts"]["ip"], self.chief.d["port"] + 1
         for m in crew:
@@ -496,7 +503,7 @@ class Pilot:
             elif not self.a.chief_at and any(self.chief.d["id"] not in (m.d.get("reach") or {}) for m in self.crew()):  # new ones
                 await self.knocks()
             crew = self.machines_for(self.crew())
-            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600, self.a.only, self.disk) if s["name"] not in done]
+            todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600, self.a.only, self.disk, self.chief_gb_s()) if s["name"] not in done]
             if todo and not self.a.small:
                 self.say("Next: " + ", then ".join(f"{s['name']} ({s['quant']}, {s['gb']:.0f} GB, {s['lines']} cop{'ies' if s['lines'] > 1 else 'y'}, about {s['minutes']} min)" for s in todo), step=True)
                 done.add(todo[0]["name"])

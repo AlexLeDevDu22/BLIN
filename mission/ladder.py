@@ -89,11 +89,12 @@ def missing(machines: list[dict], most: int = 60) -> tuple[dict, int] | None:
     return None
 
 
-def choose(machines: list[dict], gb_s: float, hours: float, only: str | None = None, disk: float = math.inf) -> list[dict]:
-    """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together."""
+def choose(machines: list[dict], gb_s: float, hours: float, only: str | None = None, disk: float = math.inf, alone_gb_s: float = math.inf) -> list[dict]:
+    """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together.
+    alone_gb_s: what the validator downloads, which takes the whole file before the others begin."""
     twice, top = ([(m, *b) for m in ladder()[1:] if only in (None, m["name"]) and (b := best(m, machines, copies, disk))][-1:] for copies in (2, 1))
     some = twice + [x for x in top if not twice or x[0] is not twice[0][0]]
-    minutes = lambda f, n: f["gb"] * n / max(gb_s, 1e-3) / 60 + 8
+    minutes = lambda f, n: f["gb"] * (n / max(gb_s, 1e-3) + 1 / alone_gb_s) / 60 + 8
     while some and sum(minutes(f, n) for _, f, n in some) > hours * 60 and len(some) > 1:
         some.pop(0)
     first = ladder()[0]
