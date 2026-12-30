@@ -494,7 +494,8 @@ changed gets around it; the limit on the pay does not care).
    One validator can already run several relays, which add up their scores (`--main`).
 2. **Copying weights pays little; it is not impossible.** The best copy still earns 37 % of an honest validator, and 22 % if the owner of the subnet hides the weights for 3 epochs instead of 1, which also hides a
    ban for as long. With few miners there is little to hide: 39 % with 10, 45 % with 5, 67 % with 2, as on our testnet today. A validator that works can give the paydays to a friend that does not: no subnet can
-   prevent it. The first validator can refuse them to a rival, which then earns no more than a copier; it cannot use them to favour a machine. All this is played on the chain's rules: no copier has come to our subnet yet.
+   prevent it. The first validator can refuse them to a rival, which then earns no more than a copier; it cannot use them to favour a machine. All this is played on the chain's rules: no copier has come to our subnet yet, and
+   our validators on the testnet still have to be updated to it (30 December).
 3. **The pay waits for the audit.** The larger the region, the longer: about 2 minutes for 500 devices on two CPU cores.
    Weights are set every 20 minutes at most, so this hardly shows. Auditor miners are on the roadmap.
 4. **The validator relays every activation of the machines that cannot be reached** (`--port` opens a machine to its
