@@ -1,7 +1,8 @@
 # The simulation: how many people the network would answer, and how fast
 
 On [blin.garinio.com/simulation](https://blin.garinio.com/simulation/) you pick an open AI and how many people ask at once. The router makes the
-lines of machines, and the page shows two cities: the same machines each alone, and with BLIN. A tower is a line, a window is a person, lit as often as this person gets words. The "?" says why. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN from graphics cards yet.** This
+lines of machines, and the page shows the same machines twice: the traditional way, where each one runs the whole AI by itself, and with BLIN. In the two cities, a tower is a line, a window is a person, lit as often as this person gets words, and
+the lights that rise are the tokens computed. Below, the page shows where the traditional way loses its time. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN from graphics cards yet.** This
 page says how it is counted, what it was compared with, and what could make it wrong. The code is one short file: [speed.js](../site/public/speed.js).
 
 ## What the router makes for 10,000 people at once
@@ -27,7 +28,7 @@ fastest kind. A line takes people as long as each keeps 80 % of the speed of som
 fewest machines for this crowd. The machines of a line are in the same city. This is a simple rule for the page: the real planner ([ARCHITECTURE.md](ARCHITECTURE.md)) works with the machines that are
 there, of any kind and at any distance. The page supposes that enough machines have joined.
 
-## The same machines, without BLIN
+## The same machines, the traditional way
 
 What if nobody shared anything: each of these machines alone, with the whole AI, and its share of the 10,000 people?
 
@@ -47,6 +48,9 @@ What if nobody shared anything: each of these machines alone, with the whole AI,
 
 **Why.** A card is fast because its own memory is fast, and no card here holds one of these AIs. What does not fit waits in the ordinary memory of the computer, 4 to 77 times
 slower, and every answer goes through it. On a line, each machine only takes the layers that its fast memory holds.
+
+**Where the time goes.** For DeepSeek V4 Pro and 10,000 people, a machine alone computes 7 % of the time and waits for the ordinary memory the other 93 %. On a line of BLIN, a machine computes 94 % of the time, and has
+nothing to do the rest: it waits for its turn. Both come from the same calculation as the speeds (`time` in speed.js), as an average over the machines.
 
 **The more people ask, the wider the gap.** The same line, with more and more people on it, in tokens per second for all of them:
 

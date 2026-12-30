@@ -6,7 +6,7 @@ import {LAKES, LAND} from "./land.js";
 
 const FLOORS = 93, SIDE = 8, RISE = 0.36, SHEET = 0.4, TOWER = FLOORS * SIDE * SIDE, HIGH = FLOORS * RISE;
 const PIXELS = 1.35e6;  // of the picture, at most: the words are drawn by the browser, and stay sharp
-const STEEL = [0.30, 0.42, 0.60], GOLD = [0.93, 0.70, 0.28];
+const STEEL = [0.30, 0.42, 0.60], GOLD = [0.94, 0.82, 0.30];
 export const KIND = {studio: [0.96, 0.90, 0.78], gpu: [0.31, 0.74, 0.97], mini: [1.0, 0.56, 0.33], gaming: [0.68, 0.53, 0.98]};
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = (a, b, k) => a + (b - a) * k;
 const smooth = (k) => k * k * (3 - 2 * k);

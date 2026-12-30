@@ -57,7 +57,7 @@ export function game({world, kinds, boxes, open, calm}) {
     if (blade.hidden = !trail.length) return;
     if (blade.width !== Math.round(w * d)) { blade.width = Math.round(w * d); blade.height = Math.round(h * d); }
     g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); g.lineCap = "round";
-    for (const [wide, color] of [[16, "237,190,79"], [5, "255,250,238"]]) for (let i = 1; i < trail.length; i++) {
+    for (const [wide, color] of [[16, "240,220,78"], [5, "255,250,238"]]) for (let i = 1; i < trail.length; i++) {
       const k = (1 - (clock - trail[i][2]) / 0.3) * i / trail.length; g.strokeStyle = `rgba(${color},${wide > 9 ? k * 0.35 : k})`; g.lineWidth = wide * k; g.beginPath(); g.moveTo(trail[i - 1][0], trail[i - 1][1]); g.lineTo(trail[i][0], trail[i][1]); g.stroke();
     }
   }

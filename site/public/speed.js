@@ -88,7 +88,8 @@ function work(ai, crew, layers, place, people, [sent, kept]) {
   let b = 1, busy = Math.min(1, people / holds(1));
   if (busy === 1) { let hi = 2; while (holds(hi) < people) hi *= 2; for (let lo = 1, i = 0; i < 40; i++) { b = (lo + hi) / 2; if (holds(b) < people) lo = b; else hi = b; } }
   const a = at(b), pass = busy < 1 ? a.alone + WAIT * busy * a.stages.reduce((s, x) => s + x, 0) : people * a.slowest / b;
-  return {each: 1000 * kept / pass, all: 1000 * kept * people / pass, pass, stages: a.stages, together: b, slowest: a.slowest, drafts: sent > 1};
+  const rate = people / b / pass;  // passes that end each ms: a machine works for each of them, and waits for its turn the rest of the time
+  return {each: 1000 * kept / pass, all: 1000 * kept * people / pass, pass, works: a.stages.map((ms) => Math.min(1, ms * rate)), stages: a.stages, together: b, slowest: a.slowest, drafts: sent > 1};
 }
 /** What a line gives to so many people at once. A word leaves the validator, crosses every machine and comes back to it. null: it does not hold the model. */
 export function line(ai, crew, place, people) {
@@ -133,16 +134,25 @@ export function network(ai, crew, people) {
 }
 
 const DESK = 100;  // GB/s: the ordinary memory of a computer, around its card. Two bars of DDR5 give 90, a card's share of a large server 130
-/** Tokens per second of the same machines without BLIN: each one alone with the whole AI and its share of the crowd. What its card cannot hold is in the ordinary
+/** One machine without BLIN. all: its tokens per second. pass: ms of a pass. waits: those that its card spends waiting for the ordinary memory. Each machine is alone with the whole AI and its share of the crowd. What its card cannot hold is in the ordinary
  * memory of its computer. We suppose the best for it: that memory is large enough, its processor computes as fast as the card, and nothing crosses a network. */
-function lonely(ai, m, people) {
+export function lonely(ai, m, people) {
   const over = Math.max(0, ai.experts + ai.rest + ai.state * people - m.lends), far = Math.min(1, over / ai.experts), stays = Math.max(0, over - ai.experts);  // the experts leave the card first: a word wakes few of them
-  const slow = 1000 / (DESK * READS) - 1000 / (m.gbs * READS), ms = (words) => takes(ai, m, words) + ((reads(ai, words) - ai.rest) * far + stays) * slow;
-  const all = ([sent, kept]) => 1000 * kept * people / (ms(people * sent) + people * kept * ms(QUESTION) / QUESTION + FIXED);
-  return Math.max(...[[1, 1], ...(ai.drafts ? [DRAFT] : [])].map(all));
+  const slow = 1000 / (DESK * READS) - 1000 / (m.gbs * READS), late = (words) => ((reads(ai, words) - ai.rest) * far + stays) * slow, ms = (words) => takes(ai, m, words) + late(words);
+  const all = ([sent, kept]) => {
+    const during = (f) => f(people * sent) + people * kept * f(QUESTION) / QUESTION, pass = during(ms) + FIXED;
+    return {all: 1000 * kept * people / pass, pass, waits: during(late)};
+  };
+  return [[1, 1], ...(ai.drafts ? [DRAFT] : [])].map(all).reduce((x, y) => y.all > x.all ? y : x);
 }
 /** The whole crowd on the machines of these lines, each on its own: for everyone. */
 export const apart = (ai, crew, lines, people) => {
   const used = Math.min(people, crew.length * lines);  // a person asks one machine
-  return crew.reduce((sum, m) => sum + lonely(ai, m, people / used), 0) / crew.length * used;
+  return crew.reduce((sum, m) => sum + lonely(ai, m, people / used).all, 0) / crew.length * used;
 };
+/** What the machines of these lines do with their time, on average, in shares of it: computes, waits for a memory that is too slow, or has nothing to do. */
+export function time(ai, crew, net, people) {
+  const used = Math.min(people, net.machines), mean = (f) => crew.reduce((sum, m, i) => sum + f(m, i), 0) / crew.length, works = mean((_, i) => net.works[i]);
+  const late = mean((m) => { const one = lonely(ai, m, people / used); return one.waits / one.pass; }) * used / net.machines, busy = used / net.machines;
+  return {alone: {works: busy - late, waits: late, idle: 1 - busy}, ours: {works, waits: 0, idle: 1 - works}};
+}

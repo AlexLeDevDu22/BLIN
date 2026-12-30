@@ -153,7 +153,7 @@ async function findYou() {
   for (const q of world.points.slice(0, 2500).sort((a, b) => far(a, p) - far(b, p))) if ([p, ...others].every((o) => far(o, q) > 0.125) && others.push(q) === 6) break;
   const east = [Math.sin(lon), 0, Math.cos(lon)].map((v) => -v), turn = (q) => Math.atan2(q[1] - p[1], q.reduce((s, v, i) => s + (v - p[i]) * east[i], 0)); others.sort((a, b) => turn(a) - turn(b));  // a line that goes round, and does not cross itself
   you = {p, others, turn: Math.atan2(-p[0], p[2])};
-  $("town").textContent = place[2] ?? zone.split("/").at(-1).replaceAll("_", " "); $("near").hidden = false; measure();
+  $("city").textContent = place[2] ?? zone.split("/").at(-1).replaceAll("_", " "); $("near").hidden = false; measure();
 }
 function yourLights(k) {
   const t = world.time, R = world.R * 1.01, line = [you.p, ...you.others];
@@ -264,12 +264,12 @@ for (const a of document.querySelectorAll("[data-film]")) a.onclick = (e) => {
 // ---- the chain, live
 let asked = false;
 function listen() {
-  if (asked || way.to < at("world")) return;
+  if (asked) return;
   asked = true;
   follow((block, ago) => {
     const m = Math.round(ago / 60); $("block").textContent = block.toLocaleString("en");
     $("pay").textContent = m < 120 ? `The pay was last written ${m < 2 ? "a moment" : `${m} minutes`} ago.` : "";
-    $("chain").hidden = false;
+    $("chain").hidden = $("alive").hidden = false; $("alive").querySelector("span").textContent = `block ${block.toLocaleString("en")}`;
   });
 }
 
@@ -303,8 +303,8 @@ function frame(now) {
   world.sparks.length = world.wires.length = 0;
   const onRing = lights("ring"), onLine = lights("line"), onWake = lights("wake"), onGlobe = lights("globe"), ball = from === "globe" ? 1 : to === "globe" ? smooth(clamp(k * 1.6 - 0.5)) : 0, cam = camera();
   if (onLine) lineLights(onLine, dt); if (onWake) wakeLights(onWake); if (onGlobe * home) yourLights(onGlobe * home); for (const m of MOUTHS) if (onRing) world.spark(m, 5, GOLD, 0.35 * onRing);
-  const town = seen("apart"), split = $("together").querySelector(".duel p + p").offsetLeft; $("town").style.opacity = town;
-  if (town) { if (!crowd.on) { crowd.on = true; crowd.set(10000, 30, [0.96 * 19 / 165, 0.96], true); } crowd.draw(world.time, calm ? 1 : dt, split, innerHeight * 0.46); } else crowd.on = false;  // DeepSeek V4 Pro: 30 people on a line
+  const town = seen("apart"), duel = $("together").querySelector(".duel"), split = duel.lastElementChild.offsetLeft; $("town").style.opacity = town;
+  if (town) { if (!crowd.on) { crowd.on = true; crowd.set(10000, 30, [0.96 * 19 / 165, 0.96], true, [19000, 165000]); } crowd.draw(world.time, calm ? 1 : dt, split, innerHeight * 0.54, duel.offsetTop + duel.offsetHeight + 8); } else crowd.on = false;  // DeepSeek V4 Pro: 30 people on a line
   if (town < 1) world.draw({from, to, k, cam, tint: onLine, floor: 1 - ball, ball, lift: from === to ? 0 : to === "slices" ? 2 : 9, order: from === "scatter" || to === "slices" || to === "globe" ? -1 : 1, card: seen("card"), rush, thick: lerp(cam.thick, 0.001, ball),
     dim: [0, 1, 2].map((i) => across((s) => DARK(s)[i])), flows: [["streams", onRing], ["current", onRing], ["town", Math.max(lights("tower"), awake ? onWake : 0)], ["links", onGlobe, clamp(world.lit * 1.2)]]});
   document.body.classList.toggle("game", breaking()); labels(); showStop();

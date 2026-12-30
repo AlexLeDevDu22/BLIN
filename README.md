@@ -23,11 +23,11 @@ Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackath
 
 [![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
 
-## The same machines, without BLIN and with it
+## The same machines, the traditional way and with BLIN
 
 [![The same machines answer 10,000 people who ask DeepSeek V4 Pro: 19,000 tokens per second each on its own, 165,000 with BLIN](docs/perf/alone.jpg)](https://blin.garinio.com/simulation/)
 
-No card holds a giant. Alone, a machine keeps 85 % of DeepSeek V4 Pro in its slow memory, and every word goes through it. With BLIN, eleven machines hold all of it in their fast memory,
+No card holds a giant. The traditional way, each machine runs the whole AI by itself: it keeps 85 % of DeepSeek V4 Pro in its slow memory, and its card **waits 93 % of the time**. With BLIN, eleven machines hold all of it in their fast memory,
 and each works on the words of other people at the same moment, like an assembly line. **So the more people ask, the wider the gap.** On one line of 11 NVIDIA H200:
 
 | People at once | The 11 machines, each alone | The same 11, with BLIN | |
@@ -37,7 +37,7 @@ and each works on the words of other people at the same moment, like an assembly
 | 30 | 56.9 tokens/s | 495 tokens/s | **× 8.7** |
 
 GLM 5.3 goes from × 7.3 for one person to **× 13.8** for 24, and Kimi K3.1 Pro from × 3.8 to **× 10.3** for 50. Calculated, not measured, with the best case for the machine alone.
-It is not a comparison with a data centre, and with a small AI that fits in one card, a machine alone does better: [the whole calculation](docs/SIMULATION.md#the-same-machines-without-blin).
+It is not a comparison with a data centre, and with a small AI that fits in one card, a machine alone does better: [the whole calculation](docs/SIMULATION.md#the-same-machines-the-traditional-way).
 
 ## What a line would give
 

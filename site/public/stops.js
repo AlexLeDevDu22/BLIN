@@ -3,7 +3,7 @@ import {HOP, MODELS, fits, read, size} from "./giants.js";
 import {KIND, clamp, rnd, smooth} from "./world.js";
 
 const css = ([r, g, b], a = 1) => `rgba(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0},${a})`;
-const GOLD = "#EDBE4F", DIM = "#2A3F5C", TEXT = "#E8EEF5", RED = "#FF7A6B", m = MODELS.kimi, tiny = {};
+const GOLD = "#F0DC4E", DIM = "#2A3548", TEXT = "#E8EEF5", RED = "#FF7A6B", m = MODELS.kimi, tiny = {};
 
 /** kinds, layers: the machines of the line and what they hold. */
 export function drawings(kinds, layers) {
@@ -23,7 +23,7 @@ export function drawings(kinds, layers) {
     (g, w, h, t) => {  // the experts that this layer wakes
       const [some, all] = m.chosen, step = Math.floor(t * 1.4), age = t * 1.4 % 1, on = new Set(); for (let i = 0; on.size < some; i++) on.add(Math.floor(rnd(step * 31 + i) * all));
       cells(g, w, h, 56, all / 56, (i) => on.has(i) ? GOLD : DIM);
-      const s = Math.min(w / 56, h / (all / 56)); g.strokeStyle = `rgba(237,190,79,${1 - age})`; g.lineWidth = 1.5;
+      const s = Math.min(w / 56, h / (all / 56)); g.strokeStyle = `rgba(240,220,78,${1 - age})`; g.lineWidth = 1.5;
       for (const i of on) { g.beginPath(); g.arc((i % 56 + 0.4) * s, (Math.floor(i / 56) + 0.4) * s, s * (0.6 + age * 1.6), 0, 7); g.stroke(); }
     },
     (g, w, h, t) => {  // the memory: a square is one GB, those that this word needs light up as they are read
@@ -39,7 +39,7 @@ export function drawings(kinds, layers) {
       g.strokeStyle = DIM; g.lineWidth = 3; g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo(w / 2, y - top * 1.5, x1, y); g.stroke();
       for (const [x, c] of [[x0, KIND.mini], [x1, KIND.studio]]) { g.fillStyle = css(c); g.fillRect(x - 18, y - 18, 36, 36); }
       const p = (f) => [(1 - f) ** 2 * x0 + 2 * f * (1 - f) * w / 2 + f * f * x1, (1 - f) ** 2 * y + 2 * f * (1 - f) * (y - top * 1.5) + f * f * y];
-      for (let j = 0; j < 14; j++) { const f = at - j * 0.014; if (f > 0 && at < 1) { const [x, yy] = p(f); g.fillStyle = `rgba(237,190,79,${(1 - j / 14) ** 2})`; g.beginPath(); g.arc(x, yy, 9 - j * 0.45, 0, 7); g.fill(); } }
+      for (let j = 0; j < 14; j++) { const f = at - j * 0.014; if (f > 0 && at < 1) { const [x, yy] = p(f); g.fillStyle = `rgba(240,220,78,${(1 - j / 14) ** 2})`; g.beginPath(); g.arc(x, yy, 9 - j * 0.45, 0, 7); g.fill(); } }
       font(g, 21); g.fillStyle = TEXT; g.textAlign = "center"; g.fillText(`${Math.round(HOP * at)} ms`, w / 2, y + 8);
     },
     (g, w, h, t) => {  // the words of other people, spread along the line: every machine works for someone. Yours is gold

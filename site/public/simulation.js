@@ -1,21 +1,24 @@
-// The page /simulation: an AI, a crowd, and what the same machines write for it, each alone and then together. speed.js calculates; no AI runs.
-import {AIS, KINDS, PLACES, apart, cut, line, network, piece, router} from "./speed.js";
+// The page /simulation: a model, a crowd, a line of machines, and what they give the traditional way and with BLIN. speed.js calculates; no AI runs.
+import {AIS, KINDS, PLACES, apart, cut, line, lonely, network, piece, router, time} from "./speed.js";
 import {city} from "./city.js";
+import {dot, layers} from "./layers.js";
+import {follow} from "./chain.js";
 
-const $ = (id) => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (id) => document.getElementById(id), find = (css) => document.querySelector(css), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
-const MOST = 40;  // machines that the visitor may put on a line
+const MOST = 40, CROWD = 1e5;  // machines that the visitor may put on a line, and people
 const said = (n) => n >= 10 ? whole(n) : n.toFixed(1), whole = (n) => Math.round(n).toLocaleString("en-US");
 const round = (n) => n >= 1000 ? +n.toPrecision(3) : n;  // no more figures than a calculation deserves
-const plural = (n, one, many = `${one}s`) => `${whole(n)} ${n === 1 ? one : many}`;
+const plural = (n, one, many = `${one}s`) => `${whole(n)} ${n === 1 ? one : many}`, percent = (x) => x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`;
+const size = (n) => n >= 1e12 ? `${+(n / 1e12).toPrecision(3)} trillion` : `${Math.round(n / 1e9)} billion`, weighs = (ai) => ai.experts + ai.rest;
 
 // ---- the choices, which the address of the page keeps: #deepseek,10000 for the router's line, #deepseek,b200x8,10000 for the visitor's
 const now = {ai: "deepseek", people: 10000, own: null};
 function recall() {
-  const [ai, ...rest] = location.hash.slice(1).split(","); if (!AIS[ai]) return;
+  const [ai, ...rest] = location.hash.slice(1).split(","); if (!AIS[ai]) return false;
   now.ai = ai; now.own = null;
   for (const x of rest) { const [k, n] = x.split("x"); if (KINDS[k] && +n >= 1) (now.own ??= {})[k] = Math.min(MOST, Math.round(+n)); }
-  const people = rest.map(Number).find((n) => n >= 1); if (people) now.people = Math.min(1e5, Math.round(people));
+  const people = rest.map(Number).find((n) => n >= 1); if (people) now.people = Math.min(CROWD, Math.round(people)); return true;
 }
 recall();
 const crew = (own) => Object.keys(KINDS).flatMap((k) => Array(own[k] ?? 0).fill(k)).slice(0, MOST), of = (kinds) => kinds.map((k) => KINDS[k]);
@@ -23,111 +26,153 @@ const able = (k) => KINDS[k].lends >= piece(AIS[now.ai]);
 const holds = (kinds) => [kinds, kinds.filter(able)].find((some) => some.length && cut(AIS[now.ai], of(some), 1));  // all of them, or those that are not too small
 const names = (kinds) => Object.keys(KINDS).filter((k) => kinds.includes(k)).map((k) => `${kinds.filter((x) => x === k).length} ${KINDS[k].name}`).join(" + ");
 
-const ais = $("ais").appendChild(make("div"));
+// ---- the model
+const kindOf = (ai) => ai.chosen[0] ? "Mixture of experts" : "Dense";
 for (const [k, ai] of Object.entries(AIS).sort(([, a], [, b]) => b.params - a.params)) {
   const input = make("input", {type: "radio", name: "ai", value: k, onchange: () => { now.ai = k; now.own = null; show(); }});
-  ais.append(make("label", {}, input, make("b", {textContent: ai.name}, ...ai.fresh ? [make("em", {textContent: "new", title: `${ai.by}, ${ai.fresh}`})] : []), make("small", {textContent: ai.params >= 1e12 ? `${+(ai.params / 1e12).toPrecision(3)} trillion` : `${Math.round(ai.params / 1e9)} billion`})));
+  $("ais").append(make("label", {onclick: (e) => { if (e.detail) open(false); }}, input, make("b", {textContent: ai.name}, ...ai.fresh ? [make("em", {textContent: "new", title: `${ai.by}, ${ai.fresh}`})] : []), make("span", {textContent: ai.by}), make("span", {textContent: kindOf(ai)}), make("span", {className: "num", textContent: size(ai.params)})));
 }
-const change = (k, d) => { now.own ??= {...chosen}; now.own[k] = (now.own[k] ?? 0) + d; show(); };
+function open(yes, back = true) {
+  if ($("ais").hidden === !yes) return;
+  $("ais").hidden = !yes; $("picked").ariaExpanded = String(yes); if (yes) find("#ais :checked").focus(); else if (back) $("picked").focus({preventScroll: true});
+}
+$("picked").onclick = () => open($("ais").hidden);
+addEventListener("pointerdown", (e) => { if (!$("pick").contains(e.target)) open(false, false); });
+$("pick").onkeydown = (e) => { if (e.key === "Escape" || e.key === "Enter" && e.target.name === "ai") { e.preventDefault(); open(false); } };
+$("pick").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("pick").contains(e.relatedTarget)) open(false, false); });
+
+// ---- the crowd
+$("crowd").oninput = (e) => { const n = 10 ** +e.target.value; now.people = +n.toPrecision(n < 100 ? 1 + (n >= 10) : 2); show(); };
+$("count").onchange = (e) => { const n = parseInt(e.target.value.replace(/\D/g, ""), 10); if (n) now.people = Math.min(CROWD, n); e.target.value = whole(now.people); show(); };
+$("count").onfocus = (e) => e.target.select();
+$("controls").onsubmit = (e) => { e.preventDefault(); $("count").blur(); };
+
+// ---- the hardware
+const change = (k, d) => { now.own ??= {...chosen}; now.own[k] = Math.max(0, (now.own[k] ?? 0) + d); show(); };
 const rows = Object.entries(KINDS).map(([k, m]) => {
   const n = make("output"), step = (d, text) => make("button", {type: "button", textContent: text, ariaLabel: `${d > 0 ? "Add" : "Remove"} one ${m.name}`, onclick: () => change(k, d)});
-  const more = step(1, "+"), row = make("div", {className: "kind"}, step(-1, "−"), n, more, make("span", {}, m.name, make("small", {textContent: `${m.gb} GB of memory`})));
-  $("another").before(row); $("another").append(make("option", {value: k, textContent: `${m.name}, ${m.gb} GB`})); return {k, n, more, row};
+  const more = step(1, "+"), row = make("div", {className: "kind"}, make("span", {}, m.name, make("small", {textContent: `${m.gb} GB, ${whole(m.gbs)} GB/s`})), step(-1, "−"), n, more);
+  $("rack").append(row); $("another").append(make("option", {value: k, textContent: `${m.name}, ${m.gb} GB`})); return {k, n, more, row};
 });
-$("another").onchange = (e) => { const k = e.target.value; e.target.value = ""; change(k, 1); };
-$("people").oninput = (e) => { const n = 10 ** +e.target.value; now.people = +n.toPrecision(n < 100 ? 1 + (n >= 10) : 2); show(); };
+$("another").onchange = (e) => { const k = e.target.value; e.target.value = ""; if (k) change(k, 1); };
 $("back").onclick = () => { now.own = null; show(); };
-addEventListener("hashchange", () => { recall(); show(); });
+addEventListener("hashchange", () => { if (recall()) show(); });
 
 // ---- what the router makes of them, and what the visitor changes
-let got = null, all = 0, kinds = [], chosen = {}, was = "";
+const shown = {all: [0, 0]}, towers = city(find("#city canvas"), calm);
+let got = null, all = 0, kinds = [], chosen = {}, was = "", drawn = "", since = performance.now(), spent = null;
 function show() {
   const ai = AIS[now.ai], best = router(ai, now.people); chosen = {[best.kind]: best.n};
   const has = crew(now.own ?? chosen), text = names(has); if (text === names(crew(chosen))) now.own = null;
-  kinds = holds(has) ?? has; got = kinds.length ? network(ai, of(kinds), now.people) : null; all = got ? apart(ai, of(kinds), got.lines, now.people) : 0;
-  history.replaceState(null, "", "#" + [now.ai, ...now.own ? Object.entries(now.own).filter(([, n]) => n).map(([k, n]) => `${k}x${n}`) : [], now.people].join());
+  kinds = holds(has) ?? has; got = kinds.length ? network(ai, of(kinds), now.people) : null; all = got ? apart(ai, of(kinds), got.lines, now.people) : 0; spent = got && time(ai, of(kinds), got, now.people);
+  const state = "#" + [now.ai, ...now.own ? Object.entries(now.own).filter(([, n]) => n).map(([k, n]) => `${k}x${n}`) : [], now.people].join(); history.replaceState(null, "", state);
   for (const i of document.querySelectorAll("#ais input")) i.checked = i.value === now.ai;
+  $("picked").querySelector("b").textContent = ai.name; $("picked").querySelector("small").textContent = `${size(ai.params)} parameters, ${whole(weighs(ai))} GB`;
   for (const {k, n, more, row} of rows) { const own = has.filter((x) => x === k).length; n.textContent = own; more.disabled = has.length >= MOST; row.hidden = !own; $("another").querySelector(`[value=${k}]`).hidden = own > 0; }
-  $("another").disabled = has.length >= MOST;
-  const v = Math.log10(now.people); if (document.activeElement !== $("people")) $("people").value = v; $("people").style.setProperty("--v", `${v / 5 * 100}%`); $("o-people").textContent = whole(now.people); $("people").ariaValueText = whole(now.people);
-  $("result").classList.toggle("short", !got); $("back").hidden = !now.own; $("why").hidden = !got; $("hint").textContent = now.own ? compare(ai, has, network(ai, of(crew(chosen)), now.people)) : "";
-  const times = got ? got.total / all : 1; $("times").replaceChildren(...times >= 1.05 ? [make("b", {textContent: `${times.toFixed(1)} times`}), " more"] : ["Small enough for one machine"]);
-  $("network").replaceChildren(...!got ? ["This line does not hold the AI: it cannot answer."] : [make("b", {textContent: plural(now.people, "person", "people")}), ", ", make("b", {textContent: plural(got.lines, "line")}), ` of ${plural(kinds.length, "machine")}, `, make("b", {textContent: `${said(got.each)} tokens per second`}), " for each person.", make("span", {textContent: "A window is a person, a tower is a line."})]);
-  $("stays").textContent = got ? `, ${outside(ai)}% in slow memory` : "";
-  const top = Math.max(all, got?.total ?? 0), key = now.ai + text; crowd?.set(got ? now.people : 0, got ? now.people / got.lines : 1, got ? [all / top * 0.96, got.total / top * 0.96] : [0, 0], key !== was); was = key;
-  size(); if (calm) { shown = [all, got?.total ?? 0]; count(0); tick(9000); }
+  $("another").disabled = has.length >= MOST; $("back").hidden = !now.own;
+  $("hint").textContent = now.own ? compare(ai, has, network(ai, of(crew(chosen)), now.people)) : "Chosen by the router for this crowd.";
+  const v = Math.log10(now.people); if (document.activeElement !== $("crowd")) $("crowd").value = v; $("crowd").style.setProperty("--v", `${v / 5 * 100}%`); $("crowd").ariaValueText = whole(now.people);
+  if (document.activeElement !== $("count")) $("count").value = whole(now.people);
+  document.body.classList.toggle("short", !got); for (const id of ["why", "gap"]) $(id).hidden = !got; $("scale").hidden = !got || !towers;
+  const times = got ? got.total / all : 1;
+  $("network").replaceChildren(...!got ? ["This line does not hold the model: it cannot answer."] : times >= 1.05 ? [`Same ${plural(got.machines, "machine")}. `, make("b", {textContent: `${times.toFixed(1)}×`}), " more tokens."] : ["This model is small enough: a line of machines brings nothing here."]);
+  if (state !== was) since = performance.now();
+  facts(ai); if (got) { why(ai, times); gap(ai); }
+  const top = Math.max(all, got?.total ?? 0), key = now.ai + text; towers?.set(got ? now.people : 0, got ? now.people / got.lines : 1, got ? [all / top * 0.96, got.total / top * 0.96] : [0, 0], key !== drawn, got ? [all, got.total] : [0, 0]); drawn = key; was = state;
+  if (got) $("scale").textContent = `A tower is a line of ${plural(kinds.length, "machine")}, a window is a person: it lights up when this person gets tokens.${calm ? "" : ` Each rising light is ${plural(towers?.dot, "token")} computed.`}`;
+  plan(ai); if (calm) { shown.all = [all, got?.total ?? 0]; count(0); tick(9000); }
 }
-/** How much of the AI a machine alone leaves in the ordinary memory of its computer, in %. */
-const outside = (ai) => { const own = of(kinds).reduce((s, m) => s + m.lends, 0) / kinds.length; return Math.max(0, Math.round((1 - own / (ai.experts + ai.rest)) * 100)); };
 /** What the visitor's line changes, next to the router's. */
 function compare(ai, has, router) {
   const small = [...new Set(has.filter((k) => !able(k)))].map((k) => KINDS[k].name).join(" and ");
-  if (!got) { const missing = ai.experts + ai.rest - of(has.filter(able)).reduce((s, m) => s + m.lends, 0); return missing > 0 ? `${whole(Math.max(1, missing))} GB are missing to hold it.` : "Its layers cannot be shared out between these machines."; }
-  if (small && kinds.length < has.length) return `${small}: too small for a piece of this AI.`;
-  const faster = got.each > router.each * 1.02, slower = got.each < router.each * 0.98;
-  return `${faster ? "Faster" : slower ? "Slower" : "As fast"} for each person (${said(got.each)} instead of ${said(router.each)}), ${got.most === router.most ? "the same room" : `room for ${got.most} people on a line instead of ${router.most}`}.`;
+  if (!got) { const missing = weighs(ai) - of(has.filter(able)).reduce((s, m) => s + m.lends, 0); return missing > 0 ? `${whole(Math.max(1, missing))} GB are missing to hold it.` : "Its layers cannot be shared out between these machines."; }
+  if (small && kinds.length < has.length) return `${small}: too small for a piece of this model.`;
+  const differs = said(got.each) !== said(router.each), faster = got.each > router.each;
+  return `${differs ? `${faster ? "Faster" : "Slower"} for each person (${said(got.each)} tokens/s instead of ${said(router.each)})` : "As fast for each person"}, ${got.most === router.most ? "the same room" : `room for ${got.most} people on a line instead of ${router.most}`}.`;
 }
 
-// ---- why: the page of the question mark, with the figures of the AI and of the line that are on the screen
-$("why").onclick = () => {
-  const ai = AIS[now.ai], m = KINDS[kinds[0]], weight = whole(ai.experts + ai.rest), one = got.total / all, fits = outside(ai) === 0, slower = Math.round(m.gbs / 100);
-  $("more-title").textContent = one >= 1.05 ? `Why ${one.toFixed(1)} times more?` : "Why no more here?";
-  $("fit-title").textContent = fits ? "Alone, the AI fits" : one >= 1.05 ? "Alone, the AI does not fit" : "Alone, the AI almost fits"; $("gap-title").textContent = one >= 1.05 ? "A crowd makes the gap wider" : "Even with a crowd";
-  $("fit").textContent = fits ? `${ai.name} weighs ${weight} GB: one ${m.name} holds it whole, and needs nobody.` : `${ai.name} weighs ${weight} GB. One ${m.name} lends ${whole(m.lends)}. The other ${outside(ai)}% waits in the ordinary memory of the computer, ${slower} times slower, and every token goes through it.`;
-  $("share").textContent = `${plural(kinds.length, "machine")} hold all of it in fast memory. They work at the same time, each on the words of other people, like an assembly line.${one >= 1.05 ? "" : " But a word has to visit them all, and here that costs more than it brings: BLIN is made for the AIs that no machine holds."}`;
-  const most = got.most, some = [1, ...[4, 16, 64].filter((n) => n < most * 0.7), most].filter((n, i, a) => a.indexOf(n) === i).map((n) => [n, line(ai, of(kinds), PLACES.city, n).all / apart(ai, of(kinds), 1, n)]), top = Math.max(1, ...some.map(([, x]) => x));
-  $("gap").replaceChildren(...some.map(([n, x]) => { const row = make("li", {}, make("span", {textContent: plural(n, "person", "people")}), make("i"), make("b", {textContent: `× ${x.toFixed(1)}`})); row.style.setProperty("--w", x / top); return row; }));
-  $("crowded").textContent = `On one line, against the same ${plural(kinds.length, "machine")} each alone.`;
-  $("more").showModal();
+// ---- the figures under the two cities
+const TIPS = {
+  people: "Everyone who asks at the same moment. On both sides, all of them get an answer.",
+  machine: "The total, shared out between the machines. It says how well each one is used.",
+  machines: "The same hardware on both sides, so that the comparison is fair.",
+  copies: "How many times the whole model sits in the memory of these machines.",
+  useful: "The part of its time that a machine spends computing, on average. The rest is lost: it waits for a memory that is too slow, or has nothing to do.",
 };
-$("more").onclick = (e) => { if (e.target === $("more")) $("more").close(); };  // outside of it
-
-// ---- everyone's tokens in a second
-let shown = [0, 0]; const totals = [$("alone"), $("ours")].map((e) => e.querySelector("b"));
-function count(dt) { [all, got?.total ?? 0].forEach((to, i) => { shown[i] += (to - shown[i]) * Math.min(1, dt * 6); if (Math.abs(to - shown[i]) < Math.max(0.05, to * 0.002)) shown[i] = to; const text = shown[i] ? said(round(shown[i])) : "0"; if (totals[i].textContent !== text) totals[i].textContent = text; }); }
-
-// ---- one line of machines, together and then each alone. Each sheet of glass is a layer, each light is a token: as many cross in a second as the calculation says
-const sky = $("city").querySelector("canvas"), crowd = city(sky, calm);
-const CROSS = 1.15, DYE = [[255, 143, 84], [240, 120, 170], [160, 125, 250], [79, 189, 247]], GREY = [92, 112, 142];  // seconds that a light takes to cross the drawing; the colours along the line
-const strips = [$("line"), $("lone")].map((canvas, alone) => ({canvas, alone: !!alone, g: canvas.getContext("2d"), still: null, lights: []}));
-const dye = (k) => { const x = Math.min(0.999, k) * (DYE.length - 1), i = Math.floor(x); return DYE[i].map((v, c) => Math.round(v + (DYE[i + 1][c] - v) * (x - i))); };
-const spark = make("canvas", {width: 32, height: 32}); { const c = spark.getContext("2d"), f = c.createRadialGradient(16, 16, 0, 16, 16, 16); f.addColorStop(0, "#fff"); f.addColorStop(0.28, "#FFF6E0"); f.addColorStop(0.42, "#F8D68355"); f.addColorStop(1, "#EDBE4F00"); c.fillStyle = f; c.fillRect(0, 0, 32, 32); }
-const chance = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
-function size() {
-  const ai = AIS[now.ai], n = kinds.length, layers = got?.layers ?? kinds.map(() => 1), sum = layers.reduce((s, x) => s + x, 0);
-  for (const s of strips) {
-    const {canvas} = s, w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2); canvas.width = w * dpr; canvas.height = h * dpr; s.still = null; s.lights = []; if (!w || !h || !n) continue;
-    const gap = n > 1 ? Math.min(26, w * 0.25 / (n - 1)) : 0, one = (w - gap * (n - 1)) / (sum + n * 0.6), lean = h * 0.16; let x = 0;
-    const boxes = layers.map((many) => { const b = {x, w: (many + 0.6) * one, many}; x += b.w + gap; return b; });
-    s.still = make("canvas", {width: canvas.width, height: canvas.height}); const c = s.still.getContext("2d"); c.scale(dpr, dpr);
-    boxes.forEach((b, i) => {
-      const own = KINDS[kinds[i]].lends / (ai.experts + ai.rest), many = s.alone ? ai.layers : b.many, each = b.w / (many + 0.6); b.fast = s.alone ? Math.min(1, own) : 1;
-      for (let l = 0; l < many; l++) {
-        const at = b.x + l * each, wide = Math.max(1.5, each * 1.5), rgb = (s.alone && l >= many * own ? GREY : dye((b.x + (s.alone ? b.w / 2 : l * each)) / w)).join(), on = got ? s.alone && l >= many * own ? 0.55 : 1 : 0.3, f = c.createLinearGradient(0, 0, 0, h);
-        f.addColorStop(0, `rgba(${rgb},${0.42 * on / (s.alone ? 1.6 : 1)})`); f.addColorStop(1, `rgba(${rgb},${0.1 * on})`); c.fillStyle = f; c.beginPath(); c.moveTo(at, lean); c.lineTo(at + wide, 1); c.lineTo(at + wide, h - lean); c.lineTo(at, h - 1); c.closePath(); c.fill(); if (each > 3) { c.strokeStyle = `rgba(${rgb},${0.6 * on})`; c.lineWidth = 1; c.stroke(); }
-      }
-    });
-    if (!got) continue;
-    const speed = w / CROSS, lanes = (i) => lean + 6 + chance(i) * (h - 2 * lean - 12);
-    if (!s.alone) { const many = Math.min(1500, Math.max(1, Math.round(got.all * CROSS))); for (let i = 0; i < many; i++) s.lights.push({y: lanes(i), from: -8, to: w + 8, at: (i + 0.7 * chance(i + 0.5)) / many, s: CROSS}); }
-    else for (const b of boxes) {  // slow where the layers are in the ordinary memory
-      const s1 = b.w * b.fast / speed, s2 = b.w * (1 - b.fast) / speed * 7, many = all / got.machines * (s1 + s2), whole = Math.floor(many) + (chance(b.x) < many % 1); for (let i = 0; i < whole; i++) s.lights.push({y: lanes(i + b.x), from: b.x, to: b.x + b.w, at: (i + 0.7 * chance(i + b.x)) / whole, s: s1 + s2, turn: s1 / (s1 + s2), fast: b.fast});
-    }
+const fact = (name, value, unit, tip) => make("div", {}, make("dt", {}, name, make("button", {type: "button", className: "tip", textContent: "?", ariaLabel: `${name}: ${TIPS[tip]}`})), make("dd", {textContent: value}, ...unit ? [make("small", {textContent: ` ${unit}`})] : []));
+function facts() {
+  for (const [id, total, copies, use] of [["facts-alone", all, got?.machines, spent?.alone], ["facts-ours", got?.total, got?.lines, spent?.ours]]) {
+    const list = got ? [fact("People answered at once", whole(now.people), "", "people"), fact("Per machine", said(total / got.machines), "tokens/s", "machine"), fact("Machines", whole(got.machines), "", "machines"), fact("Copies of the model", whole(copies), "", "copies"), fact("Time spent on useful work", percent(use.works), "", "useful")] : [];
+    if (got) { list[4].className = "use"; list[4].append(bar(use)); } $(id).replaceChildren(...list); for (const b of $(id).querySelectorAll(".tip")) b.dataset.tip = b.ariaLabel.split(": ").slice(1).join(": ");
   }
 }
-function draw(t) {
-  for (const {canvas, g, still, lights} of strips) {
-    if (!still) { g.clearRect(0, 0, canvas.width, canvas.height); continue; }
-    const d = canvas.width / canvas.clientWidth, r = 4.6; g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, canvas.width, canvas.height); g.drawImage(still, 0, 0); g.setTransform(d, 0, 0, d, 0, 0); g.globalCompositeOperation = "lighter";
-    for (const l of lights) { let k = (t / 1000 / l.s + l.at) % 1; if (l.turn !== undefined) k = k < l.turn ? k / l.turn * l.fast : l.fast + (k - l.turn) / (1 - l.turn) * (1 - l.fast); g.drawImage(spark, l.from + k * (l.to - l.from) - r, l.y - r, r * 2, r * 2); }
-  }
+/** A stretch of time: work, wait, nothing. */
+const bar = (use, words = false) => make("div", {className: "bar"}, ...["works", "waits", "idle"].filter((k) => use[k] > 0.004).map((k) => {
+  const i = make("i", {className: k}); i.style.flexGrow = use[k]; if (words && use[k] > 0.13) i.textContent = `${percent(use[k])} ${{works: "useful work", waits: "waiting for slow memory", idle: "nothing to do"}[k]}`; return i;
+}));
+
+// ---- where the speed goes: the model of the two ways, and what a machine does with its time
+const strips = {lone: layers(find("#lone-way canvas"), calm), line: layers(find("#line-way canvas"), calm)};
+const outside = (ai) => { const own = of(kinds).reduce((s, m) => s + m.lends, 0) / kinds.length; return Math.max(0, 1 - own / weighs(ai)); };  // what a machine alone leaves in the ordinary memory of its computer
+function why(ai, times) {
+  const m = KINDS[kinds[0]], far = outside(ai), one = lonely(ai, m, Math.max(1, now.people / got.machines)), lost = 1 - spent.alone.works, slower = Math.max(1, Math.round(m.gbs / 100)), gain = times >= 1.05, GB = whole(weighs(ai));
+  const n = kinds.length, most = Math.max(...got.layers), least = Math.min(...got.layers), few = most === least ? plural(most, "layer") : `${least} to ${most} layers`;
+  find("#why h2").textContent = gain ? `The traditional way, ${percent(lost)} of the machine time is lost` : "Here, a machine alone does well";
+  find("#why .lead").textContent = gain ? "A graphics card is fast because its own memory is fast. When the model does not fit in it, the card spends its time waiting. The hardware is the same on both sides: only the waiting changes." : far ? "This model almost fits in one card, so little time is lost. BLIN is made for the models that no machine holds." : "This model fits in one card, so nothing waits for a slow memory. BLIN is made for the models that no machine holds.";
+  find("#lone-way .what").textContent = `One machine out of ${whole(got.machines)}: it holds all ${ai.layers} layers`; find("#line-way .what").textContent = `One line out of ${whole(got.lines)}: ${plural(n, "machine")}, ${few} each`;
+  for (const [id, total] of [["#lone-way dl", all], ["#line-way dl", got.total]]) find(id).replaceChildren(...[["per person", total / now.people], ["per machine", total / got.machines]].map(([what, v]) => make("div", {}, make("dt", {textContent: what}), make("dd", {textContent: said(v)}, make("small", {textContent: " tokens/s"})))));
+  find("#lone-way .clock").replaceChildren(bar(spent.alone, true)); find("#line-way .clock").replaceChildren(bar(spent.ours, true));
+  const li = (title, text) => make("li", {}, make("b", {textContent: title}), text), ms = (v) => v >= 10 ? whole(v) : v.toFixed(1);
+  $("lost-title").textContent = gain ? "How the traditional way wastes a card" : "What a machine alone does";
+  $("lost").replaceChildren(...far ? [
+    li("The model is too large.", `It weighs ${GB} GB. One ${m.name} lends ${whole(m.lends)}.`),
+    li(`${percent(far)} goes to the ordinary memory.`, `That is the memory of the computer around the card, ${slower} times slower.`),
+    li("The card waits for it, at every pass.", `Out of ${ms(one.pass)} ms, it works for ${ms(one.pass - one.waits)} and waits for ${ms(one.waits)}.`),
+    li("Every machine repeats it.", `${whole(got.machines)} machines load the same ${GB} GB, and all of them wait.`)] : [li("The model fits.", `It weighs ${GB} GB, and one ${m.name} lends ${whole(m.lends)}.`), li("Nothing crosses a network.", "Each machine answers its own people at full speed.")]);
+  $("kept-title").textContent = "What BLIN does instead";
+  $("kept").replaceChildren(
+    li("The model is cut between its layers.", `Each machine takes ${few} out of ${ai.layers}.`),
+    li("What it takes fits in its fast memory.", `No card waits for a slow one.`),
+    li("Nobody waits for a turn.", got.lines * n > 1 && spent.ours.works > 0.5 ? `While your token is on the next machine, this one computes for somebody else: ${percent(spent.ours.works)} of its time is useful.` : `With a crowd, each machine computes for somebody else while your token is further on. With so few people, the machines are free most of the time: ${percent(spent.ours.works)} of it is useful.`),
+    li("The price is the trip.", `A token crosses ${plural(n, "machine")}, about ${PLACES.city.ms.toFixed(0)} ms apart.${gain ? "" : " Here it costs more than it brings."}`));
+}
+function plan(ai) {
+  if (!got) return;
+  const far = outside(ai), quick = Math.max(0, Math.min(ai.layers, ai.layers * (1 - far))), m = KINDS[kinds[0]], n = kinds.length, wide = find("#line-way canvas").clientWidth, gap = n > 1 ? Math.min(12, wide * 0.18 / (n - 1)) : 0;
+  const each = dot(got.all, wide);  // the same on both drawings
+  strips.lone.set([{many: quick, fast: true}, {many: ai.layers - quick, fast: false}].filter((p) => p.many > 0.01), 0, all / got.machines, each); strips.line.set(got.layers.map((many) => ({many, fast: true})), gap, got.all, each);
+  const span = (grow, text, title = text) => { const s = make("span", {textContent: text, title}); s.style.flexGrow = grow; return s; };
+  find("#lone-way .spans").replaceChildren(...far ? [span(1 - far, 1 - far > 0.3 || wide > 700 && 1 - far > 0.12 ? "fast memory" : "fast", `The ${whole(m.lends)} GB that the card lends`), span(far, wide > 520 ? `ordinary memory, ${Math.max(1, Math.round(m.gbs / 100))} times slower` : "slow memory")] : [span(1, "fast memory")]);
+  const room = wide / n; find("#line-way .spans").style.gap = `${gap}px`; find("#line-way .spans").replaceChildren(...got.layers.map((many, i) => span(many, room > 100 ? `machine ${i + 1}` : room > 22 ? `${i + 1}` : "", `Machine ${i + 1}, ${KINDS[kinds[i]].name}: ${plural(many, "layer")}`)));
+  $("dots").textContent = `Each bar is a layer, each dot ${each > 1 ? `${each} tokens` : "a token"}: as many cross in a second as calculated.`;
 }
 
+// ---- more people, a wider gap
+function gap(ai) {
+  const most = got.most, some = [1, ...[4, 16, 64].filter((n) => n < most * 0.7), most].filter((n, i, a) => a.indexOf(n) === i).map((n) => [n, apart(ai, of(kinds), 1, n), line(ai, of(kinds), PLACES.city, n).all]), last = some.at(-1), gains = last[2] / last[1] >= 1.05;
+  find("#gap h2").textContent = gains && last[2] / last[1] > some[0][2] / some[0][1] ? "The more people ask, the wider the gap" : "What a crowd changes";
+  find("#gap .lead").textContent = `One line of ${plural(kinds.length, "machine")}, against the same machines each on its own. In tokens per second, for everyone.`;
+  find("#gap tbody").replaceChildren(...some.map(([n, own, ours]) => { const row = make("tr", {}, make("th", {scope: "row", textContent: whole(n)}), ...[own, ours].map((v, i) => { const s = make("span", {textContent: said(v)}), td = make("td", {className: i ? "with" : ""}, s); td.style.setProperty("--w", v / Math.max(...some.flat().filter((_, j) => j % 3))); return td; }), make("td", {}, make("b", {textContent: `${(ours / own).toFixed(1)}×`}))); return row; }));
+}
+
+// ---- everyone's tokens in a second, and since the visitor chose
+const totals = [find("#alone .total b"), find("#ours .total b")], each = [find("#alone .each b"), find("#ours .each b")], made = [find("#made-alone b"), find("#made-ours b")];
+function count(dt, t = since) {
+  [all, got?.total ?? 0].forEach((to, i) => {
+    shown.all[i] += (to - shown.all[i]) * Math.min(1, dt * 7); if (Math.abs(to - shown.all[i]) < Math.max(0.05, to * 0.002)) shown.all[i] = to;
+    const text = shown.all[i] ? said(round(shown.all[i])) : "0", sum = whole(to * Math.max(0, t - since) / 1000), one = shown.all[i] ? said(shown.all[i] / now.people) : "0"; if (totals[i].textContent !== text) totals[i].textContent = text; if (each[i].textContent !== one) each[i].textContent = one; if (made[i].textContent !== sum) made[i].textContent = sum;
+  });
+}
+
+const sky = find("#city canvas"), seen = (e) => { const b = e.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; };
 let last = 0;
 function tick(t) {
-  const dt = Math.min(0.25, (t - last) / 1000), box = sky.getBoundingClientRect(), ours = $("ours").getBoundingClientRect(); last = t;
-  if (!calm) count(dt); if (!$("more").open || calm) { crowd?.draw(t, calm ? 1 : dt, ours.x - box.x, box.height * 0.36); draw(t); } if (!calm) requestAnimationFrame(tick);
+  const dt = Math.min(0.25, (t - last) / 1000); last = t; if (!calm) count(dt, t);
+  if (seen(sky)) towers?.draw(t, calm ? 1 : dt, sky.clientWidth / 2, sky.clientHeight * 0.36);
+  if (got) { if (seen($("lone-way"))) strips.lone.draw(t); if (seen($("line-way"))) strips.line.draw(t); }
+  if (!calm) requestAnimationFrame(tick);
 }
-new ResizeObserver(() => { size(); if (calm) tick(9000); }).observe($("result"));
-show(); ais.scrollLeft = document.querySelector("#ais :checked").parentNode.offsetLeft - 20;  // on a phone, the AIs are a row that scrolls
+new ResizeObserver(() => { plan(AIS[now.ai]); if (calm) tick(9000); }).observe($("why"));
+$("hop").textContent = PLACES.city.ms.toFixed(1); show();
 if (!calm) requestAnimationFrame(tick);
+follow((block) => { $("alive").hidden = false; $("alive").querySelector("span").textContent = `block ${whole(block)}`; });
