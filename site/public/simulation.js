@@ -44,6 +44,26 @@ $("pick").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("pick"
 // ---- the crowd
 $("crowd").oninput = (e) => { const n = 10 ** +e.target.value; now.people = +n.toPrecision(n < 100 ? 1 + (n >= 10) : 2); show(); };
 $("count").onchange = (e) => { const n = parseInt(e.target.value.replace(/\D/g, ""), 10); if (n) now.people = Math.min(CROWD, n); e.target.value = whole(now.people); show(); };
+$("count").oninput = () => wide();
+const ruler = make("canvas").getContext("2d");
+function wide() {  // the field is a word of the sentence
+  const e = $("count"), css = getComputedStyle(e), px = parseFloat(css.fontSize); ruler.font = `600 ${px}px ${css.fontFamily}`;
+  e.style.width = `${Math.max(0.6 * px, ruler.measureText(e.value).width + e.value.length * (parseFloat(css.letterSpacing) || 0) + 0.06 * px)}px`;
+}
+document.fonts.ready.then(wide);
+for (let i = 0; i <= 5; i++) { const n = 10 ** i, b = make("button", {type: "button", value: n, textContent: n < 1000 ? n : `${n / 1000}k`, ariaLabel: plural(n, "person", "people"), onclick: () => { now.people = n; show(); }}); b.style.setProperty("--at", i / 5); $("ticks").append(b); }
+/** The crowd that the visitor drags over: each figure is a place on the scale, not a person; the further right, the denser. Those who ask are lit. */
+const GRIP = 44;  // pixels of the handle, as in simulation.css
+function mass() {
+  const canvas = find("#mass canvas"), g = canvas.getContext("2d"), w = canvas.clientWidth, h = canvas.clientHeight, dpr = Math.min(devicePixelRatio || 1, 2), lit = Math.log10(now.people) / 5; if (!w) return;
+  canvas.width = w * dpr; canvas.height = h * dpr; g.scale(dpr, dpr);
+  const rows = (x) => 1 + 11 * Math.max(0, (x - GRIP / 2) / (w - GRIP)) ** 1.35, high = (x) => Math.min(h * 0.6, h / rows(x));
+  for (let r = 0; r < 12; r++) for (let x = GRIP / 2 + (r % 2) * high(GRIP / 2) * 0.13; x < w - 3; x += high(x) * 0.52) {
+    if (rows(x) < r + 1) continue;
+    const tall = high(x), foot = h - r * tall, on = (x - GRIP / 2) / (w - GRIP) <= lit + 1e-6; g.fillStyle = on ? "#F0DC4E" : "#2A3548"; g.globalAlpha = on ? 1 - 0.5 * r / rows(x) : 1;
+    g.beginPath(); g.arc(x, foot - tall * 0.74, tall * 0.13, 0, 7); g.roundRect(x - tall * 0.18, foot - tall * 0.56, tall * 0.36, tall * 0.5, [tall * 0.17, tall * 0.17, tall * 0.04, tall * 0.04]); g.fill();
+  }
+}
 $("count").onfocus = (e) => e.target.select();
 $("controls").onsubmit = (e) => { e.preventDefault(); $("count").blur(); };
 
@@ -60,19 +80,20 @@ addEventListener("hashchange", () => { if (recall()) show(); });
 
 // ---- what the router makes of them, and what the visitor changes
 const shown = {all: [0, 0]}, towers = city(find("#city canvas"), calm);
-let got = null, all = 0, kinds = [], chosen = {}, was = "", drawn = "", since = performance.now(), spent = null;
+let kept = 0, got = null, all = 0, kinds = [], chosen = {}, was = "", drawn = "", since = performance.now(), spent = null;
 function show() {
   const ai = AIS[now.ai], best = router(ai, now.people); chosen = {[best.kind]: best.n};
   const has = crew(now.own ?? chosen), text = names(has); if (text === names(crew(chosen))) now.own = null;
   kinds = holds(has) ?? has; got = kinds.length ? network(ai, of(kinds), now.people) : null; all = got ? apart(ai, of(kinds), got.lines, now.people) : 0; spent = got && time(ai, of(kinds), got, now.people);
-  const state = "#" + [now.ai, ...now.own ? Object.entries(now.own).filter(([, n]) => n).map(([k, n]) => `${k}x${n}`) : [], now.people].join(); history.replaceState(null, "", state);
+  const state = "#" + [now.ai, ...now.own ? Object.entries(now.own).filter(([, n]) => n).map(([k, n]) => `${k}x${n}`) : [], now.people].join(); clearTimeout(kept); kept = setTimeout(() => history.replaceState(null, "", state), 250);  // browsers refuse a hundred changes in a drag
   for (const i of document.querySelectorAll("#ais input")) i.checked = i.value === now.ai;
-  $("picked").querySelector("b").textContent = ai.name; $("picked").querySelector("small").textContent = `${size(ai.params)} parameters, ${whole(weighs(ai))} GB`;
+  $("picked").querySelector("b").textContent = ai.name; $("weight").textContent = `${ai.name} has ${size(ai.params)} parameters and weighs ${whole(weighs(ai))} GB.`; $("who").textContent = now.people === 1 ? "person asks" : "people ask";
   for (const {k, n, more, row} of rows) { const own = has.filter((x) => x === k).length; n.textContent = own; more.disabled = has.length >= MOST; row.hidden = !own; $("another").querySelector(`[value=${k}]`).hidden = own > 0; }
   $("another").disabled = has.length >= MOST; $("back").hidden = !now.own;
   $("hint").textContent = now.own ? compare(ai, has, network(ai, of(crew(chosen)), now.people)) : "Chosen by the router for this crowd.";
-  const v = Math.log10(now.people); if (document.activeElement !== $("crowd")) $("crowd").value = v; $("crowd").style.setProperty("--v", `${v / 5 * 100}%`); $("crowd").ariaValueText = whole(now.people);
+  const v = Math.log10(now.people); if (document.activeElement !== $("crowd")) $("crowd").value = v; $("crowd").ariaValueText = whole(now.people);
   if (document.activeElement !== $("count")) $("count").value = whole(now.people);
+  wide(); mass(); for (const b of $("ticks").children) b.ariaPressed = String(+b.value === now.people);
   document.body.classList.toggle("short", !got); for (const id of ["why", "gap"]) $(id).hidden = !got; $("scale").hidden = !got || !towers;
   const times = got ? got.total / all : 1;
   $("network").replaceChildren(...!got ? ["This line does not hold the model: it cannot answer."] : times >= 1.05 ? [`Same ${plural(got.machines, "machine")}. `, make("b", {textContent: `${times.toFixed(1)}×`}), " more tokens."] : ["This model is small enough: a line of machines brings nothing here."]);
@@ -172,6 +193,10 @@ function tick(t) {
   if (got) { if (seen($("lone-way"))) strips.lone.draw(t); if (seen($("line-way"))) strips.line.draw(t); }
   if (!calm) requestAnimationFrame(tick);
 }
+/** The comparison starts from zero when the visitor comes to it. */
+function play() { shown.all = [0, 0]; since = performance.now(); drawn = ""; show(); }
+$("go").onclick = () => { $("result").scrollIntoView(); if (!calm) play(); };
+new ResizeObserver(() => { wide(); mass(); }).observe($("mass"));
 new ResizeObserver(() => { plan(AIS[now.ai]); if (calm) tick(9000); }).observe($("why"));
 $("hop").textContent = PLACES.city.ms.toFixed(1); show();
 if (!calm) requestAnimationFrame(tick);

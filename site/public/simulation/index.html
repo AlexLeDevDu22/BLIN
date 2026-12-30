@@ -31,29 +31,27 @@
 </header>
 
 <main>
-<section id="intro">
+<form id="controls" autocomplete="off" aria-label="The question">
   <h1>One network. Thousands of machines. One shared intelligence.</h1>
-  <p>BLIN connects independent machines to run large AI models together, turning distributed hardware into shared inference capacity. Pick a model, a crowd and the hardware to see what that changes.</p>
-</section>
-
-<form id="controls" autocomplete="off" aria-label="Configuration">
-  <div class="field" id="pick">
-    <span class="name">Model</span>
-    <button type="button" id="picked" aria-expanded="false" aria-controls="ais"><b></b><small></small></button>
-    <fieldset id="ais" hidden><legend class="skip">The model that answers</legend></fieldset>
+  <div id="ask">
+    <p><input id="count" type="text" inputmode="numeric" maxlength="7" aria-label="People asking at once"> <span id="who">people ask</span></p>
+    <div id="pick">
+      <button type="button" id="picked" aria-expanded="false" aria-controls="ais" aria-label="Change the model"><b></b></button>
+      <fieldset id="ais" hidden><legend class="skip">The model that answers</legend></fieldset>
+    </div>
+    <p>at the same moment.</p>
   </div>
-  <div class="field">
-    <label class="name" for="count">People asking at once</label>
-    <input id="count" type="text" inputmode="numeric" maxlength="7">
-    <input id="crowd" type="range" min="0" max="5" step="0.02" aria-label="People asking at once">
-    <p class="ticks" aria-hidden="true"><span>1</span><span>10</span><span>100</span><span>1k</span><span>10k</span><span>100k</span></p>
+  <div id="mass"><canvas aria-hidden="true"></canvas><input id="crowd" type="range" min="0" max="5" step="0.02" aria-label="People asking at once"></div>
+  <div id="ticks" role="group" aria-label="Choose a crowd"></div>
+  <div class="end">
+    <fieldset id="kinds">
+      <legend class="name">Who answers: lines of these machines</legend>
+      <div id="rack"></div>
+      <div class="row"><select id="another" aria-label="Add another kind of machine"><option value="">Add another GPU</option></select><button type="button" id="back">Reset</button></div>
+      <p id="hint"></p>
+    </fieldset>
+    <div class="go"><p id="weight"></p><button type="button" class="button" id="go">Compare the two systems</button></div>
   </div>
-  <fieldset class="field" id="kinds">
-    <legend class="name">Hardware of one line</legend>
-    <div id="rack"></div>
-    <div class="row"><select id="another" aria-label="Add another kind of machine"><option value="">Add another GPU</option></select><button type="button" id="back">Reset</button></div>
-    <p id="hint"></p>
-  </fieldset>
 </form>
 
 <section id="result" aria-label="The same machines, the traditional way and with BLIN">

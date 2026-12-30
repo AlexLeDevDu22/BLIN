@@ -64,7 +64,7 @@ export function city(canvas, calm) {
     dot: 1,
     /** So many people, on lines of so many. lit: how often a window is lit on the left, and on the right. tokens: computed each second, on each side. */
     set(people, most, lit, fresh, tokens = [0, 0]) {
-      const need = Math.max(...tokens, 1) * LIFE / 600, ten = 10 ** Math.floor(Math.log10(need)); this.dot = Math.max(1, [1, 2, 5, 10].find((n) => n * ten >= need) * ten); to.sparks = tokens.map((n) => Math.round(n * LIFE / this.dot));  // what a rising light stands for: the same on both sides
+      const need = Math.max(...tokens, 1) * LIFE / Math.min(600, 40 * people / Math.max(1, most) + 1), ten = 10 ** Math.floor(Math.log10(need)); this.dot = Math.max(1, [1, 2, 5, 10].find((n) => n * ten >= need) * ten); to.sparks = tokens.map((n) => Math.round(n * LIFE / this.dot));  // what a rising light stands for: the same on both sides
       Object.assign(to, {people, most: Math.max(1, Math.ceil(most)), lit}); to.lines = Math.max(1, Math.ceil(people / to.most)); if (fresh) on = 0; if (to.lines > placed) placed = 0;
     },
     /** split: where the second city begins. horizon: its height. sky: where the tokens fade. All in pixels of the page. */
