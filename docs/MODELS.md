@@ -51,7 +51,8 @@ The largest open models are in [GIANTS.md](GIANTS.md): Kimi K3.1 Pro (2.78 trill
 
 - **Checked:** for each of these 143 architectures, a tiny model with the exact structure and random weights, cut everywhere it can be, answers the same as in one piece, to the
   last bit (`tests/test_architectures.py`, 40 s). The largest ones also go through the router and the audits.
-- **Served with its real weights so far:** Qwen3.5-0.8B, on the testnet. The others are ready, not yet tried with theirs.
+- **Served with its real weights so far:** Qwen3.5-0.8B, on the testnet; off the chain, on processors, DeepSeek V4 Flash (291 billion
+  parameters, cut in 14: [MEASURES.md](MEASURES.md) §19) and Qwen3.5 35B. The others are ready, not yet tried whole with theirs.
 - **What it takes:** a file in the GGUF format. The makers or the community publish one for most models. Copies in other formats (MLX, NVFP4) are counted here with their architecture.
 - **The 41 others:** models whose page gives no architecture, those that came out after our version of llama.cpp, models that do not write word after word, and the two small Gemma 4
   made for phones, whose layers all read one another and which one phone holds anyway. The most frequent: no architecture given (10), gemma4 (7), inkling2_loop (6), strata-ple (4), dflash (3).
