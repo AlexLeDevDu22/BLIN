@@ -387,11 +387,11 @@ def gather(devices: list[Device], prof: dict, slots: int = SLOTS):
 class Search:
     """Looks for better groups: changes one or two lines at a time, at random, and keeps what makes the plan better."""
 
-    def __init__(self, devices: list[Device], prof: dict, slots: int, at_work=()):
+    def __init__(self, devices: list[Device], prof: dict, slots: int, at_work=(), seed: int = 0):
         self.at_work = at_work  # what the devices have loaded (held)
         self.devices = sorted(devices, key=lambda d: (d.unit_ms, d.id))  # a group is a set of places in this list
         self.at = {d.id: i for i, d in enumerate(self.devices)}
-        self.prof, self.slots, self.rng, self.known = prof, slots, random.Random(0), {}
+        self.prof, self.slots, self.rng, self.known = prof, slots, random.Random(seed), {}
 
     def line(self, group: frozenset):
         """(the chain of a group, what it brings), None if it cannot hold the model."""
@@ -455,13 +455,14 @@ def by_speed(devices, prof, slots, express: bool):
     return chains + more, idle
 
 
-def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: int = 0):
+def plan(devices: list[Device], prof: dict, slots: int = SLOTS, now=(), turn: int = 0, seed: int = 0):
     """Returns (chains, standby). A chain is a list of (device, l0, l1) covering layers [0, n_layer).
     now: the lines at work, None in the place of a device that left: moving their layers has a price (ready). turn: for a large
-    network, a number that grows from one plan to the next."""
+    network, a number that grows from one plan to the next. seed: of the draws. The same arguments give the same plan, on every computer
+    (blin/council.py)."""
     if len(devices) > SEARCH_MAX:
-        return windows(devices, prof, slots, now, turn)
-    search = Search(devices, prof, slots, at_work := held(now))
+        return windows(devices, prof, slots, now, turn, seed)
+    search = Search(devices, prof, slots, at_work := held(now), seed)
     plans = [keep(devices, prof, slots, now)] if at_work else []
     plans += [by_speed(devices, prof, slots, express) for express in (True, False)]
     plans += [gather(search.rng.sample(search.devices, len(devices)), prof, slots) for _ in range(STARTS)]
@@ -498,7 +499,7 @@ def keep(devices: list[Device], prof: dict, slots: int, now):
     return chains, list(idle.values())
 
 
-def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
+def windows(devices: list[Device], prof: dict, slots: int, now, turn: int, seed: int = 0):
     """Plans a large network a few lines at a time, of about the same speed or near one another, so that the time of a change does
     not depend on its size. The first plan: each window is drawn, then neighbouring lines are improved together, twice, with windows half a
     window apart. From then on nothing moves but what must: devices without work take the place of those that left, make lines
@@ -540,30 +541,30 @@ def windows(devices: list[Device], prof: dict, slots: int, now, turn: int):
 
     def better(g, **how):
         them = [d for c in g[0] for d, _, _ in c] + g[1]
-        return Search(them, prof, slots, at_work).improve(g, TRIES * len(them) // 2, **how)
+        return Search(them, prof, slots, at_work, seed).improve(g, TRIES * len(them) // 2, **how)
 
     located = all(d.at for d in devices) and any(d.port for d in devices)
     if not chains:
         plans = []
         for near in (False, True)[:1 + located]:
-            made, rest = join([draw(g[1], prof, slots) for g in cut(idle, near=near)])
+            made, rest = join([draw(g[1], prof, slots, seed) for g in cut(idle, near=near)])
             for first in (size // 2, size):
                 made, rest = join([better(g) for g in cut([*made, *rest], first, near)])
             plans.append((made, rest))
         best = max(plans, key=lambda p: value(p, prof, slots))
         return better(best) if len(devices) <= 8 * WINDOW else best  # then all the lines at once, while that takes a few seconds
-    made, idle = join([draw(g[1], prof, slots) for g in cut(idle)])
+    made, idle = join([draw(g[1], prof, slots, seed) for g in cut(idle)])
     chains, idle = join([better(g, only_idle=True) if g[1] else g for g in cut([*chains, *made, *idle])])
     turn, near = divmod(turn, 2) if located else (turn, False)  # neighbours by speed, then on the network
     groups = cut([*chains, *idle], size // 2 if turn % 2 else size, near)
     i = turn // 2 % len(groups)
-    new = draw([d for c in groups[i][0] for d, _, _ in c] + groups[i][1], prof, slots)
+    new = draw([d for c in groups[i][0] for d, _, _ in c] + groups[i][1], prof, slots, seed)
     if value(new, prof, slots, at_work) > REDRAW_GAIN * value(groups[i], prof, slots, at_work):
         groups[i] = new
     return join(groups)
 
 
-def draw(devices: list[Device], prof: dict, slots: int):
+def draw(devices: list[Device], prof: dict, slots: int, seed: int = 0):
     """The lines of a window, from nothing."""
     first = max((by_speed(devices, prof, slots, express) for express in (True, False)), key=lambda p: value(p, prof, slots))
-    return Search(devices, prof, slots).improve(first, TRIES * len(devices) // 2)
+    return Search(devices, prof, slots, seed=seed).improve(first, TRIES * len(devices) // 2)
