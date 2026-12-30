@@ -86,8 +86,8 @@ gains from them: the guesses travel together. A full line does not: in a mixture
 
 ## What could make it wrong
 
-- **No giant has run on BLIN yet.** The engine cuts these models without changing a bit, checked on tiny models with their exact structure
-  and random weights. The largest real weights so far, whole and cut: a mixture of experts of 35 billion parameters. A giant is the next step.
+- **One giant has run on BLIN, on processors.** DeepSeek V4 Flash, with its real weights, answered from 14 computers of 16 GB ([MEASURES.md](MEASURES.md) §19). No giant has run on
+  graphics cards. The engine cuts the others without changing a bit, checked on tiny models with their exact structure and random weights, and on the real weights of a mixture of experts of 35 billion parameters.
 - **The speed of large cards is an assumption**, as is the share of each kind of machine.
 - **How often the guesses are right** is measured on our small model, not on these.
 - **Direct links** have run between computers of one network, not yet between cities.

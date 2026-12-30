@@ -587,7 +587,7 @@ The time counts the way there and the acknowledgement back. **The beat halves it
 
 ## 14. Giants on a virtual clock (23 December)
 
-No giant has run on BLIN yet. What a network of large machines would do is **simulated**: the validator's own code (`blin/`) measures 40 machines,
+No giant has run on BLIN on graphics cards yet. What a network of large machines would do is **simulated**: the validator's own code (`blin/`) measures 40 machines,
 cuts the model, forms the lines, links the neighbours, answers and audits, on a clock that jumps from one event to the next
 (`scripts/scale.py region`). What is not real is the machines: a pass takes the time measured on layers at their true size (§12), scaled by what
 the model reads and by 70 % of the memory speed that the maker gives. The answers are those of our small model.
@@ -715,6 +715,26 @@ their copies with made-up numbers are refused, 10 of 10. In 75 hours: 35,530 ans
 A giant reads its customers' texts by 512 words at once. On a layer of DeepSeek V4 Flash at its true size (section 12), a word read that way takes 0.22 ms, a word written among three
 conversations 1.19 ms: **5.5 times less**. `scripts/earns.py` puts it next to prices and electricity, in the lines that the planner makes, where the slowest upload of a line
 often decides, since a word weighs the same on the network whether it is read or written ([PROPOSAL.md](PROPOSAL.md) §5).
+
+## 19. A giant answers (30 December)
+
+**DeepSeek V4 Flash, 291 billion parameters, with its real weights** compressed to 97 GB (`UD-Q2_K_XL`), on one line of 14 computers lent by GitHub: 16 GB of memory, 4 processor
+threads and 2 to 4 layers each, no graphics card. They share nothing but the internet, and nobody can call them: everything goes through the validator. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995) can be
+read, and started again by anyone who copies the repository (`.github/workflows/giant.yml`).
+
+| | |
+|---|---:|
+| Loaded, from the disk of each machine | 79 s |
+| Right answers | 3 of 3 |
+| One person: words written, first word | 0.71 tokens/s, 13.4 s |
+| Reading 573 tokens | 34.5 s |
+| 23 people at once, in all | 4.2 tokens/s, 0 failed |
+| Audits | 157, 0 failed, 13 of 14 machines checked |
+
+- **What it shows**: a model that no machine of the line can hold, cut, relayed and checked, with its real weights. **What it does not**: a speed. Four processor threads read their memory
+  tens of times slower than a graphics card.
+- **Not done**: the chain (the pay was computed, not written), a machine killed during an answer (a single line has nobody to take over), a cheater.
+- In the same run Qwen3.5 0.8B had four lines: 165.7 tokens per second for 32 people, an answer that goes on after its machine is killed (1.48 s of silence at most), a cheater caught in 12 s.
 
 ## Reproduce
 

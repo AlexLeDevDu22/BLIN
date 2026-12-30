@@ -55,7 +55,7 @@ It is not a comparison with a data centre, and with a small AI that fits in one 
 | Qwen3.5 35B | 35 billion | 15 RTX 5060 | 141 | **175,000 tokens/s** | 126,000 | 17 |
 
 More people do not wait longer: the router makes more lines. A machine more on a line makes room for more people, not faster answers.
-Machines in the same city. **Calculated, not measured**: no giant has answered on BLIN yet. The time of a layer follows the ones we timed at their true size, and for one person two real lines built by other teams
+Machines in the same city. **Calculated, not measured**: the first giant to answer on BLIN did it on processors, far from these cards ([MEASURES](docs/MEASURES.md) §19). The time of a layer follows the ones we timed at their true size, and for one person two real lines built by other teams
 are faster than what we count. People read about 5 tokens per second. The formula and its limits: [docs/SIMULATION.md](docs/SIMULATION.md).
 
 ## New: Mistral 5, twelve days after its release
@@ -92,7 +92,8 @@ refused, adds up the counters below, and reads on chain who writes the weights. 
 | Can a stranger join? | One command on Linux or a Mac, or the [app on the App Store](https://apps.apple.com/app/blin-miner/id6849986822): no wallet, no account, no port to open | [Join](#join-the-test-network) |
 | Who would pay? | Work that reads a lot: documents to sort or extract. At the lowest price of the market, a workstation would earn **4 times its electricity** with DeepSeek V4 Pro (simulated) | [PROPOSAL](docs/PROPOSAL.md) §5 |
 
-**What comes next:** a giant with its real weights. The testnet serves a small model (Qwen3.5-0.8B), and its machines and validators are all ours so far.
+**A giant has answered:** DeepSeek V4 Flash, 291 billion parameters, with its real weights, cut across [14 computers of 16 GB](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995) that share nothing but the internet. None of them could hold a fifth of it.
+**What comes next:** the same on graphics cards, and on the testnet, which serves a small model (Qwen3.5-0.8B). Its machines and validators are all ours so far.
 
 ## The goal
 
@@ -166,7 +167,7 @@ A validator runs several relays, one for each region or model ([ARCHITECTURE](do
 
 ## Where it stands
 
-**The method runs; the giants come next.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
+**The method runs, and a first giant has answered.** On Bittensor's testnet, BLIN is **subnet 733**. It serves a small model
 (Qwen3.5-0.8B) on the few machines we own, which is enough to prove each part of the method:
 
 - machines join with their key, are measured, and receive the layers they can hold and compute in time;
@@ -180,8 +181,9 @@ A validator runs several relays, one for each region or model ([ARCHITECTURE](do
 **The engine is ready for the giants.** It cuts 150 of the 157 kinds of models that llama.cpp can build, Kimi K3.1, DeepSeek V4 and
 V4.1, and GLM 5.3 among them, and the pieces give the same bits as the whole. That is checked on tiny copies with their exact structure and
 random weights, and its speed on layers of DeepSeek V4 Flash at their true size ([MEASURES.md](docs/MEASURES.md) §12). A model is
-served by its name on Hugging Face, and each machine downloads the layers it holds, nothing else. The next step is
-to run one with its real weights, on graphics cards far from one another.
+served by its name on Hugging Face, and each machine downloads the layers it holds, nothing else. On 30 December
+DeepSeek V4 Flash, 97 GB of real weights, answered from [14 of GitHub's computers](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52652198995), without a graphics card and off the chain ([MEASURES.md](docs/MEASURES.md) §19).
+The next step is graphics cards far from one another, then the testnet.
 
 **We are not alone.** [Lampas](https://github.com/PluralisResearch/lampas) and [Shard](https://github.com/leyten/shard) have shown giants
 answering from cards in several countries, faster than we do for one person. What BLIN adds is what strangers need: pay for each part of

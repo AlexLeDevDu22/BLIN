@@ -1,7 +1,7 @@
 # The simulation: how many people the network would answer, and how fast
 
 On [blin.garinio.com/simulation](https://blin.garinio.com/simulation/) you pick an open AI and how many people ask at once. The router makes the
-lines of machines, and the page shows two cities: the same machines each alone, and with BLIN. A tower is a line, a window is a person, lit as often as this person gets words. The "?" says why. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN yet.** This
+lines of machines, and the page shows two cities: the same machines each alone, and with BLIN. A tower is a line, a window is a person, lit as often as this person gets words. The "?" says why. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN from graphics cards yet.** This
 page says how it is counted, what it was compared with, and what could make it wrong. The code is one short file: [speed.js](../site/public/speed.js).
 
 ## What the router makes for 10,000 people at once
@@ -123,7 +123,7 @@ Europe. For one person, both of these real lines are faster than what we count. 
 
 ## What could make it wrong
 
-- No giant has run on BLIN with its real weights. The testnet serves a small model.
+- One giant has run on BLIN with its real weights, on processors without a graphics card ([MEASURES.md](MEASURES.md) §19): it says nothing of the speeds here. The testnet serves a small model.
 - We have not timed any NVIDIA card: the 70 % and 30 % are assumptions for them.
 - Nothing is lost on the way here: no machine leaves, no message is late, and every connection gives 1 Gbit/s.
 - How many guesses are right is measured on our small model.
