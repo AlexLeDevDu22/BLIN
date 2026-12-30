@@ -52,7 +52,7 @@ legend { padding: 0; margin-bottom: 6px; font: 700 19px/1.2 var(--sign); color: 
   .slide { order: 1; } #ais { order: 2; } #city { order: 3; } #network { order: 4; } #strips { order: 5; } #kinds { order: 6; } .note { order: 7; } #more .note { order: 0; }
   #ais div { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--side)); padding: 0 var(--side) 3px; }
   #ais label { flex: none; flex-direction: column; align-items: start; gap: 0; margin: 0; padding: 6px 12px; background: #0D1B2F; } #ais label:has(:checked) { box-shadow: inset 0 -3px var(--gold); }
-  #city { height: min(440px, 62svh); margin-inline: calc(-1 * var(--side)); } #alone { padding-left: var(--side); } #network span { margin-left: 0; }
+  #city { height: min(440px, 62svh); margin-inline: calc(-1 * var(--side)); } #alone { padding-left: var(--side); } #network span { flex-basis: 100%; margin-left: 0; }
   .kind button, #another { min-width: 44px; height: 44px; }
 }
 @media (max-width: 640px) { #strips > div { grid-template-columns: minmax(0, 1fr); gap: 6px; } #strips p b { display: inline; margin-right: 8px; } }
