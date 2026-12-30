@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/cache/restore@v6  # made by tests.yml as well
         id: built
-        with: &built
+        with:
           path: |
             engines/llamacpp/build
             vendor/llama.cpp
@@ -33,7 +33,11 @@ jobs:
           scripts/build_engine.sh
       - uses: actions/cache/save@v6
         if: steps.built.outputs.cache-hit != 'true'
-        with: *built
+        with:  # the key of before: now the folder holds the build as well, and would give another one
+          path: |
+            engines/llamacpp/build
+            vendor/llama.cpp
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - run: mkdir out && cp engines/llamacpp/build/blin-shard out/ && cp -L /usr/local/cuda/lib64/stubs/libcuda.so out/libcuda.so.1
       - uses: actions/upload-artifact@v7
         with: {name: engine, path: out, retention-days: 1}
