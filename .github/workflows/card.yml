@@ -1,0 +1,71 @@
+# The engine for the NVIDIA cards that Google lends (T4), so that scripts/new_card_moe.ipynb does not build it for an hour. Before it is published,
+# the same script goes to its end on a computer without a card, with as little memory as Google's.
+name: card
+on:
+  push:
+    paths: [engines/**, scripts/build_engine.sh, scripts/new_card_moe.sh, scripts/calibrate_audit.py, .github/workflows/card.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: card-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    container: nvidia/cuda:13.0.3-devel-ubuntu24.04
+    timeout-minutes: 60
+    env: {CMAKE_ARGS: -DCMAKE_CUDA_ARCHITECTURES=75, BLIN_PORTABLE: 1}
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git curl cmake ninja-build
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6  # made by tests.yml as well
+        id: built
+        with: &built
+          path: |
+            engines/llamacpp/build
+            vendor/llama.cpp
+          key: engine-nvidia-2-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          git config --global --add safe.directory '*'
+          printf '#!/bin/sh\n' > /usr/local/bin/nvidia-smi && chmod +x /usr/local/bin/nvidia-smi
+          scripts/build_engine.sh
+      - uses: actions/cache/save@v6
+        if: steps.built.outputs.cache-hit != 'true'
+        with: *built
+      - run: mkdir out && cp engines/llamacpp/build/blin-shard out/ && cp -L /usr/local/cuda/lib64/stubs/libcuda.so out/libcuda.so.1
+      - uses: actions/upload-artifact@v7
+        with: {name: engine, path: out, retention-days: 1}
+
+  rehearsal:
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: engine, path: out}
+      - run: |
+          mkdir -p engines/llamacpp/build && install -m 755 out/blin-shard engines/llamacpp/build/ && sudo cp out/libcuda.so.1 /usr/lib/x86_64-linux-gnu/
+          sudo swapoff -a
+          sudo systemd-run --scope -q -p MemoryMax=12G --uid="$(id -u)" --gid="$(id -g)" \
+            env HOME="$HOME" PATH="$PATH" NO_CARD=1 QUESTIONS=2 bash scripts/new_card_moe.sh
+          grep "it went to its end" ~/moe.txt
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: rehearsal
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: engine, path: out}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view card-engine >/dev/null 2>&1 || gh release create card-engine --prerelease --title "Engine for an NVIDIA T4" \
+            --notes "BLIN's engine built for CUDA 13 and the T4 that Google Colab lends: see scripts/new_card_moe.ipynb."
+          gh release upload card-engine out/blin-shard --clobber
