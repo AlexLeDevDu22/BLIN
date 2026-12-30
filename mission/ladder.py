@@ -89,17 +89,39 @@ def missing(machines: list[dict], most: int = 60) -> tuple[dict, int] | None:
     return None
 
 
+def stage(m: dict, f: dict, n: int, gb_s: float, alone_gb_s: float) -> dict:
+    """A model to run, in n copies. gb_s: what the machines download together. alone_gb_s: what the validator downloads, which takes the whole file before
+    the others begin."""
+    return {"name": m["name"], "params_b": m["params_b"], "maker": m["maker"], "model": f["model"], "quant": f["quant"], "gb": f["gb"], "lines": n,
+            "minutes": round(f["gb"] * (n / max(gb_s, 1e-3) + 1 / alone_gb_s) / 60 + 8)}
+
+
+def menu(machines: list[dict], gb_s: float = math.inf, alone_gb_s: float = math.inf, disk: float = math.inf) -> list[dict]:
+    """Every model, and what these machines can do with it, from what each of them gives: a stage with "why", empty if it fits, else what is missing."""
+    made = []
+    for m in ladder():
+        f, n = m["files"][-1], 0
+        if b := best(m, machines, disk=disk):
+            (f, n), why = b, ""
+        elif best(m, machines):
+            why = f"one of them needs {f['gb'] + 4:.0f} GB of free disk"
+        else:
+            each = statistics.median(x["mib"] for x in machines) if machines else 0
+            many = [{"id": f"x{i}", "mib": each} for i in range(200)]
+            missing_mib = sum(f["prof"]["layer_mib"]) - sum(x["mib"] - f["prof"]["overhead_mib"] for x in machines)
+            why = f"{max(missing_mib, 1024) / 1024:.0f} GB of memory more" if lines(f, many) else "each needs more memory"
+        made.append(stage(m, f, n, gb_s, alone_gb_s) | {"why": why})
+    return made
+
+
 def choose(machines: list[dict], gb_s: float, hours: float, only: str | None = None, disk: float = math.inf, alone_gb_s: float = math.inf) -> list[dict]:
-    """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all. gb_s: what they download together.
-    alone_gb_s: what the validator downloads, which takes the whole file before the others begin."""
+    """What this mission runs: the small model first, then the largest that they hold twice, then the largest of all."""
     twice, top = ([(m, *b) for m in ladder()[1:] if only in (None, m["name"]) and (b := best(m, machines, copies, disk))][-1:] for copies in (2, 1))
-    some = twice + [x for x in top if not twice or x[0] is not twice[0][0]]
-    minutes = lambda f, n: f["gb"] * (n / max(gb_s, 1e-3) + 1 / alone_gb_s) / 60 + 8
-    while some and sum(minutes(f, n) for _, f, n in some) > hours * 60 and len(some) > 1:
+    some = [stage(*x, gb_s, alone_gb_s) for x in twice + [x for x in top if not twice or x[0] is not twice[0][0]]]
+    while len(some) > 1 and sum(s["minutes"] for s in some) > hours * 60:
         some.pop(0)
     first = ladder()[0]
-    return [{"name": m["name"], "params_b": m["params_b"], "maker": m["maker"], "model": f["model"], "quant": f["quant"], "gb": f["gb"], "lines": n,
-             "minutes": round(minutes(f, n))} for m, f, n in [(first, first["files"][0], 1), *some]]
+    return [stage(first, first["files"][0], 1, gb_s, alone_gb_s), *some]
 
 
 def write() -> bool:

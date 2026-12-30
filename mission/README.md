@@ -13,6 +13,7 @@ exactly as they were. This folder is what it takes: one USB key, one command on 
 | File | What it does |
 |---|---|
 | `key.sh` | Prepares the USB key: the kits for x86-64 and Arm Linux, the start script, the code of the mission |
+| `screen.py` | What each computer shows: what it gives, the AIs that those present can run, its layers, the words that go through (`python -m mission.screen` to see it) |
 | `start.sh` | On each computer: unpacks the kit on its own disk, starts it, and lets the key go. No administrator, nothing in the home folder |
 | `agent.py` | Obeys the pilot; deletes its folder when told to, on Ctrl-C, when the session ends, or when the pilot is gone for 45 minutes |
 | `chief.py` | The validator, with a test protocol: one person, a long text, a crowd, a machine killed in the middle of an answer, an audit of every machine, a cheater |

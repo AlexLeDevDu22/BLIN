@@ -148,7 +148,7 @@ class Mission(Validator):
         by = {w.id: w.name for w in self.router.workers}
         ready = {w for c in self.router.chains() for w in c}
         lines = [[[by.get(i, "?"), a, b, any(w.id == i for w in ready)] for i, a, b in line] for line in self.lines]
-        return {"machines": there, "lines": lines, **s}
+        return {"machines": there, "lines": lines, "n_layer": self.prof["n_layer"], **s}
 
     def stats(self) -> dict:
         now = time.time()

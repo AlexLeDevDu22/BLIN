@@ -10,7 +10,6 @@ import asyncio
 import base64
 import contextlib
 import json
-import math
 import os
 import secrets
 import select
@@ -37,7 +36,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from mission import ladder, wire
+from mission import ladder, screen, wire
 from mission.agent import local_ip
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,7 +44,7 @@ HOME = Path(os.environ.get("BLIN_MISSION", ROOT / ".localnet/mission"))
 DOORS = "/opt/blin/public/m"  # on the server of the site, which leads there what comes to /mission and to /chief (site/Caddyfile)
 SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3")
 GONE_S = 60  # without news, a computer is away: one that downloads at full speed may be late
-SETTLE_S = 45  # without a new computer, the mission starts
+SETTLE_S = 180  # without a new computer, the mission starts: time to walk from one to the next. Enter does not wait
 WARM_MIB = 800  # what each lends to the small model: little, so that three of them are needed to hold it
 SHARE = 0.96  # of the free memory of a computer that the choice of a model counts on: it changes while it works
 
@@ -105,7 +104,8 @@ class Pilot:
         self.gb_s, self.pace = 0.05, deque(maxlen=20)  # what they download together: measured at the start, then what is seen
         self.ask_now, self.plan_text = "", ""
         self.need: dict = {}
-        self.disk = math.inf  # GB free on the validator
+        self.disk = None  # GB free on the validator, once it is chosen
+        self.menu: list[dict] = []  # every model, and what the computers that are here can do with it
         self.phones: list[str] = []
         self.host = (HOME / "host").read_text().strip() if (HOME / "host").exists() and not a.local else ""  # the server of the site, for ssh
         self.public = a.chief_at or (wire.CHIEF if self.host else f"http://PILOT:{a.port + 1}")  # of the validator, for those that cannot call it: this computer
@@ -146,10 +146,21 @@ class Pilot:
         for line in d.get("said", []):
             with contextlib.suppress(ValueError, KeyError):
                 self.told(m, json.loads(line[1:]))
-        news = {"machines": len(self.here())}
+        return {"orders": m.orders, "news": self.news()}
+
+    def news(self) -> dict:
+        """What each computer shows (mission/screen.py)."""
+        def state(m):
+            doing = m.d.get("doing", "")
+            return "away" if not m.here else "chief" if m is self.chief and self.stage else "work" if doing in ("computing", "cheating on purpose") else "load" if m.d.get("layers") else "here"
+        crowd = [m for m in self.machines.values() if m.d.get("facts") and m.clean is None]
+        s = time.time() - self.t0
+        news = {"machines": len(self.here()), "gb": round(sum(m.d.get("free_mib", 0) for m in crowd if m.here) / 1024), "crowd": [[m.name, state(m)] for m in crowd],
+                "title": self.title, "clock": f"{s // 60:.0f} min {s % 60:02.0f} s"}
         if self.stage:
-            news |= {"model": self.stage["name"], "tok_s": self.live.get("tok_s", 0), "n_layer": self.stage.get("n_layer")}
-        return {"orders": m.orders, "news": news}
+            return news | {"model": self.stage["name"], "params_b": self.stage["params_b"], "question": self.question[:200], "answer": self.answer[-600:],
+                           **{k: self.live[k] for k in ("tok_s", "n_layer", "lines", "audits", "caught") if k in self.live}}
+        return news | {"menu": [{k: x.get(k) for k in ("name", "params_b", "gb", "lines", "minutes", "why", "state")} for x in self.menu]}
 
     def here(self) -> list[Machine]:
         return [m for m in self.machines.values() if m.here]
@@ -167,7 +178,7 @@ class Pilot:
         elif kind == "event":
             self.say(f"validator: {d['text']}") if d["what"] not in ("audit", "probe") else self.events.append((time.time(), d["text"]))
         elif kind == "step":
-            self.title, self.answer = d["text"], ""
+            self.title = d["text"]
             self.say(d["text"], step=True)
         elif kind == "question":
             self.question, self.answer = d["text"], ""
@@ -365,12 +376,22 @@ class Pilot:
         some = sorted(some, key=lambda m: -m["mib"])[:-1]  # one is the validator
         if not some:
             return self.detail
-        fits = [m for m in ladder.ladder() if ladder.best(m, some, disk=self.disk)]
-        text = f"Together they have {sum(m['mib'] for m in some) / 1024:.0f} GB of free memory: enough for {fits[-1]['name']}." if fits else "Not enough memory for a model yet."
+        self.look()
+        fits = [m for m in self.menu if not m["why"]]
+        text = f"Together they lend {sum(m['mib'] for m in some) / 1024:.0f} GB of memory: enough for {fits[-1]['name']}." if fits else "Not enough memory for a model yet."
         if more := ladder.missing(some):
             self.need = {"name": more[0]["name"], "params_b": more[0]["params_b"], "more": more[1]}
             text += f" With {more[1]} more like these: {more[0]['name']} ({more[0]['params_b']:g} billion numbers)."
         return text
+
+    def look(self, coming=()):
+        """What the computers that are here can run, from what each of them gives. coming: the names of the models that will run without asking."""
+        crowd = [m for m in self.machines.values() if m.ready and m is not self.chief]
+        crew = self.crew() if self.chief else sorted(crowd, key=lambda m: -m.mib)[:-1]
+        disk = self.disk if self.disk is not None else max((m.disk for m in crowd), default=0)  # the validator goes where the room is
+        was = {r["name"]: "done" if r.get("ok") else "failed" for r in self.results}
+        speeds = (max(self.gb_s, 0.01), self.chief_gb_s()) if self.chief else ()
+        self.menu = [m | {"state": was.get(m["name"]) or ("next" if m["name"] in coming else None)} for m in ladder.menu(self.machines_for(crew), *speeds, disk=disk)]
 
     async def knocks(self) -> list[Machine]:
         """Each finds out which of the others it reaches without going out of the building."""
@@ -472,7 +493,9 @@ class Pilot:
     def keep(self, r: dict):
         r["when"] = time.strftime("%H:%M")
         self.results.append(r)
+        self.title = f"{r['name']}: {'tested' if r['ok'] else 'it did not run'}"
         self.stage = None
+        self.look()
         for m in self.here():
             self.order(m, "idle")
         self.write()
@@ -504,15 +527,21 @@ class Pilot:
                 await self.knocks()
             crew = self.machines_for(self.crew())
             todo = [s for s in ladder.choose(crew, max(self.gb_s, 0.01), self.a.hours - (time.time() - self.t0) / 3600, self.a.only, self.disk, self.chief_gb_s()) if s["name"] not in done]
+            self.look([s["name"] for s in todo])
             if todo and not self.a.small:
                 self.say("Next: " + ", then ".join(f"{s['name']} ({s['quant']}, {s['gb']:.0f} GB, {s['lines']} cop{'ies' if s['lines'] > 1 else 'y'}, about {s['minutes']} min)" for s in todo), step=True)
                 done.add(todo[0]["name"])
                 await self.run_stage(todo[0])
                 continue
-            self.title, self.detail = "All the models that fit have been tested", self.forecast()
+            self.title, self.detail = "The tests are over", self.forecast()
             self.say(self.detail, step=True)
-            if await self.confirm("f: finish and clean the computers      a: I added computers, look again", "fa", "f") == "f":
+            can = {str(i + 1): m for i, m in enumerate(self.menu) if not m["why"]}
+            k = await self.confirm("f: finish and clean the computers      a: I added computers, look again      a number: test this AI", "fa" + "".join(can), "f")
+            if k == "f":
                 break
+            if k in can:
+                done.add(can[k]["name"])
+                await self.run_stage({x: v for x, v in can[k].items() if x not in ("why", "state")})
             await asyncio.sleep(3)
 
     async def clean(self):
@@ -592,7 +621,7 @@ class Pilot:
                 left = f", {(total - done) / 1e9 / speed / 60:.0f} min left" if speed > 1e-3 else ""
                 now.append(Text("█" * int(40 * done / total) + "░" * (40 - int(40 * done / total)) + f"  {done / 1e9:.1f} of {total / 1e9:.1f} GB{left}", "yellow"))
         else:
-            now.append(Text(self.detail, "dim"))
+            now += [Text(self.detail, "dim"), Text(""), *(screen.menu(self.menu, width - 4, keys=bool(self.results)))]
         grid = []
         for m in there:
             live = self.live.get("machines", {}).get(m.d.get("key"), {})
@@ -605,7 +634,7 @@ class Pilot:
                 doing = f"layers {part[0]}-{part[1] - 1}" + (" ✓" if live.get("audits") else "")
             color = {"clean": "green", "away": "red", "not clean": "red", "validator": "magenta"}.get(doing, "green" if "layers" in doing else "yellow" if "%" in doing else "dim")
             grid.append(Text(f"{m.name[:12]:12} ", "bold") + Text(f"{m.d.get('free_mib', 0) / 1024:4.0f} GB ", "dim") + Text(f"{doing[:22]:22}", color))
-        rows = max(height - 27, 4)
+        rows = max(height - 27 - (0 if self.stage else len(self.menu)), 4)
         parts = [head, Panel(big, border_style="dim"), Panel(Group(*now), title="now", title_align="left", border_style="cyan"),
                  Panel(Columns(grid[:rows * max((width - 4) // 43, 1)], padding=(0, 1)), title="the computers", title_align="left", border_style="dim")]
         if self.question:

@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from blin.planner import plan
-from mission import ladder, pilot, wire
+from mission import ladder, pilot, screen, wire
 
 
 def refused(*said) -> bool:
@@ -56,6 +56,23 @@ f = next(f for m in ladder.ladder() if m["name"] == "Qwen3.5 122B" for f in m["f
 made = [(ladder.lines(f, crowd(n, 13)), len(plan([ladder.device(m) for m in crowd(n, 13)], f["prof"], ladder.SLOTS)[0])) for n in (3, 5, 6, 12)]
 assert all(quick <= real and bool(quick) == bool(real) for quick, real in made), made
 print(f"ok    what we say fits, the planner of the network finds too: {made}")
+
+# what the screens say that these computers can run is what the choice finds, however many they are
+for n, gb, disk in ((3, 7, 500), (7, 10, 60), (13, 10, 500), (19, 10, 60), (19, 10, 500), (30, 28, 500)):
+    can = ladder.menu(crowd(n, gb), 1.0, 1.0, disk)
+    assert [m["name"] for m in can] == [m["name"] for m in ladder.ladder()]
+    chosen = ladder.choose(crowd(n, gb), 1.0, 99, disk=disk, alone_gb_s=1.0)[-1]
+    assert [m for m in can if not m["why"]][-1]["name"] == chosen["name"], (n, gb, disk)  # maybe in a smaller file, to hold it twice
+print("ok    the AIs shown as possible are those that the pilot can choose")
+
+# the screen of a computer: whatever happens, exactly the rows and columns of its terminal
+for w, h in ((40, 10), (80, 24), (120, 40), (237, 63)):
+    for name, v in screen.moments().items():
+        rows = screen.face(v, w, h, 1.3)
+        assert len(rows) == h and all(r.cell_len == w for r in rows), (name, w, h)
+lights = lambda rate: screen.strip([["a", 0, 24, True]], 24, 100, "", 0.7, rate, 1)[0].plain.count("●")
+assert lights(0) == 0 and lights(3) == 6 < lights(8) <= lights(500) == 25
+print("ok    the screen fits every terminal, and its lights follow the words per second")
 
 # the validator has the whole model on its disk
 top = ladder.choose(crowd(20, 13), 1.0, 9)[-1]

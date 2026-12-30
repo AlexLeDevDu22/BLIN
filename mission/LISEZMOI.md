@@ -25,7 +25,11 @@ sh /run/media/*/*/start.sh
 Quand « You can take the key out » s'affiche (quelques secondes), retire la clé et passe au suivant. Ne ferme pas le terminal, et ne verrouille pas la session :
 certaines écoles la ferment toute seule, et le PC quitterait le réseau.
 
-**3. C'est tout.** 45 secondes après le dernier PC, la mission commence seule. (Entrée : commencer tout de suite.)
+**3. C'est tout.** Branche autant de PC que tu veux : rien n'est prévu d'avance. Chacun dit ce qu'il a (mémoire, disque, cœurs, vitesse), et la liste des IA
+possibles se met à jour sur tous les écrans à chaque arrivée. Quand tu as fini, tape **Entrée** sur le Mac. (Sinon la mission part seule 3 minutes après le dernier PC.)
+
+Le programme choisit lui-même : le petit modèle pour tous les tests, puis le plus gros qui tient deux fois, puis le plus gros qui tient. Un PC qui arrive ou qui part
+en route est pris en compte pour le modèle suivant.
 
 | Ce qui se passe | Durée |
 |---|---|
@@ -36,15 +40,23 @@ certaines écoles la ferment toute seule, et le PC quitterait le réseau.
 
 **4. À la fin**, le Mac pose une question :
 - `a` : tu as ajouté des PC, il regarde s'ils permettent un modèle plus gros ;
+- **un chiffre** : il teste cette IA de la liste ;
 - `f` : terminé. Puis `y` : tous les PC s'arrêtent, rendent leur mémoire et effacent tout. L'écran dit « 20 of 20 computers say that nothing is left ».
 
 Pendant un test, `s` passe au suivant.
+
+## L'écran de chaque PC, pour filmer
+
+Mets le terminal en plein écran (F11) et agrandis un peu le texte (Ctrl et +) : le dessin s'adapte. En or, ce PC et ses couches ; chaque point de lumière est un mot qui
+traverse l'IA. Le PC validateur montre toutes les lignes et les contrôles réussis. Le PC tué et le tricheur passent au rouge.
+
+Pour le voir avant, sur le Mac, avec des chiffres inventés : `uv run python -m mission.screen`.
 
 ## Quel modèle avec combien de PC ?
 
 C'est la mémoire libre qui décide, pas la carte graphique (cette version calcule sur le processeur). Un PC sert de validateur, les autres portent le modèle.
 
-Les PC de 42 Paris ont 16 Go, dont sans doute 10 à 11 utilisables (estimation) si rien d'autre n'est ouvert (ferme le navigateur sur chaque PC).
+Le kit fait ce calcul tout seul sur place ; ce tableau sert seulement à savoir à quoi s'attendre. Les PC de 42 Paris ont 16 Go, dont sans doute 10 à 11 utilisables (estimation) si rien d'autre n'est ouvert (ferme le navigateur sur chaque PC).
 
 | PC de 16 Go, validateur compris | Le plus gros modèle | Taille du fichier |
 |---|---|---|

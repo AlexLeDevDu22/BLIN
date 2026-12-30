@@ -157,8 +157,9 @@ class Agent:
         self.said: deque[str] = deque(maxlen=3000)
         self.log: deque[str] = deque(maxlen=400)
         self.miner = self.chief = self.calls = None
+        self.cheats = False
         self.started, self.heard, self.over, self.news = time.time(), None, False, {}
-        self.facts = {}
+        self.facts, self.mem, self.eyes = {}, 0.0, None  # mem: GB that it lends
 
     # ---- what it does -------------------------------------------------------------------------
 
@@ -170,7 +171,7 @@ class Agent:
         elif m := re.match(r"assigned layers \[(\d+), (\d+)\)", line):
             self.layers, self.doing = (int(m[1]), int(m[2])), "loading its layers"
         elif line.startswith("@ready"):
-            self.doing = "computing"
+            self.doing = "cheating on purpose" if self.cheats else "computing"
         elif line == "standby":
             self.layers, self.doing = None, "waiting"
         elif line.startswith("@why "):
@@ -222,7 +223,7 @@ class Agent:
 
     def lend(self, o: dict, cheat: bool = False):
         self.quiet("miner")
-        self.layers, self.got, self.why, self.doing = None, (0, 0), "", "joining"
+        self.layers, self.got, self.why, self.doing, self.cheats = None, (0, 0), "", "joining", cheat
         mem = min(free_mib(), o.get("lend_mib") or 1e9)
         keep = o["model"].split("@")[0].split("/")
         for old in self.models.glob("*--*"):  # the layers of the models before
@@ -302,6 +303,8 @@ class Agent:
 
     def state(self) -> dict:
         from blin.weights import room
+        if not self.miner:  # what a model takes is lent too
+            self.mem = free_mib() / 1024
         return {"id": self.id, "key": self.key, "facts": self.facts, "free_mib": round(free_mib()), "disk_mib": round(room() / 2**20),
                 "doing": self.doing, "why": self.why, "got": self.got, "layers": self.layers, "reach": self.reach, "speed": self.speed, "done": self.done,
                 "port": self.base, "crashed": bool(self.chief and self.chief.p.poll()), "log": list(self.log)[-6:]}
@@ -342,6 +345,8 @@ class Agent:
     def leave(self, there: bool):
         """Nothing stays: no program, no file. The folder that holds this very program goes with the rest."""
         self.doing = "removing BLIN"
+        self.eyes.join(3)  # the terminal is back as it was
+        print("\n  Removing BLIN from this computer...", flush=True)
         self.quiet("miner", "chief")
         os.chdir("/")
         for _ in range(3):
@@ -360,29 +365,28 @@ class Agent:
 
     # ---- the terminal -------------------------------------------------------------------------
 
-    def screen(self) -> str:
-        done, total = self.got
-        n = self.news
-        lines = [f"\033[1;33mBLIN\033[0m  {n.get('machines', 1)} computers run one AI together", "",
-                 f"  this computer   {self.facts.get('host', '')}, {self.facts.get('cpu', '')}",
-                 f"  now             \033[1m{self.doing}\033[0m" + (f"  {done / 1e9:.1f} of {total / 1e9:.1f} GB" if "download" in self.doing and total else "")]
-        if n.get("model"):
-            lines.append(f"  the AI          {n['model']}")
-        if self.layers:
-            lines.append(f"  its part        layers {self.layers[0]} to {self.layers[1] - 1}" + (f" of {n['n_layer']}" if n.get("n_layer") else ""))
-        if n.get("tok_s"):
-            lines.append(f"  all together    {n['tok_s']:.0f} tokens per second")
-        lines += ["", f"  \033[2m{self.why or ('connected to the pilot' if self.heard else 'waiting for the pilot')}\033[0m",
-                  "  \033[2mCtrl-C or closing the session removes everything from this computer.\033[0m"]
-        return "\n".join(lines)
+    def look(self) -> dict:
+        return {"host": self.facts.get("host", ""), "facts": self.facts, "mem": self.mem, "doing": self.doing, "got": self.got, "layers": self.layers, "why": self.why,
+                "linked": bool(self.heard), "news": self.news}
 
     def show(self):
-        tty, last = sys.stdout.isatty(), ""
+        if sys.stdout.isatty():
+            from rich.console import Console, Group
+            from rich.live import Live
+
+            from mission import screen
+            with Live(console=(console := Console()), screen=True, auto_refresh=False) as live:
+                while not self.over:
+                    try:
+                        live.update(Group(*screen.face(self.look(), *console.size, time.time())), refresh=True)
+                    except Exception as e:  # a drawing must not stop the computer
+                        self.log.append(f"screen: {type(e).__name__} {e}")
+                    time.sleep(0.12)
+            return
+        last = ""
         while not self.over:
-            now = self.screen() if tty else f"{self.doing} {self.got if 'download' in self.doing else ''} {self.why}"
-            if tty:
-                print("\033[H\033[2J" + now, flush=True)
-            elif now != last:
+            now = f"{self.doing} {self.got if 'download' in self.doing else ''} {self.why}"
+            if now != last:
                 print(now, flush=True)
             last = now
             time.sleep(1)
@@ -406,7 +410,8 @@ class Agent:
         awake = None
         if program := shutil.which("gnome-session-inhibit"):  # no sleep while it computes
             awake = Child([program, "--inhibit", "idle:suspend", "--inhibit-only"], lambda line: None)
-        threading.Thread(target=self.show, daemon=True).start()
+        self.eyes = threading.Thread(target=self.show, daemon=True)
+        self.eyes.start()
         self.doing = "measuring this computer"
         self.facts = facts() | ({"host": self.label} if self.label else {})
         self.doing = "waiting"
@@ -414,7 +419,7 @@ class Agent:
         if awake:
             awake.stop()
         with contextlib.suppress(OSError):  # the terminal may be closed
-            print(f"\n\nBLIN: {self.doing}. " + ("Nothing is left on this computer: you can close the session." if self.doing == "clean" else ""), flush=True)
+            print("\n  \033[1;32m✓ clean\033[0m  Nothing of BLIN is left on this computer. Thank you!\n" if self.doing == "clean" else f"\nBLIN: {self.doing}", flush=True)
         os._exit(0 if self.doing == "clean" else 1)
 
 
