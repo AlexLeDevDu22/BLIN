@@ -221,8 +221,8 @@ Ten of these audits are kept in [evidence/testnet-733](../evidence/testnet-733/R
 | A device makes its work up, after a minute of honest work | **caught 25 s later**, banned, replaced in 5 s |
 | The validator restarts | 28 s; it has kept the scores and the ban |
 
-**A second validator**, on another computer, chip and network, that finds the first one from the chain, draws its audits and computes them again: **551 audits, 551 times the same verdict** ([its log](../evidence/testnet-733/second-validator.log)).
-Of 24 audits of an Apple GPU sent to a small Arm computer, it accepted the 24 honest ones and refused the same 24 with made-up numbers. The share of one machine, as each of the two found it at nearly the same time:
+**Two other validators**, on other computers, chips and another network, find the first one from the chain, draw its audits and compute them again: **3,689 audits, 3,689 times the same verdict** ([the logs](../evidence/testnet-733/)).
+Of 24 audits of an Apple GPU sent to a small Arm computer, the latter accepted the 24 honest ones and refused the same 24 with made-up numbers. The share of one machine, as each of the two found it at nearly the same time:
 
 | | 10:15 | 10:40 | 11:00 | 11:30 | 11:50 | 12:15 |
 | ---------------- | -----: | -----: | -----: | -----: | -----: | -----: |

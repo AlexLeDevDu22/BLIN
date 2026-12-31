@@ -53,7 +53,7 @@ a part of it again, and pays only what has been checked. **2026 Bittensor Global
 ### Bittensor fit (10 %)
 
 - **Many validators, all equal.** Tested from 2 to 64, which is Bittensor's maximum. The votes follow the stake, as Yuma consensus does.
-- **They agree on the work**: a second validator, on another computer, chip and network, gave the same verdict 551 times of 551 ([its log](evidence/testnet-733/second-validator.log)).
+- **They agree on the work**: two other validators, on other computers, chips and another network, gave the same verdict 3,689 times of 3,689 ([the logs](evidence/testnet-733/)).
 - **Why it takes Bittensor**: strangers bring a part of a model each, and it is worth nothing without the others. Emissions pay a line from its first day.
 
 ### Scalability and sustainability (10 %)

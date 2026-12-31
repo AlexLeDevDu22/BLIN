@@ -45,12 +45,12 @@ def counters() -> bool:
     total = {k: int(sum(r[k] for r in ends)) for k in ("answers", "words", "audits", "caught")}
     hours, up = (rows[-1]["time_utc_s"] - rows[0]["time_utc_s"]) / 3600, sum(r["uptime_s"] for r in ends) / 3600
     writes = len({r["weights_block"] for r in rows if r["weights_block"]})
-    log = (FROM / "second-validator.log").read_text().splitlines()
+    log = [x for n in ("second", "third") for x in (FROM / f"{n}-validator.log").read_text().splitlines()]
     same, other = sum("] agreed:" in x for x in log), sum("NOT AGREED:" in x for x in log)
     print("2. Counters of the validator, added up")
     print(f"   {hours:.0f} hours, {total['answers']:,} answers, {total['words']:,} words, {total['audits']:,} audits, {total['caught']} honest machines accused, "
           f"{writes} writes of the weights; up {up:.1f} h, started {len(ends)} times")
-    print(f"   second validator: {same} verdicts like the first one's, {other} different\n")
+    print(f"   two other validators: {same:,} verdicts like the first one's, {other} different\n")
     return other == 0 and all(b["block"] >= a["block"] for a, b in zip(rows, rows[1:]))
 
 
