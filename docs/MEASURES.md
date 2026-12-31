@@ -242,12 +242,13 @@ read, and started again for nothing by anyone who copies the repository: `gh wor
 | 25 people at once, in all | 0 failed |
 | Audits | 14 of 14 machines checked, 0 refused |
 
-**One answer was kept with its receipt**, and what the 14 machines computed for it. Right after the run, two other computers without a graphics card drew two machines each, downloaded their layers from Hugging Face, 4.5 GB of the 97, and computed them again:
+**One answer was kept with its receipt**, and what the 14 machines computed for it. Right after the run, three other computers drew two machines each, downloaded their layers from Hugging Face, 4.5 GB of the 97, and computed them again:
 
 | | Machines drawn | Hidden states, median and worst | In all |
 |---|---|---:|---:|
 | x86 server, 4 threads, 16 GB | the 5th and the 7th of the line | 0.02 % and 0.32 %, 0.77 % and 0.85 % | 76 s |
 | Arm server, 4 threads, 16 GB | the 10th and the 13th | 0.34 % and 3.37 %, 0.14 % and 0.27 % | 52 s |
+| Mac, 7 GB of memory | the 2nd and the 5th | 0.47 % and 6.68 %, 0.45 % and 0.62 % | 147 s |
 
 Anybody can do it, [in a browser](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb) or with `scripts/receipt.py --file evidence/giant-2026-12-31`. On a bare computer, `scripts/check_giant.sh` took 63 seconds for one machine: Python and the engine, the layer of 2.2 GB, and the computing. GitHub [does it again every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml).
 

@@ -36,7 +36,7 @@ uv run python scripts/receipt.py --file evidence/giant-2026-12-31
 ```
 
 It reads the receipt and its signature, draws one of the 14 machines, downloads the only layer it needs (2.3 GB of the 97), computes it again on this very text, and compares. Change one number of the work, or one word of the answer, and it says so.
-A bare computer without a graphics card does all of this [in a minute](docs/MEASURES.md#10-a-giant-answers), and GitHub draws a machine again every day:
+A bare computer without a graphics card does all of this [in a minute](docs/MEASURES.md#10-a-giant-answers), a Mac with 7 GB of memory did it too, and GitHub draws a machine again every day:
 [![every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml)
 
 ## What you can check now
