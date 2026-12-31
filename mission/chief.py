@@ -58,7 +58,6 @@ class Mission(Validator):
         validator.PROBATION = 1  # audits that a machine passes before it is paid: a layer of a giant takes minutes to download for each
         validator.REOPTIMIZE_S = float("inf")  # lines do not move while they are measured
         validator.SEARCH_MAX = planner.SEARCH_MAX = LARGEST
-        (common.ROOT / ".localnet").mkdir(exist_ok=True)
         super().__init__(Namespace(
             model=stage["model"], quant=stage["quant"], port=stage["port"], main=None, wallet="", hotkey="", slots=stage.get("slots", 8), wire="float16", without="",
             demo=False, tests="off", sponsor=None, audit_threads=max(stage["threads"] - 2, 1), audit_rate=2.0, ban=3600, epoch=10, public_url=None,

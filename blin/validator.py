@@ -241,6 +241,7 @@ class Validator:
         self.phones: dict[str, str] = json.loads(self.phones_file.read_text()) if self.phones_file.exists() else {}
         # what miners have earned and proved, and their bans, outlive a restart; what waits for an audit does not
         self.scores_file = None if a.demo else common.ROOT / ".localnet" / f"scores-{self.netuid}{mine}.json"
+        (common.ROOT / ".localnet").mkdir(exist_ok=True)  # on a new computer
         self.load()
         self.paydays = Paydays(self.scores_file and self.scores_file.with_name(self.scores_file.name.replace("scores", "paydays")))
         self.joining: dict[str, asyncio.Task] = {}
