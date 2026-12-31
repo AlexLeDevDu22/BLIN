@@ -7,6 +7,7 @@ import asyncio
 import csv
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -72,6 +73,19 @@ async def main():
     code, out = await checked("--times", "2", "--log", str(log))
     assert code == 0 and out.count("computed again here") == 4 and "WRONG" not in out, out
     print("ok    a stranger's computer checks an answer: the signature, the weights, and a layer of each machine")
+
+    # an answer that was kept, checked later without the network; the same with one byte of a machine's work changed; the same with another answer
+    code, out = await checked("--light", "--save", str(log / "kept"), "Name a river.")
+    assert code == 0, out
+    for name in ("byte", "answer"):
+        shutil.copytree(log / "kept", log / name)
+    data, kept = (log / "byte/1.bin").read_bytes(), json.loads((log / "answer/receipt.json").read_text())
+    (log / "byte/1.bin").write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    (log / "answer/receipt.json").write_text(json.dumps(kept | {"answer": kept["answer"] + " Or is it?"}))
+    told = await asyncio.gather(*(checked("--file", str(log / name), "--machines", "2") for name in ("kept", "byte", "answer")))
+    for (code, out), says in zip(told, ("Everything matches", "it is not the work that the receipt names", "WRONG  it is about this question and this answer")):
+        assert code == (says != "Everything matches") and says in out, out
+    print("ok    an answer that was kept is checked without the network, and no byte of it can change")
 
     # a validator that changes an answer after it was signed
     honest = v.receipts.told

@@ -77,12 +77,13 @@ m = d["models"][0]
 for x in d["models"]:
     assert x["ok"] and not x.get("errors"), x
     assert x["audits"]["passed"] == x["audits"]["machines"] >= sum(x["lines"]) - 1 and not x["audits"]["failed"], (x["lines"], x["audits"])
+    assert x["receipt"]["passed"] == x["receipt"]["machines"] in x["lines"], x["receipt"]
 assert "--small" in sys.argv or len(d["models"]) > 1, "no larger model was tried"
 assert len(m["lines"]) > 1 and m["cut"].get("moved") and m["cut"]["right_next_word"], (m["lines"], m["cut"])
 assert m["cheat"]["caught"] and not m["cheat"]["others_accused"], m["cheat"]
 assert d["links"]["open"] < d["links"]["tried"] and m["machines"] == int(sys.argv[2]) - 1, "the computer that is elsewhere did not come in through the pilot"
 assert "CLOSED" not in os.environ or not d["links"]["open"], "the firewall of the rehearsal lets somebody in"
 assert d["cleaned"]["to_check"] <= 1, d["cleaned"]  # the one that was killed
-print("ok    answers, a machine unplugged, every machine checked, the cheater caught")
+print("ok    answers, a machine unplugged, every machine checked, an answer with its receipt, the cheater caught")
 EOF
 exit $bad

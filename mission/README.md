@@ -16,7 +16,7 @@ exactly as they were. This folder is what it takes: one USB key, one command on 
 | `screen.py` | What each computer shows: what it gives, the AIs that those present can run, its layers, the words that go through (`python -m mission.screen` to see it) |
 | `start.sh` | On each computer: unpacks the kit on its own disk, starts it, and lets the key go. No administrator, nothing in the home folder |
 | `agent.py` | Obeys the pilot; deletes its folder when told to, on Ctrl-C, when the session ends, or when the pilot is gone for 45 minutes |
-| `chief.py` | The validator, with a test protocol: one person, a long text, a crowd, a machine killed in the middle of an answer, an audit of every machine, a cheater |
+| `chief.py` | The validator, with a test protocol: one person, a long text, a crowd, a machine killed in the middle of an answer, an audit of every machine, an answer that keeps its receipt, a cheater |
 | `ladder.py` | The models from 0.8 to 2,780 billion parameters, and which of them these computers can hold: the planner of the network answers |
 | `pilot.py` | The screen, the order of the tests, `results.json` and `report.md` |
 | `kit.sh`, `rehearse.sh` | How the kit is made, and a whole mission in containers: both run on GitHub at every change ([mission.yml](../.github/workflows/mission.yml)) |

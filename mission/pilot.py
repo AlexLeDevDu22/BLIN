@@ -208,6 +208,10 @@ class Pilot:
             about = {k: v for k, v in d["about"].items() if k not in ("name", "hotkey")} | {"file": f"{n}.bin", "model": self.stage["model"], "quant": self.stage["quant"]}
             with (self.dir / "audits" / "list.jsonl").open("a") as f:
                 f.write(json.dumps(about) + "\n")
+        elif kind == "receipt":
+            folder = self.dir / "receipts" / f"{self.stage['name']} {self.stage['quant']}".replace(" ", "-")
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / Path(d["file"]).name).write_bytes(base64.b64decode(d["data"]))
         elif kind == "phone":
             self.phones.append(d["key"])  # known for the next models too
         elif kind == "up":
@@ -591,6 +595,7 @@ class Pilot:
                 rows += ["", f"## {r['name']}", "", f"> {r.get('alone', {}).get('text', '').strip()}".replace("\n", "\n> "), "", f"- Loaded in {r['load_s']} s."]
                 rows += [f"- Reading: {r['reading']['tokens']} tokens in {r['reading']['seconds']} s."] if r.get("reading") else []
                 rows += [f"- A machine killed in the middle of an answer: { {k: v for k, v in r['cut'].items() if k != 'texts'} }."] if r.get("cut") else []
+                rows += [f"- An answer with its receipt: a layer of {r['receipt']['passed']} machines of {r['receipt']['machines']} computed again, and right."] if r.get("receipt") else []
                 rows += [f"- A cheater: {r['cheat']}."] if r.get("cheat") else []
                 rows += [f"- Not measured: {e}." for e in r.get("errors", [])]
         (self.dir / "report.md").write_text("\n".join(plain(rows)) + "\n")
@@ -711,7 +716,7 @@ def main():
     ap.add_argument("--only", help="the name of the one model to run after the small one (mission/ladder.py)")
     ap.add_argument("--chief-at", metavar="URL", help="the computers are far from each other: the one labelled \"validator\" (BLIN_LABEL), which is this one, is the "
                     "validator, and the others reach it at this address, a tunnel to the port after --port")
-    ap.add_argument("--skip", default="", help="tests to leave out: alone, reading, crowd, cut, audits, cheat")
+    ap.add_argument("--skip", default="", help="tests to leave out: alone, reading, crowd, cut, audits, receipt, cheat")
     ap.add_argument("--port", type=int, default=wire.PORT)
     ap.add_argument("--local", action="store_true", help="without the site: only the network around this computer")
     ap.add_argument("--plain", action="store_true", help="lines of text instead of a screen")

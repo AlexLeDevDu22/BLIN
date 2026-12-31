@@ -9,7 +9,12 @@
    must find what the machine answered. --light does without this one and the one before, which need the engine (scripts/build_engine.sh) and the model.
 
 Without a question, it draws one. --times 5 asks five. --log DIR adds what was found to a journal: GitHub's computers do so every hour, in the
-branch "live" (.github/workflows/live.yml). Exit code 0: every answer came, and everything matches."""
+branch "live" (.github/workflows/live.yml). Exit code 0: every answer came, and everything matches.
+
+--save DIR keeps an answer with its receipt and the work of its machines. --file DIR checks an answer kept so, later, and anywhere. Of a model that this
+computer could never hold, it downloads only the layer that it computes:
+
+    uv run python scripts/receipt.py --file evidence/giant-2026-12-31"""
 import argparse
 import asyncio
 import csv
@@ -20,6 +25,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -31,6 +37,7 @@ ABOUT = ("rivers", "bridges", "the Moon", "bread", "sailing", "volcanoes", "ches
          "whales", "paper", "lighthouses", "salt", "kites", "forests")
 ASK = ("Explain {} to a child in one sentence.", "Name three facts about {}.", "Why do people like {}? Answer in one sentence.", "Write one sentence about {} and the sea.",
        "What would the world be without {}? Answer in one sentence.")
+WHOLE = 4e9  # bytes. Of a larger model we only have the layers that we compute, and Hugging Face says the SHA-256 of the file they come from
 COLUMNS = ["time_utc_s", "receipt", "verdict", "machines", "layers_computed_again", "tokens", "answer_s", "why"]
 
 
@@ -56,21 +63,32 @@ async def signers(network: str, netuid: int) -> tuple[dict[str, int], int]:
 
 
 class Checker:
-    """This computer: its own copy of the model, opened once for all the answers."""
+    """This computer: its own copy of the model, or of some of its layers, opened once for all the answers."""
 
     def __init__(self, a):
-        self.a, self.path, self.mine = a, None, None
+        self.a, self.sums, self.mine = a, None, None
 
-    def weights(self, r: dict) -> tuple[bool, str]:
+    def weights(self, r: dict, spans: list) -> tuple[bool, str]:
         from blin.audit import Auditor
-        from blin.engines import gguf_path
         from blin.receipts import fingerprints
-        if not self.mine:
-            repo, name = r["weights"].removeprefix("https://huggingface.co/").split("/blob/")
-            revision, _, name = name.partition("/")
-            self.path = gguf_path(f"{repo}{f'@{revision}' * (len(revision) == 40)}/{name}")
-            self.sums, self.mine = fingerprints(self.path), Auditor(self.path, threads=self.a.threads)
-        return self.sums == r["weights_sha256"], f"our copy of {self.path.split('/')[-1]} is the same file, SHA-256 {self.sums[0][:16]}..."
+        from blin.weights import cached, files, gguf_path
+        repo, name = r["weights"].removeprefix("https://huggingface.co/").split("/blob/")
+        revision, _, name = name.partition("/")
+        model = f"{repo}{f'@{revision}' * (len(revision) == 40)}/{name}"
+        if cached(model) or sum(f.size for f in files(model, None)[0]) < WHOLE:
+            self.sums = self.sums or fingerprints(path := gguf_path(model))
+            what = f"our copy of {name.split('/')[-1]} is the same file"
+        else:
+            def told(done: int, total: int):
+                print(f"\r  ...    {done / 1e9:.1f} of {total / 1e9:.1f} GB", end="\n" * (done == total), flush=True)
+            for span in spans:
+                path = gguf_path(model, span=span, told=told)
+            some = files(model, None)[0]
+            self.sums = [json.loads(f.about.read_text())["etag"] for f in some]
+            what = (f"{' and '.join(named(*s) for s in spans)}, downloaded from Hugging Face, {'are' if len(spans) > 1 or spans[0][1] - spans[0][0] > 1 else 'is'} "
+                    f"{sum(f.local.stat().st_blocks for f in some) * 512 / 1e9:.1f} GB of the {sum(f.size for f in some) / 1e9:.0f} of this very file")
+        self.mine = self.mine or Auditor(path, threads=self.a.threads)
+        return self.sums == r["weights_sha256"], f"{what}, SHA-256 {self.sums[0][:16]}..."
 
     def again(self, frame: bytes, check: dict) -> tuple[bool, str]:
         from blin.second import unpack_work
@@ -80,44 +98,62 @@ class Checker:
         ok, why, _ = self.mine.replay(*work)
         return ok, why[0].upper() + why[1:]
 
-    def ask(self, question: str) -> dict:
-        a, found, asked, t0 = self.a, [], [{"role": "user", "content": question}], time.time()
+    def ask(self, question: str) -> tuple[dict, Callable[[int], bytes], float]:
+        """An answer with its receipt, and where the work of its machines is."""
+        a, asked, t0 = self.a, [{"role": "user", "content": question}], time.time()
+        got = json.loads(fetch(f"{a.url}/v1/chat/completions", {"model": a.model, "messages": asked, "max_tokens": a.tokens, "temperature": 0, "check": True}))
+        took, at = time.time() - t0, f"{a.url}/v1/receipts/{got['id']}"
+        while (r := json.loads(fetch(at)))["status"] == "checking":
+            if time.time() - t0 > 600:
+                raise NoAnswer("the validator has not checked it after ten minutes")
+            time.sleep(1)
+        return {"messages": asked, "answer": got["choices"][0]["message"]["content"], "receipt": r}, lambda i: fetch(f"{at}/{i}"), took
+
+    def check(self, kept: dict, work: Callable[[int], bytes], took: float | None = None) -> dict:
+        """What this computer finds of an answer. took: how long it was awaited, if it was asked now."""
+        a, r, answer, found, t0 = self.a, kept["receipt"], kept["answer"], [], time.time()
 
         def says(ok: bool, text: str):
             found.append((ok, text))
             print(f"  {'ok   ' if ok else 'WRONG'}  {text}", flush=True)
-
-        got = json.loads(fetch(f"{a.url}/v1/chat/completions", {"model": a.model, "messages": asked, "max_tokens": a.tokens, "temperature": 0, "check": True}))
-        answer, took = got["choices"][0]["message"]["content"], time.time() - t0
-        print(f"\n{question}\n{answer}\n({got['usage']['completion_tokens']} tokens in {took:.1f} s)\n\nReceipt {a.url}/v1/receipts/{got['id']}")
-        while (r := json.loads(fetch(f"{a.url}/v1/receipts/{got['id']}")))["status"] == "checking":
-            if time.time() - t0 > 600:
-                raise NoAnswer("the validator has not checked it after ten minutes")
-            time.sleep(1)
+        print(f"\n{kept['messages'][-1]['content']}\n\n{answer}\n\n{r['tokens']['written']} tokens{f' in {took:.1f} s' if took else ''}, receipt {r['id']}")
 
         body = {k: v for k, v in r.items() if k != "signature"}
-        says((r["id"], r["question_sha256"], r["answer_sha256"]) == (got["id"], digest(asked), hashlib.sha256(answer.encode()).hexdigest()),
-             "it is about this question and this answer")
+        says((r["question_sha256"], r["answer_sha256"]) == (digest(kept["messages"]), hashlib.sha256(answer.encode()).hexdigest()), "it is about this question and this answer")
         says(Keypair(ss58_address=r["validator"]).verify(canon(body), bytes.fromhex(r["signature"])), f"it is signed by {r['validator']}")
         if not a.offline:
             who, block = asyncio.run(signers(r["network"], a.netuid))
             says(r["netuid"] == a.netuid and r["validator"] in who, f"which is a validator of subnet {a.netuid}, uid {who.get(r['validator'])}, says the chain at block {block:,}")
         held = sorted(m["layers"] for m in r["machines"])
         says(held[0][0] == 0 and all(x[1] >= y[0] for x, y in zip(held, held[1:])), f"{len(held)} machines computed layers 0 to {max(x[1] for x in held) - 1}, none is missing")
-        if not a.light:
-            says(*self.weights(r))
+        passed = [i for i, m in enumerate(r["machines"]) if m["check"]["verdict"] == "pass"]
+        mine = [] if a.light else sorted(random.sample(passed, min(a.machines or len(passed), len(passed))))
+        if mine:
+            says(*self.weights(r, [tuple(r["machines"][i]["check"]["layers"]) for i in mine]))
         layers = 0
         for i, m in enumerate(r["machines"]):
-            who, c = f"machine {m['uid']}, layers {m['layers'][0]} to {m['layers'][1] - 1}", m["check"]
-            if c["verdict"] != "pass" or a.light:
-                says(c["verdict"] == "pass", f"{who}: the validator says {c['verdict']}" + f", {c.get('why')}" * (c["verdict"] != "pass"))
-                continue
-            ok, why = self.again(fetch(f"{a.url}/v1/receipts/{got['id']}/{i}"), c)
-            layers += ok
-            says(ok, f"{who}: layer {c['layers'][0]}, computed again here. {why}")
+            who, c = f"machine {m['uid']}, {named(*m['layers'])}", m["check"]
+            if i in mine:
+                ok, why = self.again(work(i), c)
+                layers += ok
+                says(ok, f"{who}: {named(*c['layers'])}, computed again here. {why}")
+            elif i not in passed or a.light:
+                says(i in passed, f"{who}: the validator says {c['verdict']}" + f", {c.get('why')}" * (i not in passed))
         wrong = [text for ok, text in found if not ok]
-        print(f"\n{'Something is WRONG' if wrong else 'Everything matches'}, after {time.time() - t0:.0f} s in all")
-        return dict(zip(COLUMNS, (int(t0), r["id"], "wrong" if wrong else "right", len(held), layers, r["tokens"]["written"], round(took, 1), "; ".join(wrong)))) | {"signed": r}
+        print(f"\n{'Something is WRONG' if wrong else 'Everything matches'}, after {time.time() - t0 + (took or 0):.0f} s in all")
+        return dict(zip(COLUMNS, (r["created"], r["id"], "wrong" if wrong else "right", len(held), layers, r["tokens"]["written"], round(took or 0, 1), "; ".join(wrong)))) | {"signed": r}
+
+
+def named(l0: int, l1: int) -> str:
+    return f"layer {l0}" if l1 - l0 == 1 else f"layers {l0} to {l1 - 1}"
+
+
+def save(folder: Path, kept: dict, work: Callable[[int], bytes]):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "receipt.json").write_text(json.dumps(kept, indent=1, ensure_ascii=False) + "\n")
+    for i, m in enumerate(kept["receipt"]["machines"]):
+        if "work_sha256" in m["check"]:
+            (folder / f"{i}.bin").write_bytes(work(i))
 
 
 def journal(folder: Path, rows: list[dict]):
@@ -149,13 +185,22 @@ def main() -> bool:
     ap.add_argument("--offline", action="store_true", help="do not read the chain")
     ap.add_argument("--light", action="store_true", help="compute nothing here")
     ap.add_argument("--log", type=Path, metavar="DIR")
+    ap.add_argument("--save", type=Path, metavar="DIR")
+    ap.add_argument("--file", type=Path, metavar="DIR", help="an answer that was kept: nothing is asked, and the chain is not read")
+    ap.add_argument("--machines", type=int, help="how many of them to compute again, drawn at random (default: all, and one for --file)")
     ap.add_argument("--threads", type=int, default=4)
     a = ap.parse_args()
     me, rows = Checker(a), []
+    if a.file:
+        a.offline, a.times, a.machines = True, 0, a.machines or 1
+        rows.append(me.check(json.loads((a.file / "receipt.json").read_text()), lambda i: (a.file / f"{i}.bin").read_bytes()))
     for _ in range(a.times):
         t0 = int(time.time())
         try:
-            rows.append(me.ask(a.question or random.choice(ASK).format(random.choice(ABOUT))))
+            kept, work, took = me.ask(a.question or random.choice(ASK).format(random.choice(ABOUT)))
+            if a.save:
+                save(a.save, kept, work)
+            rows.append(me.check(kept, work, took))
         except NoAnswer as e:
             print(f"\nNo answer: {e}", flush=True)
             rows.append({"time_utc_s": t0, "verdict": "no answer", "why": str(e)})

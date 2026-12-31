@@ -14,6 +14,7 @@ import statistics
 import sys
 import threading
 import time
+import urllib.request
 from argparse import Namespace
 
 os.environ.setdefault("BLIN_NETUID", "733")
@@ -34,6 +35,7 @@ TOPICS = ("rivers", "bridges", "the Moon", "bread", "sailing", "volcanoes", "che
 LONG = " ".join(f"Note {i}: on the subject of {t}, the visitors of the museum asked how it began, who wrote about it first, and what it changed for the towns nearby."
                 for i, t in enumerate(TOPICS, 1)) + " In one sentence, what do these notes have in common?"
 EVIDENCE = 3  # audits whose data the pilot keeps, for anybody to compute them again
+RECEIPT = "Why is the sky blue? Answer in one sentence."
 
 
 def say(kind: str, **d):
@@ -313,6 +315,26 @@ class Exam:
                 kept += 1
                 say("evidence", about=about, data=base64.b64encode(await asyncio.to_thread(pack_work, work)).decode())
 
+    async def receipt(self):
+        """An answer asked as anybody does, with its receipt and the work of every machine for it: scripts/receipt.py --file computes a layer again, on any computer."""
+        self.step("receipt", "One more answer, with its receipt: a layer of every machine is computed again on this very text.")
+
+        def get(path: str, body: dict | None = None) -> bytes:
+            ask = urllib.request.Request(f"http://127.0.0.1:{self.stage['port']}/v1{path}", body and json.dumps(body).encode(), {"content-type": "application/json"})
+            return urllib.request.urlopen(ask, timeout=600).read()
+        asked = [{"role": "user", "content": RECEIPT}]
+        got = json.loads(await asyncio.to_thread(get, "/chat/completions", {"model": self.stage["model"], "messages": asked, "max_tokens": 60, "temperature": 0, "check": True}))
+        while (r := json.loads(await asyncio.to_thread(get, f"/receipts/{got['id']}")))["status"] == "checking":
+            await asyncio.sleep(1)
+        kept = {"messages": asked, "answer": got["choices"][0]["message"]["content"], "receipt": r}
+        self.found["receipt"] = {"answer": kept["answer"], "tokens": r["tokens"], "machines": len(r["machines"]), "passed": sum(m["check"]["verdict"] == "pass" for m in r["machines"])}
+        some = {"receipt.json": json.dumps(kept, indent=1, ensure_ascii=False).encode() + b"\n"}
+        for i, m in enumerate(r["machines"]):
+            if "work_sha256" in m["check"]:
+                some[f"{i}.bin"] = await asyncio.to_thread(get, f"/receipts/{got['id']}/{i}")
+        for name, data in some.items():
+            say("receipt", file=name, data=base64.b64encode(data).decode())
+
     async def cheat(self):
         """A machine that answers without computing."""
         v = self.v
@@ -336,7 +358,7 @@ class Exam:
     async def run(self):
         try:
             await self.ready()
-            for test in (self.alone, self.reading, self.crowd, self.cut, self.audits, self.cheat):
+            for test in (self.alone, self.reading, self.crowd, self.cut, self.audits, self.receipt, self.cheat):
                 if test.__name__ in self.stage.get("skip", ()):
                     continue
                 try:

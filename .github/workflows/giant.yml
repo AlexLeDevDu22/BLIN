@@ -104,12 +104,44 @@ jobs:
           m = d["models"][-1]
           assert m["name"] == os.environ["MODEL"] and m["ok"], m.get("error", "it was not run")
           assert all(a["right"] for a in m["answers"]) and not m["audits"]["failed"], (m["answers"], m["audits"])
+          assert m["receipt"]["passed"] == m["receipt"]["machines"] == int(os.environ["COMPUTERS"]), m["receipt"]
           EOF
       - if: always()
         run: tail -n 15 tunnel.*.log /tmp/door.log validator.log
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: results, path: "mission-out/20*", if-no-files-found: ignore, retention-days: 14}
+
+  # Three computers that took no part in it, one of them a Mac with 7 GB of memory. Each draws two machines, downloads the layers that were
+  # checked, two of the 43, and computes them again on that very answer
+  check:
+    needs: pilot
+    name: layers computed again, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - uses: actions/cache/restore@v6  # made by tests.yml
+        id: built
+        with:
+          path: |
+            engines/llamacpp/build
+            vendor/llama.cpp
+          key: engine-${{ matrix.os }}-${{ hashFiles('engines/llamacpp/*', 'scripts/build_engine.sh') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: BLIN_CPU=1 BLIN_PORTABLE=1 scripts/build_engine.sh
+      - uses: actions/download-artifact@v8
+        with: {name: results, path: results}
+      - run: |
+          uv run python scripts/receipt.py --file "$(find results -type d -name "${MODEL// /-}*")" --machines 2 > said.txt 2>&1 && code=0 || code=$?
+          tr '\r' '\n' < said.txt | grep -v "^  \.\.\." | tee short.txt; { echo '```'; cat short.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
   computer:
     needs: kit
