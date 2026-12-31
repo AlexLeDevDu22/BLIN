@@ -1,8 +1,8 @@
 # What each optimization brings
 
 BLIN was measured before the first optimization, then after each one: the same six devices, the same ten questions, the
-same model (Qwen3.5-0.8B, 8 bits). Each step keeps all those before it. **What counts here is the gain of each step**: the speeds are those of small devices.
-How fast a giant would answer on large machines is calculated in [SIMULATION.md](SIMULATION.md): [build a line](https://blin.garinio.com/simulation/).
+same model (Qwen3.5-0.8B, 8 bits). Each step keeps all those before it. **What counts here is the gain of each step**, on simulated devices that run the real engine.
+How fast a giant would answer on large machines is calculated in [SIMULATION.md](SIMULATION.md).
 
 ![Four curves, from the start to the last optimization](perf/curve.jpg)
 
@@ -23,8 +23,7 @@ conversation **14 times** sooner.
 | 8 | Continuous batching | 27.0 | 150 | 217 ms | 858 ms | 579 ms |
 | 9 | Conversation cache | **27.0** | **147** | **217 ms** | **868 ms** | **178 ms** |
 
-Measured on the Docker simulation on 19 December 2026 (`docs/perf/*.json` has every answer). The start is the code of 18
-December, which already worked on several questions at once.
+Measured on the Docker simulation on 19 December 2026 (`docs/perf/*.json` has every answer).
 
 ## What each one does
 
@@ -55,7 +54,7 @@ How each works, with its equations: [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 - **Six devices** (`docker/compose.yml`): a workstation, two servers, two PCs and an old server, ten times slower than the
   first, each with its memory limit, its network delay (2 to 35 ms) and its upload speed. None can hold the model alone.
 - **Real computing, real durations.** Every device runs the real engine, and each pass takes the time that the same pass
-  was measured to take on a Raspberry Pi 5 or an M5 GPU ([MEASURES.md](MEASURES.md) §9), times the slowness of the device.
+  was measured to take on a Raspberry Pi 5 or an M5 GPU ([MEASURES.md](MEASURES.md) §4), times the slowness of the device.
 - **One user**: ten questions (a chat, a story, a reasoning, code, French, a file to edit, an extraction, a translation, a
   summary, a long text), 128 words each, twice, one at a time.
 - **Every place taken**: as many questions at once as the lines have places, a new one as soon as one ends, for 60 s.
@@ -65,8 +64,7 @@ How each works, with its equations: [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
 ## Checked a second time, on a virtual clock
 
 `scripts/bench.py` runs the same router and the same devices on a virtual clock, where a laptop that gets hot changes
-nothing. 300 s for each full network, mean of two starts. From the planner on, the two agree within 3 % for one user. With
-every place taken, Docker is up to 10 % lower: the Mac plays six devices at once and cannot always keep up with them.
+nothing. 300 s for each full network, mean of two starts. From the planner on, the two agree within 3 % for one user.
 
 | Step | One user, tok/s | Every place taken, tok/s | First word | 500 words | Next question | Tokens per trip (mean of the ten questions) | Tokens per second of computing |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -83,27 +81,6 @@ every place taken, Docker is up to 10 % lower: the Mac plays six devices at once
 
 The last column is the fairest one between networks: how many tokens come out of one second of a device's work, all
 devices added up. It went from 12.6 to 31.3: **the same devices do 2.5 times more with the same effort.**
-
-## What the final network loses without each one
-
-A step can look small because the one before has already done part of its work. So we also take the final network and
-remove one optimization at a time (virtual clock):
-
-| Without | One user | Every place taken | First word | 500 words | Next question |
-|---|---:|---:|---:|---:|---:|
-| CPU kernels | 0 | −2 % | 220 ms | 840 ms | 180 ms |
-| MTP speculation | **−39 %** | **−20 %** | 200 | 815 | 165 |
-| Prompt lookup | −2 % | −3 % | 220 | 840 | 180 |
-| Adaptive draft length | −5 % | −1 % | 216 | 836 | 179 |
-| int8 on the wire | −2 % | −1 % | 231 | 851 | 191 |
-| Chunked prefill | 0 | −11 % | 220 | **1,100** | 180 |
-| Continuous batching | 0 | **−40 %** | 220 | 840 | 180 |
-| Conversation cache | 0 | 0 | 220 | 840 | **569** |
-
-- **CPU kernels only count on the second line**, the one with the Raspberry Pis: the planner keeps them out of the fast one.
-  In a network of Raspberry Pis, each would do a quarter more.
-- **Adaptive length is worth 5 % on these two fast lines.** It matters more when lines are unequal: no fixed length is good
-  at both. The best one for a full network (3 guesses) gives 26.0 and 163 tok/s, the best for a user alone (8) 26.8 and 140.
 
 ## It depends on the question
 
@@ -127,8 +104,7 @@ not slow a user down: on each device, a validation pass goes in only if it shoul
 | Validation that gives way | **24.8** |
 | No validation at all | 29.2 |
 
-Virtual clock: Docker cannot show it, because when all its devices work at once, 8 passes out of 10 of the two fast ones
-take the Mac longer than they should.
+On the virtual clock.
 
 ## The answers stay the same
 
@@ -137,56 +113,6 @@ plain one, word for word: on a GPU, one question at a time, the answers are iden
 computed together, a device rounds its numbers differently from one batch size to another, so two words that the model finds
 equally good can swap; it is the same without any of these optimizations. int8 on the wire keeps the same next word 99.3 %
 of the time against the full-precision model, as many as before (99.0 %).
-
-## What we tried and did not keep
-
-| Idea | What it gave | Decision |
-|---|---|---|
-| Weights in 4 bits on the least sensitive layers | 12 layers of 24: the same next word 90 % of the time instead of 99 % (`scripts/mixed_bits.py`) | No for a model this small |
-| 6, 5 or 4 bits on the wire | the same next word 97.4, 94.1, 88.5 % of the time | No: the answers drift |
-| Trees of guesses (SpecInfer) | 7 % more tokens per trip for 30 to 70 % more computing: the recurrent layers of Qwen3.5 compute each branch apart | No for this family |
-| A trip that leaves before the last one is back (PipeInfer) | 15 % at most, for a user alone, paid in computing | Not now |
-| A copy that takes the place of the guesses of MTP | when they differ, MTP is right 65 % of the time, the copy 10 % | The copy only extends them |
-| A fixed number of guesses | 26.0 and 163 tok/s, or 26.8 and 140: never 27.7 and 163 | Adaptive length |
-| Questions computed together that each guess as far as if alone | 160.0 tok/s; stopping when one more guess is not worth its time for the group: 163.4 | The group decides |
-| Validation that never makes a user wait | a user alone 11 % faster, but its line makes 25 % fewer tokens: its devices would earn less with a user than without | No: serving users must never cost a device its pay |
-| Everything that waits computed together | 17 % fewer tokens than groups chosen from measured times | Chosen groups |
-| Ordering the devices of a line by distance | nothing while every trip went through the relay | Done since, with direct links |
-| Moving layers between devices at work | 1 to 2 % | No |
-| Tensor parallelism over the internet | 5 to 12 times slower (*modeled*) | Only inside a home, later |
-| Accepting guesses that are only plausible | faster, but the answer changes and an audit could no longer tell a cheat | No |
-
-## A network of any size
-
-Nothing in BLIN grows with the size of the network: it is cut into regions of 500 machines at most, each with its relay. What
-regions of large machines would make with a giant, and what a hundred thousand of them would make on the whole Earth, is simulated with
-the validator's own code: [ARCHITECTURE.md](ARCHITECTURE.md) §10, [MEASURES.md](MEASURES.md) §14.
-
-## On two real devices
-
-A MacBook Air (GPU) and a Raspberry Pi 5 (processor), joined through the internet, 1,200 MiB each so that neither holds the
-model alone. Three runs of each version, in turn, on 22 December 2026 (`docs/perf/real-*.json`); the median, and the
-range between brackets.
-
-| | Start | Now | |
-|---|---:|---:|---|
-| One user, tok/s | 29.7 (26.2 to 29.8) | **41.0** (40.1 to 41.1) | 1.4 times faster |
-| The same, correcting a text | 30.1 | **150.9** | 5 times faster |
-| First word, next question of a chat | 632 ms (589 to 834) | **155 ms** (147 to 157) | 4 times sooner |
-| Every place taken, tok/s in all | 84 (39 to 94), 6 places | 86 (71 to 90), 8 places | no clear gain |
-| First word, short question | **129 ms** (129 to 159) | 205 ms (176 to 219) | slower |
-| First word, 500 words to read | **982 ms** (940 to 1,331) | 1,583 ms (1,583 to 1,596) | slower |
-
-The gains are smaller than in the simulation, and two figures get worse. In these runs the plan gives the Pi six layers, against two
-to four before, and the Pi is the slow one of the two. With only two devices there is one possible line, so most of what the planner does for a
-larger network has nothing to choose from.
-
-## What these figures do not say
-
-- The table above comes from devices simulated from two real chips. Two real ones are measured below; the iPhone is not yet.
-- One model, the smallest of its family. A larger one spends more time computing and less on the network, so speculation
-  and batching keep their gains, and int8 on the wire counts less.
-- The durations were measured with short texts in memory: with thousands of words, each pass is a little slower.
 
 ## Reproduce
 

@@ -1,6 +1,6 @@
 """What does a cheater earn, next to an honest device? One day of each strategy, on the validator's own code: what is owed, the draw,
 the audits, the doubts, the bans and the scores. Only the clock and the verdicts are simulated: the chances of each come from the
-audits we measured (docs/MEASURES.md, section 6).
+audits we measured (docs/MEASURES.md, section 3).
 
     uv run python scripts/strategies.py [--every 14] [--users 0.5]
 

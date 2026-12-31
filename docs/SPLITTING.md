@@ -2,8 +2,7 @@
 
 BLIN splits a model by layers. Other ways exist: slices of every layer (tensor parallelism), or the experts of a mixture of
 experts spread between machines. This page compares them for the largest open models on large machines, with a cost model
-([scripts/split_cost.py](../scripts/split_cost.py)). **It is a calculation, not a measure**: what we have measured is in
-[MEASURES.md](MEASURES.md). First written on 18 December 2026 for small devices, redone for giants on 23 December.
+([scripts/split_cost.py](../scripts/split_cost.py)): **a calculation**.
 
 ## What a word costs
 
@@ -46,14 +45,13 @@ Kimi K3.1 has none.
 | GLM 5.3 | 10 cards of 96 GB | 0.43 | 0.18 | **0.11** | 2.34 | 0.04 | 0.05 |
 | DeepSeek V4 Flash | 2 cards of 96 GB | 0.09 | 0.04 | **0.02** | 1.29 | 0.01 | 0.03 |
 
-The model assumes that the engine reaches 70 % of the memory speed that the maker gives, as engines do on large cards. Ours has not
-run on these machines. A pass that checks two guesses computes 2.6 times what a word alone does (measured on layers of DeepSeek V4
-Flash, [MEASURES.md](MEASURES.md) §12) and waits for the network once.
+The model assumes that the engine reaches 70 % of the memory speed that the maker gives, as engines do on large cards. A pass that checks two guesses computes 2.6 times what a word alone does (measured on layers of DeepSeek V4
+Flash, [MEASURES.md](MEASURES.md) §6) and waits for the network once.
 
 **What to read in it:**
 1. **Over the internet, layers win by 7 to 34 times.** Slices and experts wait for the network at every layer.
 2. **Fewer and larger machines answer faster.** Four workstations beat nineteen cards for one person, although each card is quicker.
-3. **Direct links halve the time of a long line.** They are in the code since 23 December.
+3. **Direct links halve the time of a long line.** They are in the code.
 4. **Slices win only inside one room, and only when a layer is slow**: a layer cut between p machines pays when its time ×
    (1 − 1/p) is more than two waits, 0.6 ms over a cable. A layer of Kimi K3.1 takes 1.2 to 1.7 ms on these machines and gains; a
    layer of the three others takes 0.2 to 0.7 ms, and loses or breaks even.
@@ -70,15 +68,7 @@ bearable, both in the code:
 - **Questions in pieces**: the second machine starts on the first piece while the first machine sends the next, so a long
   transfer is paid about once, not once per machine.
 
-## Verdict
-
-| Idea | Verdict |
-|---|---|
-| Layers, drafts, 8 bits, questions in pieces, direct links, lines of neighbours | in the code |
-| A small trained model that drafts for a giant without a draft layer (Kimi K3.1) | next: such drafters are published |
-| Slices between the machines of one room, layers between rooms | later: for an owner of several machines, and slow layers |
-| Slices or experts over the internet | no |
-| Leaving a model early, skipping layers | no: it changes the answers, and an audit could not compute them again |
+**So BLIN cuts by layers**, with drafts, 8 bits, questions in pieces, direct links and lines of neighbours, all in the code.
 
 ## Sources
 

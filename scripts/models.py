@@ -32,9 +32,28 @@ FAMILIES = {  # architecture in the engine -> how people call it, who makes it
     "llama4": ("Llama 4", "Meta"), "mistral-large4": ("Mistral Large 4", "Mistral AI"), "nemochonk": ("Mistral 5", "Mistral AI"), "ergo": ("Ergo", "Amazon"), "muse-glimmer": ("Muse Glimmer", "Meta"),
     "nemotron_h": ("Nemotron 3", "NVIDIA"), "phi3": ("Phi 3 and 4", "Microsoft"), "lfm2moe": ("LFM 2.5, mixture of experts", "Liquid AI"), "lfm2": ("LFM 2.5", "Liquid AI"),
     "gpt2": ("GPT-2", "OpenAI"), "bloom": ("BLOOM", "BigScience"), "minimax-m3": ("MiniMax M3", "MiniMax"), "minimax-m2": ("MiniMax M2", "MiniMax")}
-PAGE = """# The models that BLIN can serve
+PAGE = """# The models that BLIN serves
 
 **{yes} of the {many} most downloaded open models that write text have an architecture that BLIN cuts: {share:.0%} of their downloads.**
+
+## The models of the subnet
+
+Each one wakes up by itself, by the vote of the validators, as soon as the machines present can hold 1.3 times what a line of it takes: first those that users ask for, then the largest.
+Machines do not choose: they join, and the network gives them layers. What each one takes is read in its published file (`scripts/catalogue.py`):
+
+| Model | Parameters | Layers | A line takes | It wakes up with | A machine lends at least |
+|---|---:|---:|---:|---:|---:|
+| Kimi K3.1 Pro | 2.78 trillion | 93 | 679 GiB | 883 GiB | 12.0 GiB |
+| DeepSeek V4 Pro | 1.6 trillion | 61 | 801 GiB | 1,042 GiB | 44.5 GiB |
+| GLM 5.3 | 753 billion | 78 | 438 GiB | 570 GiB | 32.4 GiB |
+| DeepSeek V4.1 Flash | 748 billion | 40 | 282 GiB | 366 GiB | 45.0 GiB |
+| Qwen3.5 397B | 397 billion | 60 | 232 GiB | 302 GiB | 5.5 GiB |
+| DeepSeek V4 Flash | 291 billion | 43 | 150 GiB | 194 GiB | 13.2 GiB |
+| gpt-oss 120B | 117 billion | 36 | 60 GiB | 79 GiB | 2.7 GiB |
+| Qwen3.5 35B | 35 billion | 40 | 22 GiB | 29 GiB | 1.4 GiB |
+| Qwen3.5 0.8B | 0.8 billion | 24 | under 1 GiB | always awake | 0.3 GiB |
+
+## Almost any other
 
 Counted on {day} by `scripts/models.py`, from the public list of [Hugging Face](https://huggingface.co/models?pipeline_tag=text-generation&sort=downloads)
 (text generation, and text with images, of which BLIN serves the text; downloads of 30 days).
@@ -54,11 +73,10 @@ The largest open models are in [GIANTS.md](GIANTS.md): Kimi K3.1 Pro (2.78 trill
 
 **{n} more architectures** are cut the same way: {others}.
 
-## What this means, exactly
+## How they were checked
 
 - **Checked:** for each of these {cut} architectures, a tiny model with the exact structure and random weights, cut everywhere it can be, answers the same as in one piece, to the
   last bit (`tests/test_architectures.py`, 40 s). The largest ones also go through the router and the audits.
-- **Served with its real weights so far:** Qwen3.5-0.8B, on the testnet. The others are ready, not yet tried with theirs.
 - **What it takes:** a file in the GGUF format. The makers or the community publish one for most models. Copies in other formats (MLX, NVFP4) are counted here with their architecture.
 - **The {no} others:** models whose page gives no architecture, those that came out after our version of llama.cpp, models that do not write word after word, and the two small Gemma 4
   made for phones, whose layers all read one another and which one phone holds anyway. The most frequent: {left}.

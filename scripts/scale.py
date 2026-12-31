@@ -62,7 +62,7 @@ MOE = Timing("moe")
 AUDIT_MS = 0.1, 1.2  # two cores of a MacBook Air redo one layer of the small model for one token, score one word (tests/test_audit.py)
 EARTH_KM = 6371
 TOWNS = 0.4  # share of the machines that live in towns along the roads between two cities
-# What six regions of 40 machines made on the virtual clock, for three giants around Paris and Chicago (docs/MEASURES.md §14). When all
+# What six regions of 40 machines made on the virtual clock, for three giants around Paris and Chicago (docs/MEASURES.md §8). When all
 # the places are taken: tokens for each pass that the planner promises (0.56 to 0.82), and that a user gets in the time it gives to
 # a pass (0.8 to 1.9). For a user alone: the same on the best line, with a layer that drafts (0.9 to 1.2) and without (0.8 to 0.9)
 PER_PROMISE, FULL, ALONE = 0.7, 1.4, {True: 1.1, False: 0.85}

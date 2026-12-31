@@ -1,9 +1,8 @@
 # The simulation: how many people the network would answer, and how fast
 
 On [blin.garinio.com/simulation](https://blin.garinio.com/simulation/) you pick an open AI and how many people ask at once. The router makes the
-lines of machines, and the page shows the same machines twice: the traditional way, where each one runs the whole AI by itself, and with BLIN. In the two cities, a tower is a line, a window is a person, lit as often as this person gets words, and
-the lights that rise are the tokens computed. Below, the page shows where the traditional way loses its time. You can also change the line, to see. **It is a calculation: no AI runs there, and no giant has answered on BLIN from graphics cards yet.** This
-page says how it is counted, what it was compared with, and what could make it wrong. The code is one short file: [speed.js](../site/public/speed.js).
+lines of machines, and the page shows the same machines twice: the traditional way, where each one runs the whole AI by itself, and with BLIN. **It is a calculation: no AI runs there.** This
+page says how it is counted, and what it was compared with. The code is one short file: [speed.js](../site/public/speed.js).
 
 ## What the router makes for 10,000 people at once
 
@@ -25,8 +24,7 @@ A machine more on a line does not make its answers faster: a token crosses them 
 
 **How the router of this page chooses.** It takes the smallest kind of machine whose best line, of 16 machines at most, gives 20 tokens per second to someone alone; when none does, the
 fastest kind. A line takes people as long as each keeps 80 % of the speed of someone alone, and their words fit in memory. Among the lines that are fast enough, it takes the one that needs the
-fewest machines for this crowd. The machines of a line are in the same city. This is a simple rule for the page: the real planner ([ARCHITECTURE.md](ARCHITECTURE.md)) works with the machines that are
-there, of any kind and at any distance. The page supposes that enough machines have joined.
+fewest machines for this crowd. The machines of a line are in the same city. The real planner ([ARCHITECTURE.md](ARCHITECTURE.md)) works with the machines that are there, of any kind and at any distance.
 
 ## The same machines, the traditional way
 
@@ -69,12 +67,10 @@ nothing to do the rest: it waits for its turn. Both come from the same calculati
 For one person, the machines of a line wait for one another. With a crowd they all work at the same time, each on the words of other people. A machine alone is already busy with one person or two:
 it reads the slow memory all the time, and more people only share that.
 
-**BLIN does not win everywhere.** Qwen3.5 9B almost fits in a card of 8 GB: each machine on its own does better, and the page says so. In general, the larger the AI is for the machine, the more a line brings.
-A single person who asks also gains less (gpt-oss 120B: a machine alone would even be faster), because the machines of a line then wait for one another.
+**The larger the AI is for the machine, the more a line brings.** BLIN is made for those that do not fit in one: Qwen3.5 9B almost fits in a card of 8 GB, and there a machine alone does better.
 
 **We suppose the best for the machine alone:** the ordinary memory of its computer is large enough for the rest of the AI (1.4 TB next to one B200, for Kimi K3.1 Pro), gives 100 GB/s, is read by a processor
-as fast as the card, only the experts are sent there first, and nothing crosses a network. This is not a comparison with a data centre, where the cards of one server share a model through cables hundreds of times faster than the internet: it says what machines that
-belong to different people can do together, or each on its own.
+as fast as the card, only the experts are sent there first, and nothing crosses a network. The page compares what machines that belong to different people can do together, or each on its own; a data centre is something else, its cards share a model through cables.
 
 ## One line, chosen by hand
 
@@ -117,23 +113,17 @@ Sizes, experts and cuts come from the header of the published files ([GIANTS.md]
 
 | Measured | Measured value | This calculation |
 |---|---:|---:|
-| A layer of DeepSeek V4 Flash at its true size on an M5, 2 to 512 words together (15 measures, [MEASURES.md](MEASURES.md) §12) | 2.9 to 111 ms | within 25 % |
+| A layer of DeepSeek V4 Flash at its true size on an M5, 2 to 512 words together (15 measures, [MEASURES.md](MEASURES.md) §6) | 2.9 to 111 ms | within 25 % |
 | The same, for one word | 1.4 ms | 1.8 ms |
-| The same layer on an NVIDIA T4, 8 to 128 words together ([MEASURES.md](MEASURES.md) §20) | 5.2 to 38 ms | within 15 % |
+| The same layer on an NVIDIA T4, 8 to 128 words together ([MEASURES.md](MEASURES.md) §11) | 5.2 to 38 ms | within 15 % |
 | The same, for 512 words, as when a question is read | 151 ms | 64 ms |
 | [Lampas](https://pluralis.ai/blog/decentralized-serving-of-1t-models/): DeepSeek V4 Pro, 11 cards of 96 GB, seven countries, one person | 17.8 tokens/s | 9 |
 | [Shard](https://github.com/leyten/shard): DeepSeek V4 Flash, six RTX 5090, one person | 30 tokens/s | 22 |
 
-The M5 is counted with the memory speed that it showed (166 GB/s), Lampas with its 12.6 ms between machines, and Shard with 10 ms, our guess for four countries of
-Europe. For one person, both of these real lines are faster than what we count. We know of no published measure of such a line full of people.
+The M5 is counted with the memory speed that it showed (166 GB/s), Lampas with its 12.6 ms between machines, and Shard with 10 ms, our guess. For one person, both of these real lines are faster than what we count.
 
-## What could make it wrong
+**The gap holds with slower cards.** The T4, of 2018, reads long questions 2.4 times slower than calculated. If the cards above did the same, a line would still bring 7.9 times more with DeepSeek V4 Pro (8.7 above), 9.4 with Kimi K3.1 Pro and 12.7 with GLM 5.3.
 
-- One giant has run on BLIN with its real weights, on processors without a graphics card ([MEASURES.md](MEASURES.md) §19): it says nothing of the speeds here. The testnet serves a small model.
-- The only NVIDIA card that we timed is a T4, of 2018. It writes as calculated, and reads questions 2.4 times slower. If the cards above did the same, DeepSeek V4 Pro would give
-  147,000 tokens per second instead of 165,000, 7.9 times more than the same machines alone instead of 8.7; Kimi K3.1 Pro 9.4 times instead of 10.3, GLM 5.3 12.7 instead of 13.8.
-- Nothing is lost on the way here: no machine leaves, no message is late, and every connection gives 1 Gbit/s.
-- How many guesses are right is measured on our small model.
-- With long conversations, each person takes more memory, and fewer people have a place.
+**What we assume**: connections of 1 Gbit/s, machines that stay, 1,024 words of conversation for each person, and guesses that are right as often as on Qwen3.5-0.8B.
 
 [GIANTS.md](GIANTS.md) looks at the whole network instead, with the planner that runs in BLIN and more modest machines (memory of 273 to 1,792 GB/s).

@@ -62,9 +62,9 @@ def fake_chain(ports: dict[str, int]):
     common.wallet = lambda name, hotkey: Namespace(hotkey=KEYS[hotkey], coldkey=None, coldkeypub=None)
     assembly.AWAY_S, seats.AWAY_S, miner.MEMBERS_S, assembly.TRADE_S = AWAY_S, AWAY_S - 3, 5, 0.5
     council.PERIOD_S = 60
-    # the only other model of this test: the same one, with its numbers written in 4 bits. The real ones are read by scripts/catalogue.py
+    # the only other model of this test: the same file under another name. The real ones are read by scripts/catalogue.py
     weights.MODELS = {k: v for k, v in weights.MODELS.items() if "mib" not in v}
-    weights.MODELS["other"] = {**weights.MODELS["qwen3.5-0.8b"], "mib": (900, 300)}
+    weights.MODELS["other"] = {"hf": "Qwen/Qwen3.5-0.8B", "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q8_0.gguf"), "mib": (900, 300)}
     validator.MODELS = weights.MODELS
 
 

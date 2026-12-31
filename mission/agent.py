@@ -453,7 +453,7 @@ def lend(a):
             print("@ready", flush=True)
         return made
     worker.Holder.told, worker.Holder.load = told, loaded
-    asyncio.run(miner.run(Namespace(wallet="", hotkey="mission", key=False, validator=None, threads=a.threads, like=None, slow=1.0, cheat=0.0 if a.cheat else None,
+    asyncio.run(miner.run(Namespace(wallet="", hotkey="mission", key=False, validator=a.to, threads=a.threads, like=None, slow=1.0, cheat=0.0 if a.cheat else None,
                                     label=a.label, mem_mib=a.mem, cpu=False, card=None, port=a.port)))
 
 

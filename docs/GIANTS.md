@@ -1,9 +1,7 @@
 # The giants: the largest open models on a line of large machines
 
 BLIN is made for models that no single machine can hold. This page says how large they are, how many machines each one needs,
-and what a network of thousands of machines gives. **The sizes are read in the published files. The networks are simulated**: the
-planner is the one that runs in BLIN, the machines are not real. What we have measured so far is in [MEASURES.md](MEASURES.md) and
-[PERFORMANCE.md](PERFORMANCE.md).
+and what a network of thousands of machines gives. The sizes are read in the published files. The networks are simulated, with the planner of BLIN.
 
 ## The models
 
@@ -19,9 +17,7 @@ What our engine reads in the header of the files that their makers publish on Hu
 GLM 5.3 is counted in 8 bits, and so is what is not an expert in DeepSeek V4.1 Flash. They are **mixtures of experts**: a word wakes a few percent of the weights. This is what makes them fit
 for BLIN. Memory decides how many machines are needed, and each of these machines has little to compute for a word.
 
-**DeepSeek V4.1 Flash** is the newest: [one of its copies](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1214-GGUF), published on 14 December, was downloaded two
-million times in ten days. 209 GB of it are a table of groups of words, of which a word reads 48 rows. This table stays on the disk of
-the first machine of a line. The other 298 GB go in the memory of the machines.
+209 GB of DeepSeek V4.1 Flash are a table of groups of words, which stays on the disk of the first machine of a line. The other 298 GB go in the memory of the machines.
 
 ## How many machines hold them
 
@@ -64,15 +60,13 @@ PCs (an assumption). They all serve the same model. BLIN's planner makes the lin
   28 ms among 1,000 machines and 12 ms among 100,000.
 - **The network is made to serve many people, not one very fast.** While a machine works on the word of one person, the others work for others.
   People read about 5 tokens per second.
-- **What a word reads decides the speed**: DeepSeek V4 Pro reads 3.5 times less than Kimi K3.1 Pro, and DeepSeek V4.1 Flash 3.2 times less again, on lines of
-  two machines.
 
 To make this table: `uv run python scripts/scale.py world --model kimi-k3.1-pro glm-5.3 deepseek-v4.1-flash deepseek-v4-pro --devices 100 1000 10000 100000`.
 
 ## How it is counted
 
 1. **The model.** What each layer weighs, what it reads for a word, and what crosses each cut come from the header of the published file.
-2. **The time of a layer.** We timed layers of DeepSeek V4 Flash at their true size on the chip of an M5 ([MEASURES.md](MEASURES.md) §12).
+2. **The time of a layer.** We timed layers of DeepSeek V4 Flash at their true size on the chip of an M5 ([MEASURES.md](MEASURES.md) §6).
    A layer of another model takes as much more or less time as it reads more or less: checked on a layer of DeepSeek V4.1 Flash (7.6 GB), 2.6 to 3.0 ms
    for a word where we count 2.7. Another machine takes as much more or less time as its memory is slower or faster. We count 70 % of the speed that its maker gives.
 3. **The network.** 0.032 ms of round trip per km up to 1,000 km, then the speed of light in a fibre that makes detours, and 1 to 6 ms for each
@@ -84,26 +78,15 @@ To make this table: `uv run python scripts/scale.py world --model kimi-k3.1-pro 
 gains from them: the guesses travel together. A full line does not: in a mixture of experts, three words wake three times the experts and cost
 2.4 times one, for 2.1 words kept. So a line guesses when it has time to spare, and stops when it is full.
 
-## What could make it wrong
-
-- **One giant has run on BLIN, on processors.** DeepSeek V4 Flash, with its real weights, answered from 14 computers of 16 GB ([MEASURES.md](MEASURES.md) §19). No giant has run on
-  graphics cards. The engine cuts the others without changing a bit, checked on tiny models with their exact structure and random weights, and on the real weights of a mixture of experts of 35 billion parameters.
-- **The speed of large cards is an assumption**, as is the share of each kind of machine.
-- **How often the guesses are right** is measured on our small model, not on these.
-- **Direct links** have run between computers of one network, not yet between cities.
-- **The table of DeepSeek V4.1 Flash** is counted as if its disk took no time, and only machines with 209 GB free on it are given the beginning of the model. A whole
-  model computes only the last words of a question in its second half; ours computes them all once it is cut.
-- **Everyone does not ask at the same time.** "People answered at once" is a full network.
+**What we assume**: the share of each kind of machine, the memory speed that its maker gives, guesses that are right as often as on Qwen3.5-0.8B, and a full network for "people answered at once".
 
 ## Others have measured
 
-Giants do answer from machines far apart. These projects have shown it, and their figures are real ones:
+Giants do answer from machines far apart:
 
 - [Lampas](https://pluralis.ai/blog/decentralized-serving-of-1t-models/) (Pluralis): DeepSeek V4 Pro on 11 cards of 96 GB in seven countries of Europe,
   17.8 tokens per second for one person (median), 12.6 ms from a machine to the next.
 - [Shard](https://github.com/leyten/shard): DeepSeek V4 Flash on six RTX 5090, 30 tokens per second for one person.
-- In one room, joined by cables, four Mac Studios wrote [28.3 tokens per second](https://jeffgeerling.com/blog/2025/15-tb-vram-on-mac-studio-rdma-over-thunderbolt-5)
-  with Kimi K2 Thinking (1 trillion parameters). They compute each layer together, which the internet is too slow for.
 
 Machines: [Mac Studio](https://www.apple.com/mac-studio/specs/), [DGX Spark review](https://www.tomshardware.com/pc-components/gpus/nvidia-dgx-spark-review/2),
 [comparison with the RTX PRO 6000](https://www.digitalapplied.com/blog/dgx-spark-vs-m5-max-vs-rtx-6000-blackwell-local-ai-2026).

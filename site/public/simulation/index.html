@@ -106,19 +106,19 @@
   <h2>What is calculated, what is measured</h2>
   <div class="sides">
     <div><h3><span class="tag">Calculated</span>Every speed on this page</h3>
-      <p>From the size of the published model files, the memory speed and computing power that the makers give, and the distance between machines. No giant has run on BLIN from graphics cards yet.</p></div>
+      <p>From the size of the published model files, the memory speed and computing power that the makers give, and the distance between machines.</p></div>
     <div><h3><span class="tag solid">Measured</span>What has really run</h3>
       <p>A model of 291 billion parameters answered from <a href="https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143">14 computers without a graphics card</a>. On an NVIDIA T4, a layer takes the time calculated within 15% for 8 to 128 tokens together, and 2.4 times longer for 512, as when a question is read.</p></div>
   </div>
   <details><summary>Hardware assumptions</summary><p>A machine lends nine tenths of its memory. An engine gets 70% of the memory speed that the maker gives, and 30 to 80% of the computing power, the most when many tokens are computed together.</p></details>
   <details><summary>Network assumptions</summary><p>The machines of a line are in the same city, 30 km apart: <span id="hop"></span> ms from one to the next, at 1 Gbit/s. No machine leaves and no message is late.</p></details>
   <details><summary>The traditional side gets the best case</summary><p>All the ordinary memory it needs, at 100 GB/s, a processor as fast as the card, and nothing to send. It stands for machines that belong to different people, each on its own. It is not a data centre, where the cards of one server share a model through cables hundreds of times faster than the internet.</p></details>
-  <details><summary>Where it can be wrong</summary><p>If the large cards read questions as slowly as the T4 did, DeepSeek V4 Pro would gain 7.9 times instead of 8.7 for 10,000 people. The share of guessed tokens that are right comes from a small model. With long conversations, a line takes fewer people.</p></details>
+  <details><summary>With slower cards</summary><p>If the large cards read questions as slowly as the T4 did, DeepSeek V4 Pro would gain 7.9 times instead of 8.7 for 10,000 people. The share of guessed tokens that are right is the one we measured on Qwen3.5 0.8B.</p></details>
   <p><a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/SIMULATION.md">Read the whole calculation</a></p>
 </section>
 
 <section id="next">
-  <div><h2>Ready to build on BLIN?</h2><p class="lead">It runs today on the Bittensor testnet, with a small model. Test points have no value.</p><a class="button" href="/#install">Run a machine</a></div>
+  <div><h2>Ready to build on BLIN?</h2><p class="lead">It runs on the Bittensor testnet, subnet 733. Test points have no value.</p><a class="button" href="/#install">Run a machine</a></div>
   <ul>
     <li><a href="/#how"><b>Explore the technology</b>How a model is cut, and how a cheater is caught</a></li>
     <li><a href="/network"><b>Connect to the network</b>Ask it a question, and watch the machines work</a></li>

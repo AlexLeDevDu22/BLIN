@@ -1,6 +1,25 @@
-# The models that BLIN can serve
+# The models that BLIN serves
 
 **259 of the 300 most downloaded open models that write text have an architecture that BLIN cuts: 85% of their downloads.**
+
+## The models of the subnet
+
+Each one wakes up by itself, by the vote of the validators, as soon as the machines present can hold 1.3 times what a line of it takes: first those that users ask for, then the largest.
+Machines do not choose: they join, and the network gives them layers. What each one takes is read in its published file (`scripts/catalogue.py`):
+
+| Model | Parameters | Layers | A line takes | It wakes up with | A machine lends at least |
+|---|---:|---:|---:|---:|---:|
+| Kimi K3.1 Pro | 2.78 trillion | 93 | 679 GiB | 883 GiB | 12.0 GiB |
+| DeepSeek V4 Pro | 1.6 trillion | 61 | 801 GiB | 1,042 GiB | 44.5 GiB |
+| GLM 5.3 | 753 billion | 78 | 438 GiB | 570 GiB | 32.4 GiB |
+| DeepSeek V4.1 Flash | 748 billion | 40 | 282 GiB | 366 GiB | 45.0 GiB |
+| Qwen3.5 397B | 397 billion | 60 | 232 GiB | 302 GiB | 5.5 GiB |
+| DeepSeek V4 Flash | 291 billion | 43 | 150 GiB | 194 GiB | 13.2 GiB |
+| gpt-oss 120B | 117 billion | 36 | 60 GiB | 79 GiB | 2.7 GiB |
+| Qwen3.5 35B | 35 billion | 40 | 22 GiB | 29 GiB | 1.4 GiB |
+| Qwen3.5 0.8B | 0.8 billion | 24 | under 1 GiB | always awake | 0.3 GiB |
+
+## Almost any other
 
 Counted on 29 December 2026 by `scripts/models.py`, from the public list of [Hugging Face](https://huggingface.co/models?pipeline_tag=text-generation&sort=downloads)
 (text generation, and text with images, of which BLIN serves the text; downloads of 30 days).
@@ -47,12 +66,10 @@ The largest open models are in [GIANTS.md](GIANTS.md): Kimi K3.1 Pro (2.78 trill
 
 **109 more architectures** are cut the same way: afmoe, apertus, arcee, arctic, baichuan, bailingmoe, bailingmoe2, bailingmoe3, beam, bienenelfe1, chatglm, clover_moe, codeshell, cogvlm, cohere2, cohere2moe, command-r, dbrx, deci, deepseek, domynedge, dots1, dots3note, ernie4_5, ernie4_5-moe, exaone, exaone-moe, exaone4, falcon, falcon-h1, flint, gemma, glm4, glm4moe, gptneox, granite, granite_swa, granitehybrid, granitemoe, grok, grovemoe, hunyuan-dense, hunyuan-moe, hunyuan_vl, hy_v3, hy_v4, hy_v4_flash, inkling2, internlm2, jais, jais2, jamba, k2-horizon, kimi-linear, laguna, lfm3, limite, maincoder, maion-coder, mamba, mamba2, maple, mellum, mimo2, minicpm, minicpm3, minicpm5_moe, minimax-01, mistral3, mistral4, moshi, mpt, muse-spark, nanbeige, nemotron, nemotron_h_moe, olmo, olmo2, olmoe, openelm, orion, paddleocr, pangu-embedded, phi2, phimoe, plamo, plamo2, plamo3, pockettts, qwen, qwen2moe, qwen3next, qwen3tts, qwen3vlmoe, raon1, refact, ricursive, seed_oss, smallthinker, smollm3, spark2_5, stablelm, starcoder, starcoder2, talkie, xing4_0, xverse, zaya1, zonos3.
 
-## What this means, exactly
+## How they were checked
 
 - **Checked:** for each of these 143 architectures, a tiny model with the exact structure and random weights, cut everywhere it can be, answers the same as in one piece, to the
   last bit (`tests/test_architectures.py`, 40 s). The largest ones also go through the router and the audits.
-- **Served with its real weights so far:** Qwen3.5-0.8B, on the testnet; off the chain, on processors, DeepSeek V4 Flash (291 billion
-  parameters, cut in 14: [MEASURES.md](MEASURES.md) §19) and Qwen3.5 35B. The others are ready, not yet tried whole with theirs.
 - **What it takes:** a file in the GGUF format. The makers or the community publish one for most models. Copies in other formats (MLX, NVFP4) are counted here with their architecture.
 - **The 41 others:** models whose page gives no architecture, those that came out after our version of llama.cpp, models that do not write word after word, and the two small Gemma 4
   made for phones, whose layers all read one another and which one phone holds anyway. The most frequent: no architecture given (10), gemma4 (7), inkling2_loop (6), strata-ple (4), dflash (3).

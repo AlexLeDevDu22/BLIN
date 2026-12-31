@@ -51,6 +51,8 @@ class Chain:
 
 
 class Mission(Validator):
+    votes = False
+
     def __init__(self, stage: dict, key: Keypair):
         common.wallet = lambda *_: Namespace(hotkey=key, coldkey=None, coldkeypub=None)
         validator.PROBATION = 1  # audits that a machine passes before it is paid: a layer of a giant takes minutes to download for each

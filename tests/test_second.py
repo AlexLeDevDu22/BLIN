@@ -60,9 +60,10 @@ async def main():
             assert len(asked) == 3 and all(len(c) == 2 for c in asked[2]), "the question gives the answer away"
             mine, _ = second.told(*asked)
             told = unpack_work(frame([mine]))[0]
-            guesses = {"zeros": found * 0, "nothing": None, "noise": found + np.random.default_rng(0).normal(0, found.std() / 2, found.shape).astype(np.float32), "half": found[:-1],
-                       "another audit's": np.resize(real.proofs[next(o["no"] for o in blind if o is not d)][0], found.shape)}
             off = lambda v: np.median(np.linalg.norm(v - found, axis=1) / np.linalg.norm(found, axis=1))
+            others = [np.resize(real.proofs[o["no"]][0], found.shape) for o in blind if o is not d]
+            guesses = {"zeros": found * 0, "nothing": None, "noise": found + np.random.default_rng(0).normal(0, found.std() / 2, found.shape).astype(np.float32), "half": found[:-1],
+                       "another audit's": next(o for o in others if off(o) > 0.1)}  # the same layer of the same words may have been drawn twice
             far.append(off(before))
             assert off(told) < 0.1 * off(before)
             guesses |= {"what entered": before, "what entered, corrected": before + (found - before).mean(0)}

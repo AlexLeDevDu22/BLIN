@@ -180,6 +180,7 @@ class Validator:
     scores_file: Path | None = None
     relays = reports = None  # the only one of its network
     council = None  # it decides alone: a simulation, or a relay (blin/assembly.py)
+    votes = True  # False: there is no chain, so nobody to decide with (mission/chief.py)
     path, parent = "", None  # where the network of another model answers, at the address of the main one (open)
     leaving = frozenset()
     away: dict[str, tuple] = {}  # Worker.id -> a machine that vanished while it served, until when its line waits
@@ -1864,7 +1865,7 @@ class Validator:
         except Exception as e:  # written by another version: the lines are made again
             self.lines, self.away = [], {}
             self.event(f"the last lines could not be read: {type(e).__name__} {e}", "warn")
-        if not self.a.demo and (self.path or not self.reports):
+        if self.votes and not self.a.demo and (self.path or not self.reports):
             self.council = Assembly(self)
             self.spawn(self.council.loop())
         for coro in ((self.reports or self.relays).loop(), self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(),
