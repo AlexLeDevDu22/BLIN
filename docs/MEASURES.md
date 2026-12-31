@@ -249,7 +249,7 @@ read, and started again for nothing by anyone who copies the repository: `gh wor
 | x86 server, 4 threads, 16 GB | the 5th and the 7th of the line | 0.02 % and 0.32 %, 0.77 % and 0.85 % | 76 s |
 | Arm server, 4 threads, 16 GB | the 10th and the 13th | 0.34 % and 3.37 %, 0.14 % and 0.27 % | 52 s |
 
-Anybody can do it, [in a browser](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb) or with `scripts/receipt.py --file evidence/giant-2026-12-31`, and GitHub [does it again every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml).
+Anybody can do it, [in a browser](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb) or with `scripts/receipt.py --file evidence/giant-2026-12-31`. On a bare computer, `scripts/check_giant.sh` took 63 seconds for one machine: Python and the engine, the layer of 2.2 GB, and the computing. GitHub [does it again every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml).
 
 **The day before, 14 other computers had given the same answer to the same question**, word for word over 53 tokens, with the model cut in other places ([its run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143)).
 

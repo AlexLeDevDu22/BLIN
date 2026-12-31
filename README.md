@@ -18,21 +18,26 @@ Each machine is paid for the layers it computed, once checked. The customer gets
 
 Built for the [2026 Bittensor Global Hackathon](https://www.hackquest.io/hackathons/2026-Bittensor-Global-Hackathon), **Track 1: Build a Subnet**. On the testnet: **subnet 733**.
 
-[![The largest AIs on Earth, run by thousands of machines](site/public/share.jpg)](https://blin.garinio.com)
-
 ## Check a giant, from your browser
 
 DeepSeek V4 Flash has 291 billion parameters and weighs 97 GB. It answered from [14 computers of 16 GB](https://github.com/AlexLeDevDu22/BLIN/actions/runs/53019373486) that GitHub lends to everybody, and that share nothing but the internet. None of them could hold a fifth of it. Your computer cannot either, **but it can check the answer**.
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb) free, nothing to install: *Run all*, and a few minutes. Or on your computer:
+[![The question, the answer of DeepSeek V4 Flash, and its receipt: 14 machines for 43 layers, one layer of each drawn after the answer and computed again, 14 right of 14](docs/perf/receipt.jpg)](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb)
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb) for free, with nothing to install: *Run all*, and a few minutes. Or on your computer:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/check_giant.sh | sh             # Linux, nothing to build
-uv sync && scripts/build_engine.sh && uv run python scripts/receipt.py --file evidence/giant-2026-12-31    # Mac or Linux, in a copy of the repository
+# Linux, nothing to build
+curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/check_giant.sh | sh
+
+# Mac or Linux, in a copy of the repository
+uv sync && scripts/build_engine.sh
+uv run python scripts/receipt.py --file evidence/giant-2026-12-31
 ```
 
 It reads the receipt and its signature, draws one of the 14 machines, downloads the only layer it needs (2.3 GB of the 97), computes it again on this very text, and compares. Change one number of the work, or one word of the answer, and it says so.
-A plain server, without a graphics card, [checked two of the machines in 52 seconds](docs/MEASURES.md#10-a-giant-answers). [![GitHub draws one again every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml)
+A bare computer without a graphics card does all of this [in a minute](docs/MEASURES.md#10-a-giant-answers), and GitHub draws a machine again every day:
+[![every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml)
 
 ## What you can check now
 

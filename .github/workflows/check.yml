@@ -1,6 +1,6 @@
 # Every day, GitHub checks the answer that a giant gave on 31 December 2026: it runs scripts/check_giant.ipynb, line by line, on a bare computer.
 # It draws one of the 14 machines, downloads the layer that it needs and computes it again. Then it changes a word of the answer, which must show.
-name: check
+name: a giant, checked every day
 on:
   schedule:
     - cron: "17 5 * * *"
