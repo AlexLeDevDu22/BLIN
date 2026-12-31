@@ -148,6 +148,7 @@ class Worker:
         self.fetch_ms = 0.0  # what it took to download the next ones, while it went on working
         self.addr = None  # (host, port) where the device before it may call it, if it opened a port
         self.showing = asyncio.Lock()  # held while it shows its work for an audit: its layers must stay until then
+        self.due: list[list] = []  # its part of the answers whose clients want a check: [it, l0, l1, calls] (blin/receipts.py)
         self.way: Way | None = None  # its link to the device after it
         self.way_ms = None  # network time of a hop to it on a direct link, from the device before: seen on its present line
         self.failed_at = 0.0

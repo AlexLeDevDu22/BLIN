@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin import devices
+from blin.receipts import Receipts
 from blin.validator import ED25519, JOINS_PER_HOUR, SR25519, Validator
 from blin.wire import vector
 from blin.worker import answer
@@ -25,7 +26,7 @@ me = Keypair.create_from_uri("//validator", crypto_type=SR25519)
 v = Validator.__new__(Validator)
 v.a = Namespace(demo=False, lab=None, sponsor="devices", model="m")
 v.hotkey, v.netuid, v.event = me.ss58_address, 733, lambda *a, **k: None
-v.uids, v.phones, v.joining, v.joins = {}, {}, {}, deque(maxlen=JOINS_PER_HOUR)
+v.uids, v.phones, v.joining, v.joins, v.receipts = {}, {}, {}, deque(maxlen=JOINS_PER_HOUR), Receipts(v)
 v.phones_file = Path(tempfile.mkdtemp()) / "phones.json"
 paid = []
 

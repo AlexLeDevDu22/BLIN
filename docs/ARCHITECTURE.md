@@ -116,6 +116,13 @@ Every threshold, every attack, its defence and its automatic test: [INCENTIVE.md
 `GET /v1/models` and `POST /v1/chat/completions`, streamed or not, with conversations, `temperature`, `top_p`, `seed`, `stop` and `max_tokens`, at the address of any validator ([blin/api.py](../blin/api.py)). `POST /v1/systemone` answers questions whose answer is a choice, in one pass through the line.
 Each client has 8 answers at once at most, and 12,000 tokens then 50 per second. The public page says that someone asks, not what; the machines of a line can read what they compute, so BLIN is made for text that is not confidential.
 
+**A receipt for each answer.** The `id` of an answer opens its receipt, `GET /v1/receipts/{id}`, signed with the validator's key ([blin/receipts.py](../blin/receipts.py)): the file of the weights and its SHA-256, each machine with its layers and
+the audits that it passed, the digests of the question and of the answer. With `"check": true`, the validator draws one layer of every machine once the answer is written, computes it again, and keeps what went in and out of it. So a client does not have to believe the validator either:
+`uv run python scripts/receipt.py "Why is the sky blue?"` asks, checks the signature, and computes these layers on the client's own copy of the model. `tests/test_service.py` has it face two validators that lie, and it finds both.
+
+**A service of Bittensor, paid in gamma.** `/v1/service.json` describes this API in the format of [Bittensor's own guide](https://www.bittensor.com/docs/guides/services), so `btcli`, an agent or another subnet uses it without any code of ours ([blin/service.py](../blin/service.py)).
+A customer burns alpha of the subnet, $1 for one gamma, spends some at the validator, and signs its requests: no account, no card, no key. The price of an answer is on its receipt, and an answer that fails its check is free.
+
 ## 10. A network of any size
 
 ![A hundred thousand large machines on the Earth, in 281 regions](perf/world.jpg)
@@ -155,6 +162,8 @@ as the links of a line, 5 to 8 times more than as a single machine for the giant
 | `blin/client.py`, `scripts/install.sh` | the test client for Linux and macOS (`blin`), and its one-line installer |
 | `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
 | `blin/api.py` | the format of OpenAI's API, and the limits of each client |
+| `blin/receipts.py` | the signed receipt of each answer, and the checks that clients ask for |
+| `blin/service.py` | the validator as a service of Bittensor, paid in gamma |
 | `blin/planner.py` | measured speed model, plans the lines |
 | **`blin/council.py`** | what the validators decide together: the same plan from the same facts, the votes, the orders and how a machine checks them. No network and no clock in it |
 | `blin/assembly.py`, `blin/seats.py` | the council at work in a validator: links with the others, statements, audits computed again, orders; and a machine that works for all of them |
@@ -181,7 +190,8 @@ as the links of a line, 5 to 8 times more than as a single machine for the giant
 | `tests/test_one_layer.py` | audits of a single layer, with the validator's own code and two real machines: those that keep the right weights to show their work are caught as well |
 | `tests/test_attacks.py` | the attacks of [INCENTIVE.md](INCENTIVE.md) §6 that the others do not cover, and that each of them has a test |
 | `tests/test_council.py`, `tests/test_together.py` | the council: liars, silences, false orders; then four validators and real machines, the largest one killed in the middle of an answer |
-| `tests/test_api.py` | the format of OpenAI's API, the limits of each client, those who leave before the end |
+| `tests/test_api.py` | the format of OpenAI's API, receipts, payments, the limits of each client, those who leave before the end |
+| `tests/test_service.py` | a stranger: Bittensor's library finds the service, asks and pays, and `scripts/receipt.py` finds out two validators that lie |
 | `tests/test_planner.py`, `tests/test_assign.py`, `tests/test_move.py` | lines fit their devices; devices change layers; answers move, and users wait in order |
 | `tests/test_speculation.py`, `tests/test_drafts.py`, `tests/test_cache.py` | speculation and the cache never change an answer |
 | `tests/test_join.py` | phones that join, refusals, and who may command a validator |

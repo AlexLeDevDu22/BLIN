@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blin import worker
 from blin.router import Router
+from blin.receipts import Receipts
 from blin.validator import Validator
 
 router = Router.__new__(Router)  # no tokenizer, no network
@@ -57,7 +58,7 @@ assert holder.engine and len(loads) == 2 and loads[0] == loads[1]
 
 v = Validator.__new__(Validator)
 v.router, v.a, v.event = router, Namespace(demo=True, lab=None, model="m"), lambda *a, **k: None
-v.manual, v.paused, v.broken, v.replan = None, False, False, asyncio.Event()
+v.manual, v.paused, v.broken, v.replan, v.receipts = None, False, False, asyncio.Event(), Receipts(v)
 client = TestClient(v.app())
 
 # a device asks for what concerns it: the network's state is made once a second at most, however many ask

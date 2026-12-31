@@ -32,10 +32,11 @@ HOME = Path(os.environ.get("BLIN_MODELS", Path.home() / ".cache/blin/models"))
 MODELS = {
     "qwen3.5-0.8b": {
         "hf": "Qwen/Qwen3.5-0.8B",
-        "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf"),
+        "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf"), "price": (0.01, 0.04),
     },
     # The next ones wake up by themselves, by the vote of the validators, once the machines that are there can hold them (blin/council.py,
-    # share_out). mib: the memory of a line, and the least that a machine must have. scripts/catalogue.py reads both in the published files
+    # share_out). mib: the memory of a line, and the least that a machine must have. scripts/catalogue.py reads both in the published files.
+    # price: dollars for a million tokens read, and written (blin/service.py); the lowest offer of the market, docs/ECONOMY.md
     "qwen3.5-35b": {
         "hf": "Qwen/Qwen3.5-35B-A3B", "mib": (22823, 1464), "revision": "bc014a17be43adabd7066b7a86075ff935c6a4e2",
         "gguf": ("unsloth/Qwen3.5-35B-A3B-GGUF", "Qwen3.5-35B-A3B-UD-Q4_K_XL.gguf"),
@@ -49,7 +50,7 @@ MODELS = {
         "gguf": ("unsloth/DeepSeek-V4-Flash-GGUF", "UD-Q4_K_XL/DeepSeek-V4-Flash-UD-Q4_K_XL-00001-of-00005.gguf"),
     },
     "qwen3.5-397b": {
-        "hf": "Qwen/Qwen3.5-397B-A17B", "mib": (237792, 5665), "revision": "da33c16fa4440f831149fcf53b98a22bc07785e5",
+        "hf": "Qwen/Qwen3.5-397B-A17B", "price": (0.36, 2.40), "mib": (237792, 5665), "revision": "da33c16fa4440f831149fcf53b98a22bc07785e5",
         "gguf": ("unsloth/Qwen3.5-397B-A17B-GGUF", "UD-Q4_K_XL/Qwen3.5-397B-A17B-UD-Q4_K_XL-00001-of-00006.gguf"),
     },
     "deepseek-v4.1-flash": {

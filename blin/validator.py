@@ -43,13 +43,14 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import ValidationError
 from starlette.requests import HTTPConnection
 
-from blin import api, common, devices
+from blin import api, common, devices, service
 from blin.assembly import Assembly
 from blin.audit import RNG, Auditor
 from blin.engines import MAX_DRAFT, crossing, model_profile
 from blin.paydays import TURN, Paydays
 from blin.planner import CTX_PER_SEQ, SEARCH_MAX, SLOTS, balance, capacity, depth, held, keep, line_slots, plan, shard_mib, units, value
 from blin.links import NEAR, knock, locate
+from blin.receipts import Receipt, Receipts
 from blin.relays import CALM, MOVED, ROOM, SHARE, Relays, Report
 from blin.router import OPTIMIZATIONS, READ_PAID, GenerateRequest, LocalWorker, Refused, Router, Worker
 from blin.second import Records, answers, blind, pack_work, question, unpack_work
@@ -120,7 +121,7 @@ class Score:
     drawn_at: float = 0.0  # time of its last audit
     unseen: float = 0.0  # layers x tokens it has computed since
     sample: tuple | None = None  # one of the requests it was for, drawn at random: what the next audit replays
-    looked: list | None = None  # while its audit is going on: the passes that the device may still have to show
+    looked: tuple | None = None  # the one that an audit is looking at now
     banned_until: float = 0.0
     drops: list[float] = field(default_factory=list)  # when it let its line down, in the last hour
     down: tuple[float, set] = (0.0, frozenset())  # the last time, and which of its machines left then
@@ -181,6 +182,7 @@ class Validator:
     relays = reports = None  # the only one of its network
     council = None  # it decides alone: a simulation, or a relay (blin/assembly.py)
     votes = True  # False: there is no chain, so nobody to decide with (mission/chief.py)
+    credits = None  # what customers paid here, in gamma (blin/service.py)
     path, parent = "", None  # where the network of another model answers, at the address of the main one (open)
     leaving = frozenset()
     away: dict[str, tuple] = {}  # Worker.id -> a machine that vanished while it served, until when its line waits
@@ -252,6 +254,7 @@ class Validator:
         # other models, each with its relay (blin/relays.py): this validator is the main one, or reports to it
         self.relays, self.reports = (None, Report(self, a.main)) if a.main else (Relays(self), None)
         self.records, self.validators = Records(), set()  # for the other validators, which check this one (blin/second.py)
+        self.receipts, self.credits = Receipts(self), service.Credits(self)  # for the clients
         self.askers, self.resting, self.leaving = 0.0, {}, set()  # what `look` finds; machines on their way to another relay
         self.idle = float(os.environ.get("BLIN_IDLE_UNLOAD") or 0)  # as for miners (blin/worker.py)
         self.used = time.time()  # last request or audit
@@ -282,6 +285,7 @@ class Validator:
 
     async def refresh(self):
         async def read(c):
+            await self.credits.read(c)
             return await c.subnets.metagraph(netuid=self.netuid), await c.weights.weights(self.netuid), await common.epoch_no(c, self.netuid)
         if self.parent:  # the main network has just read all of it
             for k in ("block", "uids", "incentive", "validators", "my_uid", "owner_uid", "onchain", "weights_block", "epoch_no"):
@@ -577,7 +581,7 @@ class Validator:
         try:
             v = await asyncio.to_thread(Validator, argparse.Namespace(**{**vars(self.a), "model": name, "quant": pinned(name, "")[1], "sponsor": None,
                                                                          "main": f"http://127.0.0.1:{self.a.port}", "path": f"/m/{name}"}))
-            v.parent = self
+            v.parent, v.credits = self, self.credits
             await v.start()
             self.http.mount(v.path, v.app())
             self.others[name] = v
@@ -1140,6 +1144,9 @@ class Validator:
             if (s := self.score(w)).sample and s.sample[0] is w and w.kept(s.sample[3]):  # it will have nothing to show once it has other layers
                 _, l0, l1, calls, entry = s.sample
                 s.sample = w, l0, l1, await self.shown(w, s, l0, l1, calls), entry
+            for work in [*w.due]:
+                if w.kept(work[3]):
+                    work[3] = await self.shown(w, s, *work[1:])
             t0 = time.perf_counter()
             h, _ = await w.call(self.assign(w, *(want or (None, None, self.a.slots))), timeout=self.patience(*want[:2]) if want else 60)
             if h["shard"]:
@@ -1204,21 +1211,22 @@ class Validator:
             raise HTTPException(429, "no tokens left: they come back with the work of this machine", {"Retry-After": "600"})
         return hk
 
-    async def ask_for(self, hk: str, req: GenerateRequest, emit) -> dict:
+    async def ask_for(self, hk: str, req: GenerateRequest, emit, receipt: Receipt | None = None) -> dict:
         """A question of a miner, on a line that is proven and that it is not a part of, if there is one."""
         busy = HTTPException(503, "the network keeps its places for its users: try again later", {"Retry-After": "60"})
         lines = [c for c in self.router.chains() if all(map(self.router.trusted, c)) and self.router.tests_on(c)]
         if not lines:
             raise busy
         line = random.choice([c for c in lines if all(w.hotkey != hk for w in c)] or lines)
-        res = await self.run_request(req, organic=False, emit=emit, want=[w.uid for w in line], miner=True)
+        res = await self.run_request(req, organic=False, emit=emit, want=[w.uid for w in line], miner=True, receipt=receipt)
         if res["cut"] and not res["tokens"]:  # a user took its place before the first word
             raise busy
         return res
 
     # ---- requests ------------------------------------------------------------------------------
 
-    async def run_request(self, req: GenerateRequest, organic: bool, emit=None, want: list[int] | None = None, miner: bool = False) -> dict:
+    async def run_request(self, req: GenerateRequest, organic: bool, emit=None, want: list[int] | None = None, miner: bool = False,
+                          receipt: Receipt | None = None) -> dict:
         entry = {"id": next(self.ids), "t": time.time(), "kind": "user" if organic else "miner" if miner else "validation",
                  "prompt": req.prompt[:400], "status": "running", "text": "", "tokens": 0}
         self.requests.appendleft(entry)
@@ -1228,7 +1236,11 @@ class Validator:
 
         def owed():
             while audit:
-                self.owe(*audit.pop(0), entry)
+                w, l0, l1, calls, made = audit.pop(0)
+                self.owe(w, l0, l1, calls, made, entry)
+                if receipt:
+                    self.receipts.made(receipt, w, l0, l1, calls)
+                    self.pin(w)
 
         def on(kind, **d):
             if kind in ("failover", "moved"):  # at once: the others are about to get new layers, and must show this work before
@@ -1283,9 +1295,15 @@ class Validator:
         s.unseen += work
         if RNG.random() * s.unseen < work:
             s.sample = w, l0, l1, calls, entry
-            if passes := w.kept(calls):
-                task = asyncio.ensure_future(w.call({"op": "keep", "passes": passes + (s.looked or [])}, timeout=60))
-                task.add_done_callback(lambda t: t.cancelled() or t.exception())  # if it did not, it will have nothing to show
+            self.pin(w)
+
+    def pin(self, w: Worker):
+        """Tells a device which passes it may still have to show: of the request drawn for its next audit, of the one that an audit is looking
+        at, and of the answers whose clients want a check. The other machines of its key have their own."""
+        s = self.score(w)
+        if passes := sorted({p for work in (s.sample, s.looked, *w.due) if work and work[0] is w for p in w.kept(work[3])}):
+            task = asyncio.ensure_future(w.call({"op": "keep", "passes": passes}, timeout=60))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # if it did not, it will have nothing to show
 
     def piece(self, l0: int, l1: int) -> tuple[int, int]:
         """What an audit replays of the layers of a device: one of them, or as few as the model can be cut in, drawn now that it has told
@@ -1328,7 +1346,7 @@ class Validator:
         nothing else changes: no request is refused, and no work escapes the draw."""
         while True:
             if s := self.draw():
-                work, s.sample, s.unseen, s.drawn_at, s.looked = s.sample, None, 0.0, time.time(), s.sample[0].kept(s.sample[3])
+                work, s.sample, s.unseen, s.drawn_at, s.looked = s.sample, None, 0.0, time.time(), s.sample
                 try:
                     await self.audit(s, *work)
                 finally:
@@ -1780,38 +1798,57 @@ class Validator:
         def lab_act(name: str, action: str, _: dict = Body()):  # a JSON body: other sites cannot send one
             return lab(f"/devices/{quote(name, safe='')}/{quote(action, safe='')}", {})
 
-        def answer(req: ApiRequest, r: HTTPConnection) -> asyncio.Queue:
+        def answer(req: ApiRequest, r: HTTPConnection, asked: str | None = None, check: bool = False, payer: str | None = None) -> asyncio.Queue:
             """Starts a request, for the one who asks through r: it ends if they leave. What happens to it comes in the queue,
-            then None."""
+            then None. asked: the digest of the question, for a receipt, which comes first. payer: the hotkey that pays for it."""
             if self.paused:
                 raise HTTPException(409, "the network is stopped: start it first")
-            miner, used, cost = self.asking(r), 0, 0.0
-            operator, who = not miner and self.operator(r), miner or api.client(r)
+            miner, read, written, over, failed = self.asking(r), 0, 0, False, False
+            payer = None if miner else payer
+            operator, who = not miner and self.operator(r), miner or payer or api.client(r)
             if not operator:  # picking a line or running the whole model here are for tests
                 req.line, req.compare = None, False
                 self.limits.enter(who)
             q: asyncio.Queue = asyncio.Queue()
+            try:
+                receipt = self.receipts.open(asked, check) if asked else None
+            except HTTPException:
+                if not operator:
+                    self.limits.leave(who, 0)
+                raise
+            if receipt:
+                q.put_nowait(("receipt", receipt))
 
             def emit(kind, **d):
-                nonlocal used, cost
-                used += d.get("made", d.get("n", 0))  # tokens written, or read
-                cost += d.get("made", d.get("n", 0) / READ_PAID)
+                nonlocal read, written  # tokens
+                if "made" in d:
+                    written += d["made"]
+                else:
+                    read += d.get("n", 0)
                 q.put_nowait((kind, d))
 
             async def run():
+                nonlocal over, failed
                 try:
-                    q.put_nowait(("done", await (self.ask_for(miner, req, emit) if miner else
-                                                 self.run_request(req, organic=True, emit=emit, want=req.line))))
+                    q.put_nowait(("done", await (self.ask_for(miner, req, emit, receipt) if miner else
+                                                 self.run_request(req, organic=True, emit=emit, want=req.line, receipt=receipt))))
+                    over = True
                     if req.compare:
                         q.put_nowait(("reference", await self.reference(req)))
                 except Exception as e:
+                    failed = not over
                     q.put_nowait(("error", {"message": str(getattr(e, "detail", e)) or type(e).__name__,
                                             "status": getattr(e, "status_code", 500)}))
                 finally:
-                    if miner:
-                        self.scores[miner].add_right(-cost)
+                    if receipt and not over:
+                        self.receipts.drop(receipt)
+                    if payer and not failed:  # who leaves in the middle pays for what was written
+                        receipt.payer, receipt.price = payer, service.cost(self, read, written, check)
+                        self.credits.settle(receipt)
+                    if miner:  # a check costs as much as the answer: at worst, all of it is computed again
+                        self.scores[miner].add_right(-(written + read / READ_PAID) * (1 + check))
                     if not operator:
-                        self.limits.leave(who, used)
+                        self.limits.leave(who, 0 if payer else (read + written) * (1 + check))
                     gone.cancel()
                     q.put_nowait(None)
 
@@ -1821,8 +1858,13 @@ class Validator:
 
         def wanted(name: str):
             self.asked.setdefault(name, deque(maxlen=1000)).append(time.time())
-        api.add(app, self.a.model, lambda question, r: answer(ApiRequest(**question), r),
-                lambda: self.relays.menu() if self.relays else {}, self.asleep if self.relays and self.council else dict, wanted)
+
+        async def pays(r: Request) -> str | None:
+            return await self.credits.payer(r) if self.credits and service.price(self) else None
+        self.receipts.routes(app)
+        service.add(app, self)
+        api.add(app, self.a.model, lambda question, r, *paid: answer(ApiRequest(**question), r, *paid),
+                lambda: self.relays.menu() if self.relays else {}, self.asleep if self.relays and self.council else dict, wanted, pays)
 
         @app.websocket("/api/generate")
         async def ask(ws: WebSocket):
@@ -1869,7 +1911,7 @@ class Validator:
         if self.votes and not self.a.demo and (self.path or not self.reports):
             self.council = Assembly(self)
             self.spawn(self.council.loop())
-        for coro in ((self.reports or self.relays).loop(), self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(),
+        for coro in ((self.reports or self.relays).loop(), self.chain_loop(), self.planner_loop(), self.synthetic_loop(), self.locate_loop(), self.receipts.loop(),
                      *(self.audit_loop() for _ in range(AHEAD))):
             self.spawn(coro)
 

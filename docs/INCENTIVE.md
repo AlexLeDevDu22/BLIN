@@ -31,7 +31,7 @@ The clock and the verdicts are simulated, with the chances that we measured on r
 **Lying about itself does not pay either.** A machine that says it is twice as slow loses about half of its pay, one split into two keys
 loses 21 to 58 %, and one that claims memory it does not have earns nothing. **Nor does copying the weights of another validator**: 37 % at best of what an honest one earns (§5).
 
-**56 attacks are written down, each with its defence and an automatic test** (§6).
+**59 attacks are written down, each with its defence and an automatic test** (§6).
 
 ## 1. Price
 
@@ -254,6 +254,9 @@ Over a turn each machine receives exactly its share, and working only at the sta
 | Make up a key, use an old one, go on asking after leaving | Sealed by the validator for one hotkey that signed for it, valid for an hour, refused as soon as that machine is not at work | `tests/test_api.py` |
 | Read on the public page what other people ask | Only the operator's own computer gets the text of a question and of its answer; everyone else sees that there is one | `tests/test_api.py` |
 | Ask, and leave before the answer | It stops at once; the devices are owed what they made | `tests/test_api.py` |
+| Have a friend ask for checks of one's own work, to be proven or paid sooner | To pass a check that a client asked for changes nothing: no pay, no probation, no reputation. To fail it counts as any audit | `tests/test_one_layer.py`, `tests/test_api.py` |
+| Spend the gamma of a customer: send its signed request a second time, or to another validator | A signature is good for one request, at one validator, once | `tests/test_api.py` |
+| Have one's own machine fail the check of one's own answer, to get it for nothing | The price of one answer comes back; the machine loses its score and its unpaid work, and is banned | `tests/test_api.py` |
 | Answers known by heart: identical questions, or our validation questions, whose list is public | A line is never paid for more passes than its devices proved they can compute | `tests/test_attacks.py` (`known_answers`) |
 | Sybil: one box registers many hotkeys | Linear pay: 2 half-speed hotkeys sharing its memory −58 %, −21 % if both claim all of it; each extra hotkey pays a registration and an unpaid probation | `tests/test_planner.py` |
 | Look slower than it is | It gets fewer layers and earns less (a CPU server faking 2× slower: 4.9 % instead of 8.6 %) | `tests/test_planner.py` |

@@ -110,7 +110,7 @@ With real programs, the largest of four validators is killed in the middle of th
 |---|---|---|
 | Does it run on Bittensor? | Subnet **733**, over 75 hours: 35,530 answers, **1,015,968 words**, **222 writes of the weights** on chain | [live](https://blin.garinio.com/network), `scripts/verify.py` |
 | Is the work really checked? | **26,051 audits**, no honest machine accused. Skipped layers, invented words, and weights of 4 or 6 bits instead of 8 are caught | [INCENTIVE](docs/INCENTIVE.md) §4, `tests/test_audit.py` |
-| Can it be cheated? | **56 attacks written down, each with its defence and an automatic test**. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
+| Can it be cheated? | **59 attacks written down, each with its defence and an automatic test**. Honest work pays more than each of the ways to cheat we played | `tests/test_attacks.py`, `scripts/strategies.py` |
 | Does it depend on one validator? | **No.** Below a third of the stake, nobody can change the lines, block them, or favour a machine | `tests/test_council.py`, `tests/test_together.py` |
 | Do validators agree on the work? | Two others, on other computers, chips and another network, drew audits and computed them again: **3,689 checks, 3,689 times the same verdict** | [logs](evidence/testnet-733/), `tests/test_second.py` |
 | Can a validator copy the others instead of checking? | It would earn **37 %** of an honest one at best (simulated on the chain's own rules) | [INCENTIVE](docs/INCENTIVE.md#why-copying-does-not-pay), `tests/test_copiers.py` |

@@ -31,7 +31,7 @@ a part of it again, and pays only what has been checked. **2026 Bittensor Global
 - **Copying weights does not pay.** Each machine is paid at an hour drawn at random from the secrets of all the validators. Same pay for the machines, **37 % at best for the copier** instead of 102 % (simulated on the chain's own rules).
 - **Small owners are not crushed.** Pay is linear. Among 100, 500 and 1,000 machines, an RTX 4090 at home earns more for each dollar of hardware than the cards of an owner who has 40 % of the network,
   with customers as the only income (calculated): [docs/ECONOMY.md](docs/ECONOMY.md).
-- **56 attacks written down**, each with its defence and an automatic test.
+- **59 attacks written down**, each with its defence and an automatic test.
 - Read [docs/INCENTIVE.md](docs/INCENTIVE.md), its first page is enough. Run `tests/test_attacks.py`, `tests/test_audit.py`, `scripts/strategies.py`, `scripts/copiers.py`.
 
 ### Technical execution (25 %)

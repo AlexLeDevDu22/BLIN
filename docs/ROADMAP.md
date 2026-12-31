@@ -6,7 +6,7 @@
 
 - **The engine.** Any open model cut between any two of its layers, to the last bit. 143 architectures, Mistral 5 twelve days after its release.
 - **The network.** Miners that open no port, lines planned from measured speeds, direct links between neighbours, answers that go on when a machine leaves.
-- **The mechanism.** Audits of one layer drawn after the work, linear pay, 56 attacks written down with their defence and their test, paydays that make copying useless.
+- **The mechanism.** Audits of one layer drawn after the work, linear pay, 59 attacks written down with their defence and their test, paydays that make copying useless.
 - **No validator in charge.** The lines, the pay and the models that wake up are voted by all the validators, two thirds of the stake.
 - **The models.** Nine in the catalogue, up to DeepSeek V4 Pro and Kimi K3.1 Pro. DeepSeek V4 Flash answered with its real weights from 14 computers.
 - **The product.** Testnet subnet 733, an API like OpenAI's, one command to join on Linux and Mac, an app on the App Store.

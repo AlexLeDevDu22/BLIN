@@ -2,10 +2,12 @@
 nobody waits for them any more. One fake device, which always answers the same text: uv run python tests/test_api.py"""
 
 import asyncio
+import hashlib
 import itertools
 import json
 import socket
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -21,7 +23,8 @@ import websockets
 from bittensor.sp_core import Keypair
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from blin import api
+from blin import api, receipts, service
+from blin.council import canon, digest
 from blin.engines import TOP_K, model_profile
 from blin.router import READ_PAID, GenerateRequest, Router, Worker
 from blin.paydays import Paydays
@@ -64,7 +67,9 @@ def validator() -> Validator:
     v.ids, v.requests, v.tok_times, v.subs = itertools.count(1), deque(maxlen=30), deque(maxlen=9), set()
     v.credit, v.unseen, v.totals = 0.0, asyncio.Event(), {"requests": 0, "tokens": 0}
     v.hotkey, v.phones, v.secret = Keypair.create_from_uri("//validator").ss58_address, {}, b"secret"
-    v.records, v.validators, v.paydays = Records(), set(), Paydays()
+    v.scores_file, v.a.main = None, None
+    v.records, v.validators, v.paydays, v.receipts, v.credits = Records(), set(), Paydays(), receipts.Receipts(v), service.Credits(v)
+    v.wallet, v.netuid, v.block, v.a.quant = Namespace(hotkey=Keypair.create_from_uri("//validator")), 733, 1234, "Q8_0"
     v.score(v.router.workers[0]).streak = PROBATION
     return v
 
@@ -190,6 +195,112 @@ async def main():
     assert (await ask("/v1/systemone", state="x", questions=questions, images=["data:"]))[0] == 400
     assert (await ask("/v1/systemone", model="gpt-9", state="x", questions=questions))[0] == 404
     device.finds = {}
+
+    # ---- receipts ----
+    get = lambda path: asyncio.to_thread(lambda: urllib.request.urlopen(f"http://127.0.0.1:{port}{path}").read())
+    question = [{"role": "user", "content": "Où est le phare ?"}]
+    r = json.loads((await ask(model=MODEL, messages=question))[1])
+    told = json.loads(await get(f"/v1/receipts/{r['id']}"))
+    assert (told["question_sha256"], told["answer_sha256"]) == (digest(question), hashlib.sha256(TEXT.encode()).hexdigest()) and told["status"] == "answered", told
+    assert told["tokens"] == {"read": r["usage"]["prompt_tokens"], "written": n} and [(m["uid"], m["layers"], m["check"]) for m in told["machines"]] == [(1, [0, 24], None)], told
+    assert told["weights"].endswith("Qwen3.5-0.8B-Q8_0.gguf") and TEXT[:9] not in json.dumps(told) and "phare" not in json.dumps(told)
+    signature, signer = bytes.fromhex(told.pop("signature")), Keypair(ss58_address=told["validator"])
+    assert signer.verify(canon(told), signature) and not signer.verify(canon(told | {"model": "another"}), signature)
+    assert (await ask("/v1/receipts/chatcmpl-0"))[0] == (await ask(f"/v1/receipts/{r['id']}/0"))[0] == 404
+    # an answer checked for who asks: whoever they are, it brings nothing to the machine, but to be caught
+    weights = Path(tempfile.mkdtemp()) / "weights.gguf"
+    weights.write_bytes(b"weights")
+    receipts.gguf_path, checking, verdict = lambda *a: str(weights), asyncio.create_task(v.receipts.loop()), (True, "within 1 %", {})
+    v.ref_lock, v.audit_pool, v.replan, v.events, v.scores_file = asyncio.Lock(), ThreadPoolExecutor(1), asyncio.Event(), deque(), None
+    v.auditor, v.totals["caught"], v.a.ban = Namespace(replay=lambda *work: verdict), 0, 600
+
+    async def checked(**more):
+        status, out, _ = await ask(model=MODEL, messages=question, check=True, **more)
+        while (told := json.loads(await get(f"/v1/receipts/{json.loads(out)['id']}")))["status"] == "checking":
+            await asyncio.sleep(0.01)
+        return told
+    await asyncio.sleep(0.05)
+    before, kept, looked = (score.released, score.work, score.made, score.streak, score.audits_ok, score.doubt), v.records.no, score.sample
+    told = await checked()
+    got = told["machines"][0]["check"]
+    assert told["status"] == "checked" and got["verdict"] == "pass" and told["weights_sha256"] == [hashlib.sha256(b"weights").hexdigest()], told
+    work = await get(f"/v1/receipts/{told['id']}/0")
+    assert hashlib.sha256(work).hexdigest() == got["work_sha256"] and unpack_work(work)[2][0][1].tolist() == device.read.tolist()
+    verdict = False, "a little off", {"light": True}
+    assert (await checked())["machines"][0]["check"]["verdict"] == "doubt" and not score.banned, "a text can be unlucky: nothing happens to the machine"
+    assert before == (score.released, score.work, score.made, score.streak, score.audits_ok, score.doubt) and v.records.no == kept and score.sample, looked
+    status, out, _ = await ask("/v1/systemone", state="x", questions={"angry": questions["angry"]}, check=True)
+    ids, answers = json.loads(out)["receipts"], json.loads(out)["answers"]
+    told = json.loads(await get(f"/v1/receipts/{ids['angry']}"))
+    assert told["question_sha256"] == digest({"state": "x", "question": questions["angry"]}) and told["answer_sha256"] == hashlib.sha256(canon(answers["angry"])).hexdigest()
+    while v.receipts.due:
+        await asyncio.sleep(0.01)
+    # too many at once; one that nobody waits for; and what a check costs
+    await v.ref_lock.acquire()
+    many = [(await ask(model=MODEL, messages=question, check=True))[0] for _ in range(receipts.WAITING + 3)]
+    assert many.count(503) in (2, 3) and many.count(200) == len(many) - many.count(503) and (await ask(model=MODEL, messages=question))[0] == 200, many
+    v.ref_lock.release()
+    while v.receipts.due:
+        await asyncio.sleep(0.01)
+    v.limits.clients.clear()
+    for check in False, True:
+        await ask(headers=VISITOR, model=MODEL, messages=question, check=check)
+    (_, left), once = v.limits.left(VISITOR["cf-connecting-ip"]), r["usage"]["total_tokens"] + 1
+    assert api.TOKENS - 3 * once <= left < api.TOKENS - 3 * once + api.TOKENS_S * 5, (left, once)
+    v.limits.clients.clear()
+    verdict = False, "nothing was computed", {}
+    assert (await checked())["machines"][0]["check"]["verdict"] == "fail" and score.banned and device.role == "banned" and v.totals["caught"] == 1
+    device.role, score.banned_until, score.audits_failed, score.streak = "serve", 0.0, 0, PROBATION
+
+    # ---- paid for in gamma: the official library signs, the chain says what was spent (here, we do) ----
+    customer, body = Keypair.create_from_uri("//customer"), {"model": MODEL, "messages": question}
+
+    async def paid(who=customer, to=v.hotkey, again=None, **more) -> tuple[int, dict, dict]:
+        raw = json.dumps(body | more).encode()
+        h = again or bt.http_auth.sign(who, body=raw, method="POST", path="/v1/chat/completions", receiver_ss58=to)
+
+        def post():
+            try:
+                with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", raw, {**VISITOR, "content-type": "application/json", **h})) as a:
+                    return a.status, json.load(a), h
+            except urllib.error.HTTPError as e:
+                return e.code, json.load(e), h
+        return await asyncio.to_thread(post)
+    balance = lambda: asyncio.to_thread(lambda: json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/balance?hotkey={customer.ss58_address}")))
+    code, out, _ = await paid()
+    assert code == 200 and json.loads(await get(f"/v1/receipts/{out['id']}"))["paid"] is None, "nothing spent here: the free share, as for everybody"
+    v.limits.clients[VISITOR["cf-connecting-ip"]] = 0, -1e6, time.time()
+    assert (await paid())[0] == 429
+    v.credits.spent[customer.ss58_address] = 2000  # billionths of a dollar
+    code, out, headers = await paid()
+    use, told = out["usage"], json.loads(await get(f"/v1/receipts/{out['id']}"))
+    price = round((use["prompt_tokens"] * 0.01 + use["completion_tokens"] * 0.04) * 1000)
+    assert code == 200 and price > 300 and told["paid"] == {"hotkey": customer.ss58_address, "gamma": receipts.gamma(price)}, (told, price)
+    assert v.limits.left(customer.ss58_address) == (0, api.TOKENS) and v.credits.used == {customer.ss58_address: price}
+    assert (await paid(again=headers))[0] == (await paid(to=customer.ss58_address))[0] == 401 and v.credits.left(customer.ss58_address) == 2000 - price, "said twice, or to another"
+    assert (await balance()) == {"hotkey": customer.ss58_address, "credited_usd": "0.000002", "used_usd": receipts.gamma(price), "remaining_usd": receipts.gamma(2000 - price)}
+    # a check costs as much again; one that a machine fails gives everything back
+    v.credits.spent[customer.ss58_address] = 10_000
+    for verdict, due in ((True, "", {}), 2 * price), ((False, "nothing was computed", {}), 0):
+        before = v.credits.left(customer.ss58_address)
+        code, out, _ = await paid(check=True)
+        while (told := json.loads(await get(f"/v1/receipts/{out['id']}")))["status"] == "checking":
+            await asyncio.sleep(0.01)
+        assert told["paid"]["gamma"] == receipts.gamma(due) and before - v.credits.left(customer.ss58_address) == due, (told, due)
+        device.role, score.banned_until, score.audits_failed, score.streak = "serve", 0.0, 0, PROBATION
+    v.credits.used[customer.ss58_address] = 10_000
+    assert (await paid())[0] == 429, "all of it is used"
+    v.credits.used[customer.ss58_address] = 0
+    works, before = v.router.generate, v.credits.left(customer.ss58_address)
+
+    async def fails(req, on, **_):
+        on("token", text="a", detail=[], n=1, made=1)
+        raise RuntimeError("the line is lost")
+    v.router.generate = fails
+    assert (await paid())[0] == 500 and v.credits.left(customer.ss58_address) == before and v.limits.left(customer.ss58_address) == (0, api.TOKENS), "the network failed"
+    v.router.generate = works
+    checking.cancel()
+    v.limits.clients.clear()
 
     # ---- the limits ----
     device.pause = 0.05
@@ -353,6 +464,9 @@ async def main():
     await left(lambda: http("/v1/chat/completions", model=MODEL, messages=hello))
     await left(lambda: http("/api/generate", prompt="Hello"))
     await left(ws)
+    waiting = len(v.receipts.all)
+    await left(lambda: http("/v1/chat/completions", model=MODEL, messages=hello, stream=True, check=True))
+    assert len(v.receipts.all) == waiting and not v.receipts.due and not device.due, "no receipt for an answer that nobody has"
 
     server.should_exit = True
     await serving

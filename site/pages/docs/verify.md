@@ -35,7 +35,7 @@ btcli subnet show 733 --network test
 |---|---|
 | A cut model gives the same bits as the whole one | `tests/test_architectures.py`, `tests/test_reference.py` |
 | Cheaters are caught, honest machines are not | `tests/test_audit.py`, `tests/test_one_layer.py` |
-| 56 attacks have a defence | `tests/test_attacks.py` |
+| 59 attacks have a defence | `tests/test_attacks.py` |
 | Honest work pays best | `scripts/strategies.py` |
 | No validator is in charge | `tests/test_council.py`, `tests/test_together.py` |
 | Copying weights does not pay | `tests/test_copiers.py`, `scripts/copiers.py` |

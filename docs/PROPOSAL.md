@@ -54,7 +54,7 @@ question 4.7 times sooner.
 - **Validators** all do the same job. Each one publishes its address on chain, is connected to every machine, serves users, audits, and votes.
 - **Score.** `work = layers held × tokens kept in the answer`, counted only once an audit has passed. Weights go on chain through commit-reveal.
 - **Against cheating.** Three audits in a row, unpaid, before serving users; a failed audit wipes the score and bans the miner; pay is linear, so splitting one machine into several identities brings nothing.
-  56 attacks are written down, each with a defence and an automatic test.
+  59 attacks are written down, each with a defence and an automatic test.
 - **Against weight copying.** Each machine receives exactly its share, at an hour drawn at random from the secrets of all the validators. The best copier earns 37 % of an honest validator (simulated on the chain's rules).
 - **Against a dishonest validator.** Below a third of the stake it can do nothing to the lines, and a lie about the work of a friend pays the friend nothing.
 - **Why Bittensor.** The supply is thousands of machines that nobody controls. It takes an open market that pays strangers for work that can be verified, which is what a subnet is. And emissions pay a line from its first day, while customers come.

@@ -8,7 +8,6 @@ import ipaddress
 import json
 import math
 import time
-import uuid
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -16,6 +15,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.requests import HTTPConnection
+
+from blin.council import canon, digest
 
 LARGEST = 1 << 20  # bytes of a request: far more than the longest question
 AT_ONCE = 8  # answers a client may be waiting for
@@ -117,6 +118,7 @@ class ChatRequest(BaseModel):
     n: int | None = None
     stream: bool | None = None
     stream_options: dict | None = None
+    check: bool = Field(False, description="Compute one layer of every machine again for this answer. The verdicts are in its receipt")  # ours, blin/receipts.py
 
     def question(self) -> dict:
         """The same request for blin/router.py."""
@@ -176,6 +178,7 @@ class Decisions(BaseModel):
     model: str | None = None
     state: str | dict | list
     questions: dict[str, Question] = Field(min_length=1, max_length=AT_ONCE)
+    check: bool = False
 
     def asked(self, q: Question) -> dict:
         lines = [f"{letter}. {written(v)}" for letter, v in zip(LETTERS, q.options().values())]
@@ -193,10 +196,14 @@ def error(status: int, message: str) -> dict:
                       "code": {404: "model_not_found", 429: "rate_limit_exceeded"}.get(status)}}
 
 
-def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asleep: Callable = dict, wanted: Callable = lambda name: None):
-    """The routes. answer(question, request) starts an answer: it returns a queue of what happens to it, or raises. others(): the models that
-    run elsewhere, and where. asleep(): those that wake up when enough machines are there, and the memory they take, in MiB; wanted(name): somebody
-    asks for one of them."""
+async def nobody(r: Request) -> str | None:
+    return None
+
+
+def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asleep: Callable = dict, wanted: Callable = lambda name: None, pays: Callable = nobody):
+    """The routes. answer(question, request, digest of what was asked, check, who pays) starts an answer: it returns a queue of what happens to it,
+    its receipt first, or raises. others(): the models that run elsewhere, and where. asleep(): those that wake up when enough machines are there, and
+    the memory they take, in MiB; wanted(name): somebody asks for one of them. pays(request): the hotkey that pays for it, if one does."""
     app.add_middleware(Small)
 
     @app.get("/v1/models")
@@ -224,23 +231,27 @@ def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asl
 
     @app.post("/v1/systemone")
     async def decide(r: Request):
-        ask = Decisions.model_validate_json(await r.body())
+        ask, raw = Decisions.model_validate_json(await r.body()), json.loads(await r.body())
         try:
             runs(ask.model or model, r)
             if any((ask.model_extra or {}).get(k) for k in ("files", "images", "audio")):
                 raise HTTPException(400, "this network reads text only")
-            asked = [ask.asked(q) for q in ask.questions.values()]
-            waits = [answer(q, r) for q in asked]  # all at once: none depends on the others
+            asked = [(ask.asked(q), digest({"state": raw["state"], "question": raw["questions"][k]})) for k, q in ask.questions.items()]
+            payer = await pays(r)
+            waits = [answer(q, r, what, ask.check, payer) for q, what in asked]  # all at once: none depends on the others
         except HTTPException as e:
             return refused(e)
-        found = []
+        found, receipts = [], [q.get_nowait()[1] for q in waits]
         for q in waits:
             while (what := await q.get() or ("error", {"status": 499, "message": "nobody waits for the answer any more"}))[0] not in ("done", "error"):
                 pass
             if what[0] == "error":
                 return JSONResponse(error(what[1]["status"], what[1]["message"]), what[1]["status"])
             found.append(what[1])
-        return {"model": model, "answers": {k: q.answer(d["options"]) for (k, q), d in zip(ask.questions.items(), found)},
+        answers = {k: q.answer(d["options"]) for (k, q), d in zip(ask.questions.items(), found)}
+        for receipt, a, d in zip(receipts, answers.values(), found):
+            receipt.close(canon(a), d["prompt_tokens"], 0)
+        return {"model": model, "answers": answers, "receipts": {k: receipt.id for k, receipt in zip(answers, receipts)},
                 "usage": {"input_tokens": sum(d["prompt_tokens"] for d in found), "output_tokens": 0}}
 
     @app.post("/v1/chat/completions")
@@ -248,9 +259,10 @@ def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asl
         ask = ChatRequest.model_validate_json(await r.body())
         try:
             runs(ask.model, r)
-            q = answer(ask.question(), r)
+            q = answer(ask.question(), r, digest(json.loads(await r.body())["messages"]), ask.check, await pays(r))
         except HTTPException as e:
             return refused(e)
+        receipt = q.get_nowait()[1]
         async def told():
             return await q.get() or ("error", {"status": 499, "message": "nobody waits for the answer any more"})
         kind, d = await told()
@@ -258,12 +270,14 @@ def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asl
             kind, d = await told()
         if kind == "error":
             return JSONResponse(error(d["status"], d["message"]), d["status"])
-        head = {"id": f"chatcmpl-{uuid.uuid4().hex}", "created": int(time.time()), "model": model}
+        head = {"id": receipt.id, "created": receipt.t, "model": model}
+        close = lambda res: receipt.close(res["text"].encode(), res["prompt_tokens"], res["tokens"])
         end = lambda res: "length" if res["cut"] else "stop"
         usage = lambda res: {"prompt_tokens": res["prompt_tokens"], "completion_tokens": res["tokens"],
                              "total_tokens": res["prompt_tokens"] + res["tokens"],
                              "prompt_tokens_details": {"cached_tokens": res["cached_tokens"]}}
         if not ask.stream:
+            close(d)
             return {**head, "object": "chat.completion", "usage": usage(d), "choices": [
                 {"index": 0, "message": {"role": "assistant", "content": d["text"], "refusal": None}, "logprobs": None, "finish_reason": end(d)}]}
         counted = bool((ask.stream_options or {}).get("include_usage"))
@@ -284,6 +298,7 @@ def add(app: FastAPI, model: str, answer: Callable, others: Callable = dict, asl
                     sent += len(d["text"])
                     yield chunk({"content": d["text"]})
                 kind, d = await told()
+            close(d)
             if d["text"][sent:]:  # the end of an answer waits, if it may be the beginning of something else
                 yield chunk({"content": d["text"][sent:]})
             yield chunk({}, end(d))
