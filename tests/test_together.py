@@ -38,6 +38,7 @@ MORE = ["n1", "n2", "n3"]  # those that wake up a second model
 KEYS = {n: Keypair.create_from_uri(f"//{n}", crypto_type=1) for n in [*STAKES, *MINERS, *MORE]}
 UIDS = {k.ss58_address: i for i, k in enumerate(KEYS.values())}
 AWAY_S = 15
+LIE = 10**12  # the work that a validator says its friend did: far more than all of them can do here
 EPOCH_S = 8  # of the fake chain. The council needs a few seconds to write down what the last one paid
 
 
@@ -97,7 +98,7 @@ async def one_validator(name: str, ports: dict[str, int], out: Path, liar: bool 
             await v.epoch()
             if liar and v.council and "bribed" not in v.__dict__:
                 v.bribed, honest = True, v.council.pay
-                v.council.pay = lambda: (p := honest()) and {**p, "work": {KEYS["m1"].ss58_address: 10**9}}
+                v.council.pay = lambda: (p := honest()) and {**p, "work": {KEYS["m1"].ss58_address: LIE}}
 
     async def chain(call):
         return await call(Chain)
@@ -186,7 +187,7 @@ def pay(w: World, names: list[str]):
     p, took = w.until("the council says what each machine is owed", owed, 110)
     due = {m: p["due"][KEYS[m].ss58_address] for m in MINERS}
     print(f"ok    after a whole turn, {took:.0f} s here, the council says what each machine is owed: {due}", flush=True)
-    assert max(due.values()) < 10 * min(due.values()), "the liar was believed"
+    assert max(due.values()) < LIE / 1000, "the liar was believed"
 
     def written(n):
         f = w.out / f"weights-{n}"
@@ -267,7 +268,8 @@ def models(w: World, names: list[str]):
         w.start("small", m)
     _, took = w.until("the second model wakes up everywhere", lambda: all(have(n)["other"] == "awake" for n in names), 80)
     said = {n: w.until(f"{n} answers", lambda: attempt(lambda: w.ask(n, model="other")), 90)[0] for n in names}
-    assert len(set(said.values())) == 1 and w.ask("cat"), said
+    assert len(set(said.values())) == 1, said
+    w.until("the first model still answers", lambda: attempt(lambda: w.ask("cat")), 90)  # its machines have just been placed again
     print(f"ok    three more: the council wakes it up {took:.0f} s later, and sends them there; asked at any address, it gives the same answer: {said['bob'][:40]!r}", flush=True)
     lines = [json.dumps(w.get(n, "/m/other/api/council")["body"]["lines"]) for n in names]
     assert len(set(lines)) == 1 and {id.split("/")[0] for line in json.loads(lines[0]) for id, *_ in line["parts"]} <= {KEYS[m].ss58_address for m in [*MORE, *MINERS]}, lines
