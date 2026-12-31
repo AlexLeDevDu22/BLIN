@@ -20,7 +20,7 @@ description: A validator draws one layer after the work and computes it again. T
       <button aria-pressed="false" data-off="1.6" data-limit="0.25" data-end="Banned." data-say="Here the check looks at the error that all the words share. Lighter weights push every word the same way, a chip does not.">Uses 4-bit weights</button>
       <button aria-pressed="false" data-off="0.33" data-limit="0.25" data-end="In doubt, then banned." data-say="The smallest cheat we know. A doubt is never paid, and the second one in a row is a failure.">Uses 6-bit weights</button>
     </div>
-    <div class="gauge" aria-hidden="true"><i id="limit" style="left:48.4%"><span>limit 8%</span></i><i id="needle" class="good" style="left:41.3%"><span>3% off</span></i></div>
+    <p class="axis">How far its numbers are from the right ones, in %</p><div class="gauge" aria-hidden="true"><i id="limit" style="left:48.4%"><span>limit 8%</span></i><i id="needle" class="good" style="left:41.3%"><span>3% off</span></i></div>
     <p id="verdict" class="good" aria-live="polite"><b>Paid.</b>Two different chips never round alike. The worst honest machine is 3% off, far below the limit.</p>
   </div>
   <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> On 28,500 calls and 60 questions, with real weights. The scale is logarithmic.</p>
@@ -38,7 +38,7 @@ description: A validator draws one layer after the work and computes it again. T
 
 <section class="pair wideright">
   <div><h2>Honest work pays best</h2><p class="lead">One day of each strategy, next to an honest machine of the same speed.</p><p class="note"><span class="tag">Simulated</span> On the validator's own code, with the chances measured on real weights. What we do not know counts for the cheater.</p></div>
-  <div>{{ bars([("Honest", 100, "us"), ("Lighter weights", 0, "blue"), ("Leaves out one layer in ten", 3, "blue"), ("Makes up one answer in ten", 3, "blue"), ("Makes up one answer in a hundred", 31, "blue"), ("6-bit weights, for users only", 57, "blue")], "%", top=100, text=lambda v: f"{v}") }}</div>
+  <div>{{ bars([("Honest", 100, "us"), ("Lighter weights", 0, "blue"), ("Leaves out one layer in ten", 3, "blue"), ("Makes up one answer in ten", 3, "blue"), ("Makes up one answer in a hundred", 31, "blue"), ("6-bit weights, for users only", 57, "blue")], "Pay in a day, in % of what an honest machine gets", "%", top=100, text=lambda v: f"{v}") }}</div>
 </section>
 
 <section>

@@ -59,11 +59,11 @@ description: BLIN is an inference subnet on Bittensor. It cuts open models by th
     <div>
       <h2>Same machines. {{ f"{FIG['deepseek']['more']:.1f}" }} times more.</h2>
       <p class="lead">A giant does not fit in a graphics card, so a machine alone spends {{ round(FIG['deepseek']['time']['alone']['waits'] * 100) }}% of its time waiting for slow memory. In a line, every layer sits in fast memory and every machine stays busy.</p>
-      {{ bars([("Traditional, each machine on its own", FIG['deepseek']['own']), ("BLIN, sharing the model", FIG['deepseek']['all'], "us")], " tokens/s").replace("class=bars", 'class="bars big"') }}
+      {{ bars([("Traditional, each machine on its own", FIG['deepseek']['own']), ("BLIN, sharing the model", FIG['deepseek']['all'], "us")], "Tokens per second, for everyone together", " tokens/s").replace("class=bars", 'class="bars big"') }}
       <p class="note"><span class="tag">Calculated</span> 10,000 people ask DeepSeek V4 Pro at once, on {{ f"{FIG['deepseek']['machines']:,}" }} NVIDIA H200.</p>
       <p class="actions"><a class="button quiet" href="/why/">Why it changes the scale</a></p>
     </div>
-    <div>{{ curve("deepseek") }}<p class="note">Tokens per second of one line of 11 machines, as more people ask.</p></div>
+    <div>{{ curve("deepseek") }}<p class="note"><span class="tag">Calculated</span> One line of 11 NVIDIA H200 that holds DeepSeek V4 Pro, and the same 11 each on its own.</p></div>
   </div>
 </section>
 

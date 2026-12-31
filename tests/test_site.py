@@ -244,6 +244,8 @@ def test_simulation():
 def test_pages():
     """All pages come from site/pages, their links lead somewhere, and what they say by hand is what the documents and the programs say."""
     subprocess.run([sys.executable, ROOT / "site/build.py", "--check"], check=True)
+    for css in SITE.glob("*.css"):
+        assert css.read_text().count("{") == css.read_text().count("}"), css  # a browser says nothing: the rest of the file becomes part of a @media
     pages = {"/" + p.relative_to(SITE).as_posix().removesuffix("index.html"): p.read_text() for p in SITE.rglob("*.html")}
     ids = {url: re.findall(r'\bid="?([\w-]+)', text) for url, text in pages.items()}
     for url, text in pages.items():

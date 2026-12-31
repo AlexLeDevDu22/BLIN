@@ -140,10 +140,10 @@ def table(*names: str) -> str:
             f"<th scope=col>BLIN, tokens/s</th><th scope=col>Traditional</th><th scope=col>Gain</th></tr></thead><tbody>{rows}</tbody></table></div>")
 
 
-def bars(rows: list, unit="", top=None, text=None) -> str:
-    """Horizontal bars, each with its figure. rows: (label, value, class)."""
+def bars(rows: list, says: str, unit="", top=None, text=None) -> str:
+    """Horizontal bars, each with its figure. rows: (label, value, class). says: what they measure, and in what unit."""
     top = top or max(v for _, v, *_ in rows)
-    return "<dl class=bars>" + "".join(f'<div class="{c[0] if c else ""}"><dt>{n}</dt><dd><i style="width:{max(v / top * 100, .4):.1f}%"></i><b>{(text or short)(v)}{unit}</b></dd></div>' for n, v, *c in rows) + "</dl>"
+    return f"<p class=axis>{says}</p><dl class=bars>" + "".join(f'<div class="{c[0] if c else ""}"><dt>{n}</dt><dd><i style="width:{max(v / top * 100, .4):.1f}%"></i><b>{(text or short)(v)}{unit}</b></dd></div>' for n, v, *c in rows) + "</dl>"
 
 
 def hundred(*parts: tuple) -> str:
@@ -153,16 +153,17 @@ def hundred(*parts: tuple) -> str:
 
 def curve(k: str) -> str:
     """The same machines, on their own and in a line, with more and more people."""
-    pts, w, h = FIG[k]["curve"], 640, 300
+    pts, w, h = FIG[k]["curve"], 640, 344
     xm, ym = pts[-1][0], math.ceil(pts[-1][1] / 100) * 100
-    x, y = lambda v: 52 + (v - 1) / (xm - 1) * (w - 150), lambda v: h - 34 - v / ym * (h - 60)
-    grid = "".join(f'<path class=grid d="M52 {y(v):.0f}H{w - 98}"/><text x=44 y={y(v) + 4:.0f} text-anchor=end>{v}</text>' for v in range(0, ym + 1, 100))
+    x, y = lambda v: 52 + (v - 1) / (xm - 1) * (w - 186), lambda v: h - 62 - v / ym * (h - 110)
+    grid = "".join(f'<path class=grid d="M52 {y(v):.0f}H{w - 134}"/><text x=44 y={y(v) + 4:.0f} text-anchor=end>{v}</text>' for v in range(0, ym + 1, 100))
     out = ""
     for i, c, name in ((2, "own", "Traditional"), (1, "us", "BLIN")):
         out += f'<path class="{c}" d="M' + "L".join(f"{x(p[0]):.1f} {y(p[i]):.1f}" for p in pts) + '"/>'
         out += "".join(f'<circle class="{c}" cx={x(p[0]):.1f} cy={y(p[i]):.1f} r=4><title>{p[0]} people: {short(p[i])} tokens/s, {name}</title></circle>' for p in pts)
-        out += f'<text class="{c} end" x={w - 88} y={y(pts[-1][i]) + 1:.0f}>{name}</text><text x={w - 88} y={y(pts[-1][i]) + 19:.0f}>{short(pts[-1][i])}</text>'
-    ticks = "".join(f'<text x={x(v):.0f} y={h - 12} text-anchor=middle>{v}</text>' for v in (1, 10, 20, xm))
+        out += f'<text class="{c} end" x={w - 124} y={y(pts[-1][i]) + 1:.0f}>{name}</text><text x={w - 124} y={y(pts[-1][i]) + 21:.0f}>{short(pts[-1][i])}</text>'
+    ticks = "".join(f'<text x={x(v):.0f} y={h - 38} text-anchor=middle>{v}</text>' for v in (1, 10, 20, xm))
+    ticks += f"<text x=0 y=18>Tokens per second, for everyone together</text><text x={(w - 82) / 2:.0f} y={h - 8} text-anchor=middle>People asking at once</text>"
     return f'<svg class=curve viewBox="0 0 {w} {h}" role=img aria-label="Tokens per second of one line, from 1 to {xm} people">{grid}{ticks}{out}</svg>'
 
 
@@ -243,9 +244,9 @@ def relay(people: int, machines=6, steps=18) -> str:
         for t in range(steps):
             who = (t - m) % machines
             busy = t >= m and who < people
-            out += f'<rect class="{"me" if busy and not who else f"p{who % 3}" if busy else "off"}" x={t * 26 + 34} y={m * 26} width=23 height=23 rx=2 />'
-        out += f"<text x=0 y={m * 26 + 16}>{m + 1}</text>"
-    return f'<svg class=relay viewBox="0 0 {steps * 26 + 34} {machines * 26 + 22}" role=img aria-label="{people} people on a line of {machines} machines">{out}<text x=34 y={machines * 26 + 17}>time</text></svg>'
+            out += f'<rect class="{"me" if busy and not who else f"p{who % 3}" if busy else "off"}" x={t * 26 + 34} y={m * 26 + 26} width=23 height=23 rx=2 />'
+        out += f"<text x=0 y={m * 26 + 42}>{m + 1}</text>"
+    return f'<svg class=relay viewBox="0 0 {steps * 26 + 34} {machines * 26 + 50}" role=img aria-label="{people} people on a line of {machines} machines">{out}<text x=0 y=14>Machine</text><text x={steps * 26 + 31} y={machines * 26 + 44} text-anchor=end>Time, one step per column</text></svg>'
 
 
 def split(way: str) -> str:

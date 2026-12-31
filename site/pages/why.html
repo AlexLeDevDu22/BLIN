@@ -37,7 +37,7 @@ description: A giant AI model does not fit in a machine. Traditional: each one w
   <div><h2>The more people ask, the wider the gap</h2>
     <p class="lead">One line of 11 NVIDIA H200, and the same 11 machines each on its own.</p>
     <dl class="facts"><div><dt>for 1 person</dt><dd>× {{ f"{FIG['deepseek']['curve'][0][1] / FIG['deepseek']['curve'][0][2]:.1f}" }}</dd></div><div><dt>for 30 people</dt><dd>× {{ f"{FIG['deepseek']['curve'][-1][1] / FIG['deepseek']['curve'][-1][2]:.1f}" }}</dd></div></dl></div>
-  <div>{{ curve("deepseek") }}<p class="note">Tokens per second, for everyone together. People asking at once, from 1 to 30.</p></div>
+  <div>{{ curve("deepseek") }}<p class="note"><span class="tag">Calculated</span> DeepSeek V4 Pro.</p></div>
 </section>
 
 <section>

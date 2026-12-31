@@ -18,7 +18,7 @@ description: Extract, classify and check a hundred thousand documents with DeepS
 <section>
   <h2>More lines, less time</h2>
   <p class="lead">A document goes to any free line. Ten lines work on ten times more documents at once.</p>
-  {{ bars([("One line of eleven 96 GB cards", 78, "blue"), ("Ten lines", 8, "us")], "", text=lambda v: "over 3 days" if v > 24 else "8 hours").replace("class=bars", 'class="bars big"') }}
+  {{ bars([("One line of eleven 96 GB cards", 78, "blue"), ("Ten lines", 8, "us")], "Time to read 100,000 documents", text=lambda v: "over 3 days" if v > 24 else "8 hours").replace("class=bars", 'class="bars big"') }}
   <p class="note" style="margin-top:18px"><span class="tag">Calculated</span> The same 100,000 documents, on the network that we aim for. Today's test network reads about a page at a time, 1,024 tokens.</p>
 </section>
 

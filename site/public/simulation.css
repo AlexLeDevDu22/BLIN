@@ -25,6 +25,7 @@ fieldset { border: 0; padding: 0; min-width: 0; }
 #crowd::-webkit-slider-runnable-track { height: 100%; background: none; } #crowd::-moz-range-track { height: 100%; background: none; }
 #crowd::-webkit-slider-thumb { width: 44px; height: 100%; margin: 0; border-radius: 0; box-shadow: none; background: radial-gradient(circle 11px at 50% calc(100% - 26px), var(--ivory) 94%, transparent); }
 #crowd::-moz-range-thumb { width: 44px; height: 100%; border-radius: 0; box-shadow: none; background: radial-gradient(circle 11px at 50% calc(100% - 26px), var(--ivory) 94%, transparent); }
+.axis { margin: 0; font-size: 13px; color: var(--muted); } .plan .axis { margin: 0 0 6px; }
 #ticks { position: relative; height: 40px; margin: 8px -22px 0; } #ticks button { position: absolute; left: calc(22px + var(--at) * (100% - 44px)); transform: translateX(-50%); min-width: 44px; height: 40px; font: 14px/1 var(--mono); color: var(--muted); } #ticks button:hover { color: var(--ivory); } #ticks [aria-pressed="true"] { color: var(--gold); }
 .end { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 22px 48px; margin-top: clamp(16px, 3.2vh, 34px); } #kinds { flex: 0 1 470px; } .go { display: flex; flex-direction: column; align-items: end; gap: 14px; } #weight { font-size: 15px; color: var(--muted); } #go { padding: 16px 28px; font-size: 18px; }
 .name { display: block; padding: 0; margin-bottom: 4px; font-size: 14px; color: var(--muted); }

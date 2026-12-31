@@ -24,7 +24,7 @@ description: Agents that work overnight share a line of machines: while one wait
 <section>
   <h2>Made for long conversations</h2>
   <p class="lead">An agent sends its history again at every step. A line keeps what it has read, and only reads what is new.</p>
-  {{ bars([("Before", 2582, "blue"), ("With the conversation cache and eight other optimizations", 178, "us")], " ms", text=lambda v: f"{v:,}") }}
+  {{ bars([("Before", 2582, "blue"), ("With the conversation cache and eight other optimizations", 178, "us")], "Wait before the first word of the next answer, in milliseconds", " ms", text=lambda v: f"{v:,}") }}
   <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> First word of the next question of a conversation, on six simulated devices that run the real engine. <a href="/how-it-works/speed/">All the measures</a></p>
 </section>
 

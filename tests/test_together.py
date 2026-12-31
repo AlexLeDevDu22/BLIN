@@ -163,7 +163,9 @@ class World:
         while not (got := check()):
             if time.time() - t0 > timeout:
                 for f in sorted(self.out.glob("*.log")):
-                    print(f"---- {f.name}\n" + "\n".join([x for x in f.read_text().splitlines() if "audit passed" not in x][-25:]))
+                    said = f.read_text().splitlines()
+                    print(f"---- {f.name}\n" + "\n".join([x for x in said if "audit passed" not in x][-25:]))
+                    print("audits passed: " + (", ".join(" ".join(x.split()[i] for i in (0, 3)) for x in said if "audit passed" in x) or "none"))
                 raise AssertionError(f"{what}: nothing after {timeout:.0f} s")
             time.sleep(0.3)
         return got, time.time() - t0
@@ -184,7 +186,7 @@ def pay(w: World, names: list[str]):
         done = w.plan("ada")
         p = done and done["body"]["pay"]
         return p and len(p["due"]) == len(MINERS) and p["paid"] and p
-    p, took = w.until("the council says what each machine is owed", owed, 110)
+    p, took = w.until("the council says what each machine is owed", owed, 110 + 2 * TURN * EPOCH_S)  # a machine that no audit saw in a turn is paid in the next: on a slow computer, wait for it
     due = {m: p["due"][KEYS[m].ss58_address] for m in MINERS}
     print(f"ok    after a whole turn, {took:.0f} s here, the council says what each machine is owed: {due}", flush=True)
     assert max(due.values()) < LIE / 1000, "the liar was believed"

@@ -14,8 +14,8 @@ description: Kimi K3.1 Pro, DeepSeek V4 Pro, GLM 5.3 and DeepSeek V4.1 Flash, ea
 <section>
   <h2>A word wakes a small part of a giant</h2>
   <p class="lead">These models are mixtures of experts. A line must hold everything, but each word reads only a few percent of it. That is why several modest machines are enough to compute.</p>
-  {{ bars([(FIG[k]["name"], round(FIG[k]["read"] / (FIG[k]["experts"] + FIG[k]["rest"]) * 100, 1), "us") for k in ("kimi", "deepseek", "glm", "flash")], "%", top=12, text=lambda v: f"{v:g}") }}
-  <p class="note" style="margin-top:18px">Part of the weights in memory that one word reads. <a href="/how-it-works/model-types/">How it works</a></p>
+  {{ bars([(FIG[k]["name"], round(FIG[k]["read"] / (FIG[k]["experts"] + FIG[k]["rest"]) * 100, 1), "us") for k in ("kimi", "deepseek", "glm", "flash")], "Part of the weights in memory that one word reads, in %", "%", top=12, text=lambda v: f"{v:g}") }}
+  <p class="note" style="margin-top:18px"><span class="tag">Calculated</span> From the published files. <a href="/how-it-works/model-types/">How it works</a></p>
 </section>
 
 <section>
@@ -26,7 +26,7 @@ description: Kimi K3.1 Pro, DeepSeek V4 Pro, GLM 5.3 and DeepSeek V4.1 Flash, ea
 
 <section class="pair wideright">
   <div><h2>Kimi K3.1 Pro, on 14 NVIDIA B200</h2><p class="lead">2.78 trillion parameters. With 50 people on the line, it writes {{ short(FIG['kimi']['curve'][-1][1]) }} tokens per second. The same machines, each alone, write {{ short(FIG['kimi']['curve'][-1][2]) }}.</p><p class="note"><span class="tag">Calculated</span></p></div>
-  <div>{{ curve("kimi") }}<p class="note">Tokens per second, for everyone together. People asking at once, from 1 to 50.</p></div>
+  <div>{{ curve("kimi") }}</div>
 </section>
 
 <section>

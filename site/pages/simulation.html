@@ -17,6 +17,7 @@ with: /speed.js /giants.js /city.js /layers.js /chain.js
   </div>
   <div id="mass"><canvas aria-hidden="true"></canvas><input id="crowd" type="range" min="0" max="5" step="0.02" aria-label="People asking at once"></div>
   <div id="ticks" role="group" aria-label="Choose a crowd"></div>
+  <p class="axis">People asking at once</p>
   <div class="end">
     <fieldset id="kinds">
       <legend class="name">Who answers: lines of these machines</legend>
@@ -58,11 +59,11 @@ with: /speed.js /giants.js /city.js /layers.js /chain.js
   <p class="lead"></p>
   <div class="way" id="lone-way">
     <div class="who"><h3>Traditional</h3><p class="what"></p><dl></dl></div>
-    <div class="plan"><div class="spans"></div><canvas aria-hidden="true"></canvas><div class="clock"></div></div>
+    <div class="plan"><div class="spans"></div><canvas aria-hidden="true"></canvas><p class="axis">Its time, in % of each second</p><div class="clock"></div></div>
   </div>
   <div class="way" id="line-way">
     <div class="who"><h3>BLIN</h3><p class="what"></p><dl></dl></div>
-    <div class="plan"><div class="spans"></div><canvas aria-hidden="true"></canvas><div class="clock"></div></div>
+    <div class="plan"><div class="spans"></div><canvas aria-hidden="true"></canvas><p class="axis">The time of each machine, in % of each second</p><div class="clock"></div></div>
   </div>
   <p class="key"><i class="works"></i>Useful work<i class="waits"></i>Waiting for slow memory<i class="idle"></i>Nothing to do <span id="dots"></span></p>
   <div class="story">

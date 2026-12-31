@@ -20,10 +20,10 @@ description: Between two machines, the internet takes longer than the computing.
 
 <section>
   <h2>What each one brings</h2>
-  <p class="lead">Tokens per second, each step keeping those before it.</p>
+  <p class="lead">Each step keeps those before it.</p>
   <div class="ways two">
-    <div><h3 style="margin-bottom:14px">One person alone</h3>{{ bars([(n, v, "us" if i == 9 else "blue") for i, (n, v) in enumerate(steps(0))], "", text=lambda v: f"{v:g}") }}</div>
-    <div><h3 style="margin-bottom:14px">Every place taken</h3>{{ bars([(n, v, "us" if i == 9 else "blue") for i, (n, v) in enumerate(steps(1))], "", text=lambda v: f"{v:g}") }}</div>
+    <div><h3 style="margin-bottom:14px">One person alone</h3>{{ bars([(n, v, "us" if i == 9 else "blue") for i, (n, v) in enumerate(steps(0))], "Tokens per second, for this person", text=lambda v: f"{v:g}") }}</div>
+    <div><h3 style="margin-bottom:14px">Every place taken</h3>{{ bars([(n, v, "us" if i == 9 else "blue") for i, (n, v) in enumerate(steps(1))], "Tokens per second, for everyone together", text=lambda v: f"{v:g}") }}</div>
   </div>
   <p class="note" style="margin-top:22px"><span class="tag solid">Measured</span> Six simulated devices that run the real engine, ten questions, Qwen3.5 0.8B. <a href="{{ GITHUB }}/blob/main/docs/PERFORMANCE.md">Every figure</a></p>
 </section>
@@ -51,7 +51,7 @@ description: Between two machines, the internet takes longer than the computing.
 <section>
   <h2>For giants, the engine changed too</h2>
   <p class="lead">llama.cpp computes these models on one machine, for one person. Ours computes a few of their layers for a crowd.</p>
-  {{ bars([("Before", 230, "blue"), ("Now", 19, "us")], " ms", text=lambda v: f"{v}") }}
+  {{ bars([("Before", 230, "blue"), ("Now", 19, "us")], "Time to compute 8 conversations together, in milliseconds", " ms", text=lambda v: f"{v}") }}
   <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> 8 conversations out of 16, on two layers of DeepSeek V4 Flash at their true size. <a href="{{ GITHUB }}/blob/main/docs/OPTIMIZATIONS.md">The whole catalogue</a></p>
 </section>
 
