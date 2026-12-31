@@ -1,0 +1,59 @@
+title: Speed: nine optimizations, measured one by one
+description: Between two machines, the internet takes longer than the computing. Nine optimizations hide the wait: what each one does, and what it brings.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Nine ways to hide the distance</h1></div>
+    <div><p class="lead">Between two machines, the internet takes longer than the computing. We measured BLIN before the first optimization, then after each one, on the same six devices.</p></div>
+  </div>
+</section>
+
+<section>
+  <dl class="facts">
+    <div><dt>more words per second for one person</dt><dd>× 2.8</dd></div>
+    <div><dt>more for the whole network</dt><dd>× 2.6</dd></div>
+    <div><dt>sooner, the first word after a long question</dt><dd>× 4.7</dd></div>
+    <div><dt>sooner, the next answer of a conversation</dt><dd>× 14</dd></div>
+  </dl>
+</section>
+
+<section>
+  <h2>What each one brings</h2>
+  <p class="lead">Tokens per second, each step keeping those before it.</p>
+  <div class="ways two">
+    <div><h3 style="margin-bottom:14px">One person alone</h3>{{ bars([(n, v, "us" if i == 9 else "blue") for i, (n, v) in enumerate(steps(0))], "", text=lambda v: f"{v:g}") }}</div>
+    <div><h3 style="margin-bottom:14px">Every place taken</h3>{{ bars([(n, v, "us" if i == 9 else "blue") for i, (n, v) in enumerate(steps(1))], "", text=lambda v: f"{v:g}") }}</div>
+  </div>
+  <p class="note" style="margin-top:22px"><span class="tag solid">Measured</span> Six simulated devices that run the real engine, ten questions, Qwen3.5 0.8B. <a href="{{ GITHUB }}/blob/main/docs/PERFORMANCE.md">Every figure</a></p>
+</section>
+
+<section>
+  <h2>What each one does</h2>
+  <div class="ways">
+    <div><h3>Planner</h3><p>Gives each machine the layers that it computes in the same time as the others, and puts fast machines together.</p></div>
+    <div><h3>CPU kernels</h3><p>Our own matrix code for the small batches of this network: a token costs a small processor 14% less.</p></div>
+    <div><h3>Speculation</h3><p>The model guesses the next words, and the line checks them in one trip. A wrong guess costs a little time, never a wrong word.</p></div>
+    <div><h3>Prompt lookup</h3><p>When the text repeats itself, what came next last time is proposed. Correcting a file goes twice as fast.</p></div>
+    <div><h3>Adaptive drafts</h3><p>Before each trip, the number of guesses that pays best on this line, at this moment.</p></div>
+    <div><h3>8 bits on the wire</h3><p>The numbers sent between machines take half the bytes, for the same next word.</p></div>
+    <div><h3>Questions in pieces</h3><p>The second machine starts on the first piece while the first one reads the next.</p></div>
+    <div><h3>Continuous batching</h3><p>A machine computes together the words that wait for it, whoever they belong to.</p></div>
+    <div><h3>Conversation cache</h3><p>A line keeps what it has read. The next question only has its new words read.</p></div>
+  </div>
+</section>
+
+<section class="pair wideright">
+  <div><h2>One trip, several words</h2><p class="lead">A word crosses the whole line and waits for the network at each machine. With guesses, one trip brings back 2.6 words, 3.7 with a text that repeats itself.</p><p class="note"><span class="tag solid">Measured</span> Mean of the ten questions, on the virtual clock.</p></div>
+  <div>{{ slabs([5, 5, 5], step=9, gap=60, tall=90, deep=54, on=(1, 2, 3, 6, 7, 8, 11, 12, 13), word=True) }}</div>
+</section>
+
+<section>
+  <h2>For giants, the engine changed too</h2>
+  <p class="lead">llama.cpp computes these models on one machine, for one person. Ours computes a few of their layers for a crowd.</p>
+  {{ bars([("Before", 230, "blue"), ("Now", 19, "us")], " ms", text=lambda v: f"{v}") }}
+  <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> 8 conversations out of 16, on two layers of DeepSeek V4 Flash at their true size. <a href="{{ GITHUB }}/blob/main/docs/OPTIMIZATIONS.md">The whole catalogue</a></p>
+</section>
+
+<section class="end"><h2>How fast would your line be?</h2><p class="actions"><a class="button" href="/simulation/">Open the simulation</a></p></section>
+</main>

@@ -8,7 +8,7 @@ a part of it again, and pays only what has been checked. **2026 Bittensor Global
 | Minute | Open or run | What you see |
 |---|---|---|
 | 1 | [blin.garinio.com](https://blin.garinio.com), then [/simulation](https://blin.garinio.com/simulation/) | the idea, then **the same machines, the traditional way and with BLIN**: 8.7 times more words of DeepSeek V4 Pro for 10,000 people (calculated) |
-| 2 | [blin.garinio.com/network](https://blin.garinio.com/network) | the subnet now: words crossing the machines, audits, weights |
+| 2 | [How it works](https://blin.garinio.com/how-it-works/), then [the live network](https://blin.garinio.com/network) | the mechanism in pictures, then the subnet now: words crossing the machines, audits, weights |
 | 3 | [the tests](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml) | a real model cut in pieces, cheats, lying validators, on GitHub's computers, x86 and Arm, at every push |
 | 4 and 5 | `uv sync && scripts/build_engine.sh && uv run python scripts/verify.py` | real work of the testnet **computed again on your computer**, and the chain read without a key |
 

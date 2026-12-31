@@ -1,0 +1,53 @@
+title: How BLIN works
+description: From a question to its answer: a model cut by layers, a word that crosses a line of machines, a check that nobody sees coming, and a pay that follows the work.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>From a question to its answer</h1></div>
+    <div><p class="lead">DeepSeek V4 Pro has 61 layers and weighs 865 GB. Eleven machines hold it together. Follow one word across them, in yellow.</p></div>
+  </div>
+  {{ line("deepseek") }}
+</section>
+
+<section>
+  <h2>Five steps</h2>
+  <ol class="road">
+    <li><h3>Measured</h3><p>The validators time each new machine on real layers. What a machine says of itself can only make it look slower.</p></li>
+    <li><h3>Placed</h3><p>Every validator computes the same plan: as many layers as the machine can hold, and compute in the time its neighbours take. Two thirds of the stake sign it. <a href="/how-it-works/council/">No one in charge</a></p></li>
+    <li><h3>At work</h3><p>Your question enters by any validator. Each word crosses the line, while other words follow it. <a href="/how-it-works/splitting/">What travels</a></p></li>
+    <li><h3>Checked</h3><p>After the answer, a validator draws one layer of one machine and computes it again. <a href="/how-it-works/verification/">Catching cheaters</a></p></li>
+    <li><h3>Paid</h3><p>Layers held, times words written, once a check has passed. Validators write it on Bittensor, and the chain pays. <a href="/how-it-works/rewards/">Rewards</a></p></li>
+  </ol>
+</section>
+
+<section>
+  <h2>Who does what</h2>
+  <div class="ways level">
+    <div><svg viewBox="0 0 240 110" aria-hidden="true"><g fill="none" stroke="#33415A" stroke-width="2"><path d="M40 55H200M40 20L200 90M40 90L200 20"/></g><g fill="#C9D3E3"><circle cx="40" cy="20" r="9"/><circle cx="40" cy="55" r="9"/><circle cx="40" cy="90" r="9"/></g><g fill="#F0DC4E"><circle cx="200" cy="20" r="9"/><circle cx="200" cy="55" r="9"/><circle cx="200" cy="90" r="9"/></g></svg><h3>Users</h3><p>Ask any validator, in the format of OpenAI's API. If one stops, another answers.</p></div>
+    <div>{{ slabs([4, 5, 4], step=8, gap=26, tall=54, deep=34, on=(1, 6, 11), word=True) }}<h3>Miners</h3><p>Lend a machine and hold a few layers. They open the connection themselves: no port, no public address.</p></div>
+    <div>{{ slabs([11], step=13, tall=48, deep=34, out=7) }}<h3>Validators</h3><p>Measure, plan together, check the work and write the pay. All of them do the same job.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>When something breaks</h2>
+  <div class="ways">
+    <div><h3>A machine leaves</h3><p>The answer goes on from its last word, on another line. A machine without work takes the layers of the one that left, and nobody else moves.</p></div>
+    <div><h3>A machine freezes</h3><p>It is left after 5 seconds of silence. It may come back within 5 minutes and take its place again.</p></div>
+    <div><h3>A validator stops</h3><p>Machines are connected to all of them. The answers of the others go on.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Go deeper</h2>
+  <ul class="list">
+    <li><a href="/how-it-works/splitting/"><h3>Cutting a model</h3><p>Why by layers, where the cut falls, and the few kilobytes that travel.</p><span>6 to 67 KB a word</span></a></li>
+    <li><a href="/how-it-works/model-types/"><h3>Kinds of models</h3><p>Dense, mixture of experts, state space: how each one is shared.</p><span>143 architectures</span></a></li>
+    <li><a href="/how-it-works/verification/"><h3>Catching cheaters</h3><p>One layer, drawn after the work, computed again.</p><span>56 attacks tested</span></a></li>
+    <li><a href="/how-it-works/council/"><h3>No one in charge</h3><p>The same plan in every validator, signed by two thirds of the stake.</p><span>64 validators, 21 lying</span></a></li>
+    <li><a href="/how-it-works/speed/"><h3>Speed</h3><p>Nine optimizations, and what each one brings.</p><span>2.8 times faster</span></a></li>
+    <li><a href="/how-it-works/rewards/"><h3>Rewards</h3><p>What is paid, when, and why copying does not pay.</p><span>layers × words</span></a></li>
+  </ul>
+</section>
+</main>

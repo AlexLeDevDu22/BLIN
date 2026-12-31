@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catching cheaters | BLIN</title>
+<meta name="description" content="A validator draws one layer after the work and computes it again. Try each way to cheat, and see what the check sees.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="Catching cheaters | BLIN">
+<meta property="og:description" content="A validator draws one layer after the work and computes it again. Try each way to cheat, and see what the check sees.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/how-it-works/verification/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/how-it-works/verification/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false class=here>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/" class=here aria-current=page><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/">Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Nobody knows which layer will be checked</h1></div>
+    <div><p class="lead">You cannot trust a stranger's machine. You can compute a small part of its work again, chosen after it is done, and pay only if the numbers match.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Try to cheat</h2>
+  <p class="lead">Choose what a machine does, and see how far its numbers are from the right ones.</p>
+  <div class="panel">
+    <div id="cheats" role="group" aria-label="What the machine does">
+      <button aria-pressed="true" data-off="3" data-limit="8" data-end="Paid." data-say="Two different chips never round alike. The worst honest machine is 3% off, far below the limit.">Honest, on another chip</button>
+      <button aria-pressed="false" data-off="79" data-limit="8" data-end="Banned." data-say="A skipped layer leaves the numbers as they came in. They are 79% off.">Skips its layers</button>
+      <button aria-pressed="false" data-off="1700" data-limit="8" data-end="Banned." data-say="Made-up numbers are nowhere near.">Sends noise</button>
+      <button aria-pressed="false" data-off="1.6" data-limit="0.25" data-end="Banned." data-say="Here the check looks at the error that all the words share. Lighter weights push every word the same way, a chip does not.">Uses 4-bit weights</button>
+      <button aria-pressed="false" data-off="0.33" data-limit="0.25" data-end="In doubt, then banned." data-say="The smallest cheat we know. A doubt is never paid, and the second one in a row is a failure.">Uses 6-bit weights</button>
+    </div>
+    <div class="gauge" aria-hidden="true"><i id="limit" style="left:48.4%"><span>limit 8%</span></i><i id="needle" class="good" style="left:41.3%"><span>3% off</span></i></div>
+    <p id="verdict" class="good" aria-live="polite"><b>Paid.</b>Two different chips never round alike. The worst honest machine is 3% off, far below the limit.</p>
+  </div>
+  <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> On 28,500 calls and 60 questions, with real weights. The scale is logarithmic.</p>
+</section>
+
+<section>
+  <h2>How a check goes</h2>
+  <ol class="road">
+    <li><h3>The machine commits</h3><p>With each answer, it tells a digest of the numbers it had between its layers. It can no longer change them.</p></li>
+    <li><h3>The validator draws</h3><p>One request among all the work since the last check, then one layer. The machine learns which one only now.</p></li>
+    <li><h3>The layer is computed again</h3><p>On the validator's own processor. For a machine with 30 layers of DeepSeek V4 Pro, that is 14 GB to read instead of 425.</p></li>
+    <li><h3>Paid, or banned</h3><p>If it matches, the pay that was waiting is released. If not, the machine loses it all, and is banned for twice as long at each failure.</p></li>
+  </ol>
+</section>
+
+<section class="pair wideright">
+  <div><h2>Honest work pays best</h2><p class="lead">One day of each strategy, next to an honest machine of the same speed.</p><p class="note"><span class="tag">Simulated</span> On the validator's own code, with the chances measured on real weights. What we do not know counts for the cheater.</p></div>
+  <div><dl class=bars><div class="us"><dt>Honest</dt><dd><i style="width:100.0%"></i><b>100%</b></dd></div><div class="blue"><dt>Lighter weights</dt><dd><i style="width:0.4%"></i><b>0%</b></dd></div><div class="blue"><dt>Leaves out one layer in ten</dt><dd><i style="width:3.0%"></i><b>3%</b></dd></div><div class="blue"><dt>Makes up one answer in ten</dt><dd><i style="width:3.0%"></i><b>3%</b></dd></div><div class="blue"><dt>Makes up one answer in a hundred</dt><dd><i style="width:31.0%"></i><b>31%</b></dd></div><div class="blue"><dt>6-bit weights, for users only</dt><dd><i style="width:57.0%"></i><b>57%</b></dd></div></dl></div>
+</section>
+
+<section>
+  <h2>On the testnet</h2>
+  <dl class="facts">
+    <div><dt>checks in 75 hours</dt><dd>26,051</dd></div>
+    <div><dt>honest machine accused</dt><dd>None</dd></div>
+    <div><dt>checks done a second time by two other validators, the same verdict each time</dt><dd>3,689</dd></div>
+    <div><dt>attacks written down, each with a defence and an automatic test</dt><dd>56</dd></div>
+  </dl>
+</section>
+
+<section>
+  <h2>A few of the 56 attacks</h2>
+  <div class="ways">
+    <div><h3>Come back with a new name</h3><p>A new key works without pay until it passes three checks in a row.</p></div>
+    <div><h3>Keep the right weights to show</h3><p>What it computes again no longer matches the digest told while it served.</p></div>
+    <div><h3>Help a neighbour cheat</h3><p>Each machine is checked alone, on the numbers that the validator saw.</p></div>
+    <div><h3>Split one machine in two</h3><p>Pay is linear: two halves earn 21 to 58% less than one whole.</p></div>
+    <div><h3>Claim memory it does not have</h3><p>Its layers fail to load, and it earns nothing.</p></div>
+    <div><h3>Get an honest machine banned</h3><p>Two small errors in a row count on a validator's own questions only.</p></div>
+  </div>
+  <p style="margin-top:36px"><a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/INCENTIVE.md#6-attacks-and-defenses">The whole list, with its tests</a></p>
+</section>
+
+<section class="end"><h2>Do not believe us: compute it again</h2><p class="actions"><a class="button" href="/docs/verify/">Check our work</a><a class="button quiet" href="/how-it-works/council/">And who checks the validators?</a></p></section>
+</main>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

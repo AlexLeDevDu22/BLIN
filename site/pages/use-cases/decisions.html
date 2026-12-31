@@ -1,0 +1,47 @@
+title: Decisions: route, score and moderate in one pass
+description: Ask a question whose answer is a choice. The model reads the text once and says how likely each option is: nothing to write, nothing to parse.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Ask for a decision, not for a text</h1></div>
+    <div><p class="lead">Which team? How urgent? Is this allowed? The model reads once and gives a probability for each option. Nothing to write, nothing to parse.</p>
+      <p class="actions"><a class="button" href="/docs/api/decisions/">Read the API</a></p></div>
+  </div>
+</section>
+
+<section class="pair start">
+  <div>{{ code(curl=DECIDE) }}</div>
+  <div><h2>One trip through the line</h2>
+    {{ bars([("shipping", .729, "us"), ("billing", .252, "blue"), ("sales", .019, "blue")], "", top=1, text=lambda v: f"{v:.0%}") }}
+    <p class="note"><span class="tag solid">Measured</span> A real answer of the network, from the small model that is awake.</p></div>
+</section>
+
+<section>
+  <h2>Three kinds of questions</h2>
+  <div class="ways">
+    <div><h3>choice</h3><p>Two to ten named options. For a route, a category, a language.</p></div>
+    <div><h3>score</h3><p>A list of levels, from low to high. For an urgency, a quality, a risk.</p></div>
+    <div><h3>noul</h3><p>One number between 0 and 1. For a yes or a no.</p></div>
+  </div>
+  <p class="note" style="margin-top:32px">Up to eight questions about the same text in one request.</p>
+</section>
+
+<section>
+  <h2>Why it suits a network</h2>
+  <p class="lead">To write a word, a line must be crossed once. To write a paragraph, a hundred times. A decision crosses it once in all, and distance matters little.</p>
+  {{ bars([("A decision", 1, "us"), ("An answer of 100 words", 100, "blue")], "", text=lambda v: f"{v} pass" + ("es" if v > 1 else "")) }}
+  <p class="note" style="margin-top:18px">Passes through the line, without the words that it guesses ahead.</p>
+</section>
+
+<section>
+  <h2>What people decide with it</h2>
+  <div class="ways">
+    <div><h3>Support</h3><p>Send each message to the right team, with its urgency.</p></div>
+    <div><h3>Moderation</h3><p>Give each comment a risk, and let people read the doubtful ones only.</p></div>
+    <div><h3>Data</h3><p>Label a million lines with probabilities instead of guesses.</p></div>
+  </div>
+</section>
+
+<section class="end"><h2>Try it from your terminal</h2><p class="actions"><a class="button" href="/docs/api/decisions/">Copy the example</a></p></section>
+</main>

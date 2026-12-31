@@ -1,0 +1,73 @@
+title: Why BLIN: the same machines answer far more people
+description: A giant AI model does not fit in a machine. Traditional: each one waits for slow memory. BLIN: they share the model, and every machine stays at work. The comparison, step by step.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>A giant model should not wait for memory</h1></div>
+    <div><p class="lead">The best open models have outgrown the machines that people own. BLIN changes how they run: machines stop carrying the whole model, and start sharing it.</p>
+      <p class="actions"><a class="button" href="/simulation/#deepseek,10000">Compare it yourself</a></p></div>
+  </div>
+</section>
+
+<section>
+  <h2>One card cannot hold a giant</h2>
+  <p class="lead">DeepSeek V4 Pro weighs 865 GB. Each square is 10 GB of it, and blue squares are in fast memory.</p>
+  {{ memory("deepseek") }}
+</section>
+
+<section class="pair start">
+  <div><h2>So a machine alone spends its time waiting</h2><p class="lead">One second of an NVIDIA H200, for 10,000 people on the same number of machines.</p>
+    <p class="keys"><span><i class="works"></i>computes</span><span><i class="waits"></i>waits for slow memory</span><span><i class="idle"></i>waits for its turn</span></p></div>
+  <div>
+    <h3>Traditional: {{ round(FIG['deepseek']['time']['alone']['works'] * 100) }}% at work</h3>
+    {{ hundred((round(FIG['deepseek']['time']['alone']['works'] * 100), "works"), (100 - round(FIG['deepseek']['time']['alone']['works'] * 100), "waits")) }}
+    <h3 style="margin-top:36px">BLIN: {{ round(FIG['deepseek']['time']['ours']['works'] * 100) }}% at work</h3>
+    {{ hundred((round(FIG['deepseek']['time']['ours']['works'] * 100), "works"), (100 - round(FIG['deepseek']['time']['ours']['works'] * 100), "idle")) }}
+  </div>
+</section>
+
+<section>
+  <h2>A line works for many people at once</h2>
+  <p class="lead">It is an assembly line. Each row is a machine, each column a moment. While one machine works on your word, the others work on the words of other people.</p>
+  <div class="ways two"><div>{{ relay(1) }}<h3>One person</h3><p>Five machines of six have nothing to do.</p></div><div>{{ relay(6) }}<h3>Six people</h3><p>Every machine works. The router fills a line only while each person keeps 80% of the speed of someone alone.</p></div></div>
+</section>
+
+<section class="pair wideright">
+  <div><h2>The more people ask, the wider the gap</h2>
+    <p class="lead">One line of 11 NVIDIA H200, and the same 11 machines each on its own.</p>
+    <dl class="facts"><div><dt>for 1 person</dt><dd>× {{ f"{FIG['deepseek']['curve'][0][1] / FIG['deepseek']['curve'][0][2]:.1f}" }}</dd></div><div><dt>for 30 people</dt><dd>× {{ f"{FIG['deepseek']['curve'][-1][1] / FIG['deepseek']['curve'][-1][2]:.1f}" }}</dd></div></dl></div>
+  <div>{{ curve("deepseek") }}<p class="note">Tokens per second, for everyone together. People asking at once, from 1 to 30.</p></div>
+</section>
+
+<section>
+  <h2>10,000 people, model by model</h2>
+  <p class="lead">Each model gets the machines that suit it. Both columns use the same machines, in the same number.</p>
+  {{ table("kimi", "deepseek", "glm", "flash", "qwen", "mistral", "small", "q122", "oss", "q35") }}
+  <p class="note" style="margin-top:22px"><span class="tag">Calculated</span> From the published size of each model and the memory speed of each machine. Traditional means that every machine runs the whole model alone, with what does not fit in the ordinary memory of its computer. <a href="{{ GITHUB }}/blob/main/docs/SIMULATION.md">How we count</a></p>
+</section>
+
+<section>
+  <h2>And it grows without slowing down</h2>
+  <p class="lead">Nothing in BLIN gets heavier with the size of the network. It is cut into regions of 500 machines at most, and lines are made of neighbours. More machines means closer neighbours.</p>
+  <dl class="facts">
+    <div><dt>large machines on the Earth</dt><dd>100,000</dd></div>
+    <div><dt>copies of DeepSeek V4 Pro awake</dt><dd>20,190</dd></div>
+    <div><dt>people answered at once</dt><dd>403,000</dd></div>
+    <div><dt>tokens a day</dt><dd>76.7 billion</dd></div>
+  </dl>
+  <p class="note" style="margin-top:28px"><span class="tag">Simulated</span> With BLIN's own planner, and passes that take the time measured on layers at their true size. <a href="{{ GITHUB }}/blob/main/docs/GIANTS.md">The method</a></p>
+</section>
+
+<section>
+  <h2>What this changes</h2>
+  <div class="ways">
+    <div><h3>For those who use AI</h3><p>A trillion-parameter model behind one address, for many people at once, without buying the eleven cards that hold it.</p></div>
+    <div><h3>For those who own machines</h3><p>A card too small for a giant now has a place in one. It is paid for each layer it computes.</p></div>
+    <div><h3>For open models</h3><p>A model stays online for as long as people use it. No single company decides when it leaves.</p></div>
+  </div>
+  <p class="note" style="margin-top:36px">If a model fits in one card, run it on that card. BLIN begins where one machine ends.</p>
+</section>
+
+<section class="end"><h2>Choose a model, a crowd and the machines</h2><p class="actions"><a class="button" href="/simulation/">Open the simulation</a><a class="button quiet" href="/how-it-works/">How it works</a></p></section>
+</main>

@@ -1,0 +1,39 @@
+title: Medium models: 100 to 450 billion parameters
+description: Qwen3.5 397B, DeepSeek V4 Flash, gpt-oss 120B: strong open models on lines of the graphics cards that people already own.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Strong models, on cards people own</h1></div>
+    <div><p class="lead">An RTX 4090 holds less than a tenth of Qwen3.5 397B. Fifteen of them hold it all, and answer 52 people at once.</p>
+      <p class="actions"><a class="button" href="/simulation/#qwen,10000">Simulate one</a><a class="button quiet" href="/use-cases/hardware/">Lend your card</a></p></div>
+  </div>
+  {{ line("qwen", "small", "q122", "oss", "mistral") }}
+</section>
+
+<section>
+  <h2>What 10,000 people get</h2>
+  {{ table("qwen", "mistral", "small", "q122", "oss") }}
+  <p class="note" style="margin-top:22px"><span class="tag">Calculated</span> Same machines in both columns. Traditional means that each runs the whole model alone.</p>
+</section>
+
+<section>
+  <h2>Qwen3.5 397B, to scale</h2>
+  <p class="lead">Each square is 10 GB. Blue squares are in the fast memory of an RTX 4090.</p>
+  {{ memory("qwen") }}
+</section>
+
+<section class="pair">
+  <div><h2>It has answered, from 14 small computers</h2>
+    <p class="lead">DeepSeek V4 Flash has 291 billion parameters. We cut its real weights across 14 of GitHub's computers, 16 GB each, linked by the internet only.</p>
+    <p class="actions"><a class="button quiet" href="https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143">Read the run</a></p></div>
+  <div>{{ slabs([3] * 14, step=6, gap=12, tall=60, deep=30, on=(1, 10, 19, 28, 37)) }}<p class="note">43 layers, 14 machines. None could hold a fifth of the model.</p></div>
+</section>
+
+<section>
+  <h2>New models arrive ready</h2>
+  <p class="lead">Mistral 5 brought a new architecture: three versions of each word travel side by side. BLIN cut it twelve days after its release, with three lines of code. Its license asks for an agreement with Mistral AI before anyone sells access: on our side, it is ready.</p>
+</section>
+
+<section class="end"><h2>What a card earns here</h2><p class="actions"><a class="button" href="/use-cases/hardware/">See the figures</a><a class="button quiet" href="/models/giant/">Go larger</a></p></section>
+</main>

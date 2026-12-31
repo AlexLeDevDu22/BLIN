@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.giants import giants  # noqa: E402
 
 SITE = ROOT / "site/public"
-PAGE = (SITE / "index.html").read_text().replace("&nbsp;", " ")
+PAGE = (SITE / "story/index.html").read_text().replace("&nbsp;", " ")
 GIANTS = (ROOT / "docs/GIANTS.md").read_text()
 MEASURES = re.sub(" +", " ", (ROOT / "docs/MEASURES.md").read_text())  # an editor may align the columns of the tables
 WORLD = json.loads((ROOT / "docs/perf/world.json").read_text())
@@ -66,7 +66,7 @@ def test_page():
         assert said in PAGE, said
     for kind, n in FITS.items():
         assert re.search(rf'data-add="{kind}"><b>[^<]+</b><span>\+{n} layers?<', PAGE), (kind, n)
-    pages, shared = [re.findall(r'\bid="([^"]+)"', p.read_text()) for p in (SITE / "index.html", SITE / "simulation/index.html")], (SITE / "style.css").read_text()
+    pages, shared = [re.findall(r'\bid="([^"]+)"', p.read_text()) for p in (SITE / "story/index.html", SITE / "simulation/index.html")], (SITE / "style.css").read_text()
     assert all(len(set(ids)) == len(ids) for ids in pages)
     assert not [i for i in pages[1] if i not in pages[0] and f"#{i} " in shared] and "#city" not in shared, "both pages read style.css"
     command = re.search(r'id="command"[^>]*>([^<]+)<', PAGE)[1]
@@ -76,8 +76,8 @@ def test_page():
     assert "| Audits | 24,158 |" in MEASURES and "69 hours without a stop</dt><dd>24,158</dd>" in PAGE
     game = (SITE / "break.js").read_text()
     assert "Banned, and paid nothing. On our testnet: 25 seconds." in game and "The answer goes on. On our testnet: 12 seconds." in game
-    for name in re.findall(r'(?:from |href=)"(?:\./)?([a-z]+\.js)"', PAGE + (SITE / "site.js").read_text()):
-        assert (SITE / name).exists() and f'href="{name}"' in PAGE, f"{name} is not loaded with the page"
+    for name in re.findall(r'(?:from |href=)"\.?/([a-z]+\.js)"', PAGE + (SITE / "site.js").read_text()):
+        assert (SITE / name).exists() and f'href="/{name}"' in PAGE, f"{name} is not loaded with the page"
 
 
 def test_game():
@@ -217,7 +217,7 @@ def test_simulation():
             if r["k"] == "deepseek":
                 assert f"for 10,000 people at once on {ai}, {net['lines']} lines of {line} write {all_} tokens per second in all" in guide
                 assert f"For 10,000 people who ask {ai} at once, {net['lines']} lines of {line} would write {all_} tokens" in (ROOT / "docs/PROPOSAL.md").read_text()
-    home = (SITE / "index.html").read_text()
+    home = PAGE
     for g in SPEED["gap"]:  # the same machines on one line, without BLIN and with it, and more and more people
         ours, own, more = *(f"{v:.0f}" if v >= 100 else f"{v:.1f}" for v in (g["with"], g["alone"])), f"{g['with'] / g['alone']:.1f}"
         assert f"| {g['people']} | {own} | {ours} | × {more} |" in doc, g
@@ -230,7 +230,8 @@ def test_simulation():
     assert f"computes {alone['works'] * 100:.0f} % of the time and waits for the ordinary memory the other {alone['waits'] * 100:.0f} %" in doc and f"computes {ours['works'] * 100:.0f} % of the time" in doc
     assert f"**waits {alone['waits'] * 100:.0f} % of the time**" in readme
     assert all(abs(sum(side.values()) - 1) < 1e-9 and min(side.values()) >= 0 for x in SPEED["router"] for side in x["time"].values())
-    assert not re.search(r"without BLIN", home + (SITE / "simulation/index.html").read_text(), re.I)  # it is "traditional", and "BLIN"
+    front = (SITE / "index.html").read_text()  # the first page takes its figures from speed.js itself (site/build.py)
+    assert f"<h2>Same machines. {r['net']['total'] / r['alone']:.1f} times more.</h2>" in front and all(f"<b>{float(f'{v:.3g}'):,.0f} tokens/s</b>" in front for v in (r["alone"], r["net"]["total"]))
     timed = json.loads((ROOT / "blin/calibration/moe.json").read_text())["layer_ms"]
     assert all(abs(SPEED["m5"][n] / ms - 1) < 0.25 for n, ms in timed.items() if n != "1") and f"| {timed['1']:.1f} ms | {SPEED['m5']['1']:.1f} ms |" in doc
     t4 = json.loads((ROOT / "evidence/nvidia-t4-2026-12-30/layer-times.json").read_text())["layer_ms"]
@@ -238,6 +239,33 @@ def test_simulation():
     assert f"| 17.8 tokens/s | {SPEED['lampas']:.0f} |" in doc and f"| 30 tokens/s | {SPEED['shard']:.0f} |" in doc
     page = (SITE / "simulation/index.html").read_text()
     assert "Calculated, not measured: no AI runs on this page." in page and 'href="/speed.js"' in page and 'href="/giants.js"' in page
+
+
+def test_pages():
+    """All pages come from site/pages, their links lead somewhere, and what they say by hand is what the documents and the programs say."""
+    subprocess.run([sys.executable, ROOT / "site/build.py", "--check"], check=True)
+    pages = {"/" + p.relative_to(SITE).as_posix().removesuffix("index.html"): p.read_text() for p in SITE.rglob("*.html")}
+    ids = {url: re.findall(r'\bid="?([\w-]+)', text) for url, text in pages.items()}
+    for url, text in pages.items():
+        assert len(ids[url]) == len(set(ids[url])) and text.count("<h1") == 1 and "{{" not in text and not re.search("without BLIN", text, re.I), url  # it is "traditional", and "BLIN"
+        for link in re.findall(r'(?:href|src)="([^"]+)"', text):
+            path, _, part = link.partition("#")
+            if ours := re.match(r"https://github.com/AlexLeDevDu22/BLIN/(?:blob|tree)/main/(.+)", path):
+                assert (ROOT / ours[1]).exists(), (url, link)
+            elif not path.startswith("http") and path not in ("/network", "/blin.mp4"):  # the validator's own page, and a film that is not in git
+                assert (path or url) in pages or (SITE / path[1:]).is_file(), (url, link)
+                assert not part or (path or url) == "/simulation/" or part in ids[path or url], (url, link)
+    docs = "".join(p.read_text() for p in [*(ROOT / "docs").glob("*.md"), ROOT / "README.md", ROOT / "blin/api.py"])
+    for p in {*(ROOT / "site/pages").rglob("*.*")} - {ROOT / "site/pages/story.html"}:  # test_page counts the story
+        said = set(re.findall(r"\b\d{1,3}(?:,\d{3})+\b", p.read_text())) - {"14,000", "9,000", "5,000", "3,000"}  # an example
+        assert not (lost := [n for n in said if n not in docs and n.replace(",", "_") not in docs and str(int(n.replace(",", ""))) not in docs]), (p.name, lost)
+    api = (ROOT / "blin/api.py").read_text()
+    for name, value in {"AT_ONCE": "at the same time | 8 |", "TOKENS, TOKENS_S": "given back | 50 per second"}.items():
+        assert value in (ROOT / "site/pages/docs/api/errors.md").read_text() and re.search(rf"^{name} = .*\b{value.split(' | ')[1].split()[0]}\b", api, re.M), name
+    for page, program in (("cli", "client"), ("validator", "validator"), ("cards", "miner")):  # the manual knows the options of the program
+        known = set(re.findall(r'add_argument\("(--[a-z-]+)"', (ROOT / f"blin/{program}.py").read_text())) | {"--help"}
+        shown = set(re.findall(r"^\| `(?:-h`, `)?(--[a-z-]+)", (ROOT / f"site/pages/docs/{page}.md").read_text(), re.M))
+        assert shown <= known and (page != "cli" or shown == known), (page, shown ^ known)
 
 
 def test_giants_doc():
@@ -262,6 +290,6 @@ def test_giants_doc():
 
 
 if __name__ == "__main__":
-    for test in (test_model, test_page, test_simulation, test_game, test_steps, test_place, test_land, test_giants_doc):
+    for test in (test_model, test_page, test_pages, test_simulation, test_game, test_steps, test_place, test_land, test_giants_doc):
         test()
         print("ok", test.__name__)

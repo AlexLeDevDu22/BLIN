@@ -175,7 +175,7 @@ as the links of a line, 5 to 8 times more than as a single machine for the giant
 | `scripts/bench.py` | the same measures on a virtual clock: the real router, devices that take the measured times |
 | `scripts/scale.py`, `scripts/cities.txt` | a region of machines that serve a giant on the virtual clock, and the whole Earth |
 | `scripts/giants.py`, `scripts/giants.json` | the giants at their true size, from the header of their files: what each layer weighs, reads and passes on |
-| `site/` | the website: `giants.js` is the cost model of the giant models ([GIANTS.md](GIANTS.md)), `world.js` the 3D world, `site.js` the page |
+| `site/` | the website: `build.py` makes `public/` from `pages/`, with the figures of these documents and of the cost models (`giants.js`, [GIANTS.md](GIANTS.md); `speed.js`, [SIMULATION.md](SIMULATION.md)) |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, faithfulness of the weights) |
 | `tests/test_audit.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
 | `tests/test_one_layer.py` | audits of a single layer, with the validator's own code and two real machines: those that keep the right weights to show their work are caught as well |

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speed: nine optimizations, measured one by one | BLIN</title>
+<meta name="description" content="Between two machines, the internet takes longer than the computing. Nine optimizations hide the wait: what each one does, and what it brings.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="Speed: nine optimizations, measured one by one | BLIN">
+<meta property="og:description" content="Between two machines, the internet takes longer than the computing. Nine optimizations hide the wait: what each one does, and what it brings.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/how-it-works/speed/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/how-it-works/speed/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false class=here>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/" class=here aria-current=page><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/">Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Nine ways to hide the distance</h1></div>
+    <div><p class="lead">Between two machines, the internet takes longer than the computing. We measured BLIN before the first optimization, then after each one, on the same six devices.</p></div>
+  </div>
+</section>
+
+<section>
+  <dl class="facts">
+    <div><dt>more words per second for one person</dt><dd>× 2.8</dd></div>
+    <div><dt>more for the whole network</dt><dd>× 2.6</dd></div>
+    <div><dt>sooner, the first word after a long question</dt><dd>× 4.7</dd></div>
+    <div><dt>sooner, the next answer of a conversation</dt><dd>× 14</dd></div>
+  </dl>
+</section>
+
+<section>
+  <h2>What each one brings</h2>
+  <p class="lead">Tokens per second, each step keeping those before it.</p>
+  <div class="ways two">
+    <div><h3 style="margin-bottom:14px">One person alone</h3><dl class=bars><div class="blue"><dt>Start</dt><dd><i style="width:35.2%"></i><b>9.5</b></dd></div><div class="blue"><dt>Planner</dt><dd><i style="width:53.0%"></i><b>14.3</b></dd></div><div class="blue"><dt>CPU kernels</dt><dd><i style="width:53.0%"></i><b>14.3</b></dd></div><div class="blue"><dt>MTP speculation</dt><dd><i style="width:92.2%"></i><b>24.9</b></dd></div><div class="blue"><dt>Prompt lookup</dt><dd><i style="width:95.2%"></i><b>25.7</b></dd></div><div class="blue"><dt>Adaptive draft length</dt><dd><i style="width:99.3%"></i><b>26.8</b></dd></div><div class="blue"><dt>int8 on the wire</dt><dd><i style="width:100.0%"></i><b>27</b></dd></div><div class="blue"><dt>Chunked prefill</dt><dd><i style="width:100.0%"></i><b>27</b></dd></div><div class="blue"><dt>Continuous batching</dt><dd><i style="width:100.0%"></i><b>27</b></dd></div><div class="us"><dt>Conversation cache</dt><dd><i style="width:100.0%"></i><b>27</b></dd></div></dl></div>
+    <div><h3 style="margin-bottom:14px">Every place taken</h3><dl class=bars><div class="blue"><dt>Start</dt><dd><i style="width:37.3%"></i><b>56</b></dd></div><div class="blue"><dt>Planner</dt><dd><i style="width:48.0%"></i><b>72</b></dd></div><div class="blue"><dt>CPU kernels</dt><dd><i style="width:47.3%"></i><b>71</b></dd></div><div class="blue"><dt>MTP speculation</dt><dd><i style="width:56.7%"></i><b>85</b></dd></div><div class="blue"><dt>Prompt lookup</dt><dd><i style="width:62.0%"></i><b>93</b></dd></div><div class="blue"><dt>Adaptive draft length</dt><dd><i style="width:58.7%"></i><b>88</b></dd></div><div class="blue"><dt>int8 on the wire</dt><dd><i style="width:60.0%"></i><b>90</b></dd></div><div class="blue"><dt>Chunked prefill</dt><dd><i style="width:65.3%"></i><b>98</b></dd></div><div class="blue"><dt>Continuous batching</dt><dd><i style="width:100.0%"></i><b>150</b></dd></div><div class="us"><dt>Conversation cache</dt><dd><i style="width:98.0%"></i><b>147</b></dd></div></dl></div>
+  </div>
+  <p class="note" style="margin-top:22px"><span class="tag solid">Measured</span> Six simulated devices that run the real engine, ten questions, Qwen3.5 0.8B. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/PERFORMANCE.md">Every figure</a></p>
+</section>
+
+<section>
+  <h2>What each one does</h2>
+  <div class="ways">
+    <div><h3>Planner</h3><p>Gives each machine the layers that it computes in the same time as the others, and puts fast machines together.</p></div>
+    <div><h3>CPU kernels</h3><p>Our own matrix code for the small batches of this network: a token costs a small processor 14% less.</p></div>
+    <div><h3>Speculation</h3><p>The model guesses the next words, and the line checks them in one trip. A wrong guess costs a little time, never a wrong word.</p></div>
+    <div><h3>Prompt lookup</h3><p>When the text repeats itself, what came next last time is proposed. Correcting a file goes twice as fast.</p></div>
+    <div><h3>Adaptive drafts</h3><p>Before each trip, the number of guesses that pays best on this line, at this moment.</p></div>
+    <div><h3>8 bits on the wire</h3><p>The numbers sent between machines take half the bytes, for the same next word.</p></div>
+    <div><h3>Questions in pieces</h3><p>The second machine starts on the first piece while the first one reads the next.</p></div>
+    <div><h3>Continuous batching</h3><p>A machine computes together the words that wait for it, whoever they belong to.</p></div>
+    <div><h3>Conversation cache</h3><p>A line keeps what it has read. The next question only has its new words read.</p></div>
+  </div>
+</section>
+
+<section class="pair wideright">
+  <div><h2>One trip, several words</h2><p class="lead">A word crosses the whole line and waits for the network at each machine. With guesses, one trip brings back 2.6 words, 3.7 with a text that repeats itself.</p><p class="note"><span class="tag solid">Measured</span> Mean of the ten questions, on the virtual clock.</p></div>
+  <div><svg class=slabs viewBox="0 0 325 152" aria-hidden=true><g class="s0"><path class=side d="M13.0 143.7v-90l54 -29.7v90z"/><path class=top d="M8.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M8.0 143.7v-90h5v90z"/></g><g class="s0 on"><path class=side d="M22.0 143.7v-90l54 -29.7v90z"/><path class=top d="M17.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M17.0 143.7v-90h5v90z"/></g><g class="s0 on"><path class=side d="M31.0 143.7v-90l54 -29.7v90z"/><path class=top d="M26.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M26.0 143.7v-90h5v90z"/></g><g class="s0 on"><path class=side d="M40.0 143.7v-90l54 -29.7v90z"/><path class=top d="M35.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M35.0 143.7v-90h5v90z"/></g><g class="s0"><path class=side d="M49.0 143.7v-90l54 -29.7v90z"/><path class=top d="M44.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M44.0 143.7v-90h5v90z"/></g><g class="s1"><path class=side d="M118.0 143.7v-90l54 -29.7v90z"/><path class=top d="M113.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M113.0 143.7v-90h5v90z"/></g><g class="s1 on"><path class=side d="M127.0 143.7v-90l54 -29.7v90z"/><path class=top d="M122.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M122.0 143.7v-90h5v90z"/></g><g class="s1 on"><path class=side d="M136.0 143.7v-90l54 -29.7v90z"/><path class=top d="M131.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M131.0 143.7v-90h5v90z"/></g><g class="s1 on"><path class=side d="M145.0 143.7v-90l54 -29.7v90z"/><path class=top d="M140.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M140.0 143.7v-90h5v90z"/></g><g class="s1"><path class=side d="M154.0 143.7v-90l54 -29.7v90z"/><path class=top d="M149.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M149.0 143.7v-90h5v90z"/></g><g class="s2"><path class=side d="M223.0 143.7v-90l54 -29.7v90z"/><path class=top d="M218.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M218.0 143.7v-90h5v90z"/></g><g class="s2 on"><path class=side d="M232.0 143.7v-90l54 -29.7v90z"/><path class=top d="M227.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M227.0 143.7v-90h5v90z"/></g><g class="s2 on"><path class=side d="M241.0 143.7v-90l54 -29.7v90z"/><path class=top d="M236.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M236.0 143.7v-90h5v90z"/></g><g class="s2 on"><path class=side d="M250.0 143.7v-90l54 -29.7v90z"/><path class=top d="M245.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M245.0 143.7v-90h5v90z"/></g><g class="s2"><path class=side d="M259.0 143.7v-90l54 -29.7v90z"/><path class=top d="M254.0 53.69999999999999h5l54 -29.7h-5z"/><path class=face d="M254.0 143.7v-90h5v90z"/></g><path class=word d="M80 84h35"/><path class=word d="M185 84h35"/></svg></div>
+</section>
+
+<section>
+  <h2>For giants, the engine changed too</h2>
+  <p class="lead">llama.cpp computes these models on one machine, for one person. Ours computes a few of their layers for a crowd.</p>
+  <dl class=bars><div class="blue"><dt>Before</dt><dd><i style="width:100.0%"></i><b>230 ms</b></dd></div><div class="us"><dt>Now</dt><dd><i style="width:8.3%"></i><b>19 ms</b></dd></div></dl>
+  <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> 8 conversations out of 16, on two layers of DeepSeek V4 Flash at their true size. <a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/OPTIMIZATIONS.md">The whole catalogue</a></p>
+</section>
+
+<section class="end"><h2>How fast would your line be?</h2><p class="actions"><a class="button" href="/simulation/">Open the simulation</a></p></section>
+</main>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

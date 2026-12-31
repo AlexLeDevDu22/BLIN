@@ -1,0 +1,50 @@
+@font-face { font-family: "Inter"; font-weight: 100 500; font-display: swap; src: url(/fonts/inter-400.woff2) format("woff2"); }  /* fonts/OFL.txt */
+@font-face { font-family: "Inter"; font-weight: 501 900; font-display: swap; src: url(/fonts/inter-600.woff2) format("woff2"); }
+:root {
+  --deep: #070A11; --ink: #0B1018; --panel: #0D131E; --raise: #161F2E; --rule: #1D2737; --line: #33415A;
+  --text: #E6EAF1; --muted: #9AA7BA; --faint: #73819A; --ivory: #F6F5F0; --gold: #F0DC4E; --red: #F08A80; --good: #7CC4A0;
+  --body: "Inter", system-ui, sans-serif; --sign: var(--body); --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --side: clamp(20px, 5vw, 84px);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; border-radius: 6px; }
+.skip { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+.skip:focus { width: auto; height: auto; clip-path: none; left: 16px; top: 12px; z-index: 9; background: var(--ink); padding: 8px 14px; }
+.button { display: inline-block; padding: 12px 20px; border-radius: 8px; background: var(--gold); color: var(--ink); font-size: clamp(16px, 1.15vw, 18px); font-weight: 600; line-height: 1.3; text-decoration: none; transition: background .15s, transform .15s; }
+.button:hover { background: #F8EA83; } .button:active { transform: scale(.97); }
+.button.quiet { background: var(--raise); color: var(--ivory); box-shadow: inset 0 0 0 1px var(--line); }
+.button.quiet:hover { background: #202B3D; }
+code { font: 500 .92em/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ivory); }
+.copy { display: flex; align-items: stretch; border-radius: 8px; background: #0D131E; box-shadow: inset 0 0 0 1px #33415A; }
+.copy code { flex: 1; min-width: 0; padding: 16px 18px; font-size: 16px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; align-self: center; }
+.copy .button { flex: none; min-width: 5.6em; }
+
+/* ---- the top of every page */
+.site-head { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 28px; height: 64px; padding: 0 var(--side); background: var(--deep); border-bottom: 1px solid var(--rule); font: 400 15px/1.4 var(--body); color: var(--muted); }
+.over .site-head { position: fixed; inset: 0 0 auto; background: none; border-color: transparent; pointer-events: none; } .over .site-head > * { pointer-events: auto; }
+.site-head a { color: inherit; text-decoration: none; }
+.site-head .brand { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; letter-spacing: -.01em; color: var(--ivory); } .brand img { border-radius: 7px; }
+.site-head nav { display: flex; align-items: center; gap: 4px; margin-right: auto; }
+.site-head nav > a, .drop > button { display: block; padding: 9px 12px; border-radius: 7px; line-height: 1.4; transition: color .15s; } .site-head nav > a:hover, .drop > button:hover, .site-head .here, .drop [aria-expanded="true"] { color: var(--ivory); }
+.drop { position: relative; } .drop > button::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 8px; border: solid; border-width: 0 1.5px 1.5px 0; transform: translateY(-3px) rotate(45deg); }
+.menu { position: absolute; top: calc(100% + 6px); left: 0; width: 340px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 18px 40px #0008; visibility: hidden; opacity: 0; transition: opacity .12s, visibility 0s .12s; }
+.drop::after { content: ""; position: absolute; top: 100%; left: 0; width: 100%; height: 8px; }
+.drop [aria-expanded="true"] + .menu { visibility: visible; opacity: 1; transition: opacity .12s; } @media (hover: hover) and (min-width: 1001px) { .drop:hover .menu { visibility: visible; opacity: 1; transition: opacity .12s; } }
+.menu a { display: block; padding: 9px 12px; border-radius: 8px; font-size: 14px; color: var(--muted); } .menu a b { display: block; font-size: 15px; font-weight: 600; color: var(--ivory); } .menu a:hover, .menu .here { background: var(--raise); }
+.site-head .extra { display: flex; align-items: center; gap: 20px; } .extra > a:hover { color: var(--ivory); } .extra .button { padding: 8px 15px; font-size: 15px; color: var(--ink); } .extra .button:hover { color: var(--ink); }
+#alive { font: 13px/1 var(--mono); } #alive::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--good); vertical-align: 1px; }
+.site-head .open { display: none; }
+@media (max-width: 1280px) { #alive { display: none; } }
+@media (max-width: 1000px) {
+  .site-head .open { display: block; order: 3; padding: 9px 0; color: var(--ivory); } .site-head { gap: 16px; } .site-head .brand { margin-right: auto; } .extra > a:not(.button) { display: none; }
+  .site-head nav { display: none; position: absolute; top: 64px; left: 0; right: 0; max-height: calc(100dvh - 64px); overflow-y: auto; padding: 12px var(--side) 32px; background: var(--deep); border-bottom: 1px solid var(--rule); } .site-head .open[aria-expanded="true"] ~ nav { display: block; }
+  .site-head nav > a, .drop > button { width: 100%; padding: 13px 0; text-align: left; font-size: 18px; color: var(--ivory); } .menu { display: none; position: static; width: auto; border: 0; padding: 0 0 8px; background: none; box-shadow: none; } .drop [aria-expanded="true"] + .menu { display: block; }
+}
+
+/* ---- and the foot */
+.site-foot { display: grid; grid-template-columns: 1.6fr repeat(4, 1fr); gap: 36px 32px; margin-top: clamp(72px, 9vw, 130px); padding: 56px var(--side) 48px; border-top: 1px solid var(--rule); font: 400 15px/1.5 var(--body); color: var(--muted); }
+.site-foot b { display: block; margin-bottom: 10px; font-weight: 600; color: var(--ivory); } .site-foot a { display: block; padding: 4px 0; color: inherit; text-decoration: none; } .site-foot a:hover { color: var(--ivory); } .site-foot p { max-width: 22em; margin: 0 0 12px; }
+@media (max-width: 1000px) { .site-foot { grid-template-columns: 1fr 1fr; } .site-foot > :first-child { grid-column: 1 / -1; } }

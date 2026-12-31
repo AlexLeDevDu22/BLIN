@@ -1,0 +1,60 @@
+title: Documents in bulk, read by a giant model
+description: Extract, classify and check a hundred thousand documents with DeepSeek V4 Pro on BLIN: what it costs, how long it takes, and the program that does it.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>A hundred thousand documents by tomorrow morning</h1></div>
+    <div><p class="lead">Invoices, contracts, reports, tickets. Work that reads a lot, writes little and can wait a few hours: the best place for a giant on BLIN.</p>
+      <p class="actions"><a class="button" href="/docs/api/chat/">Read the API</a></p></div>
+  </div>
+</section>
+
+<section class="pair wideright">
+  <div><h2>One job, three ways</h2><p class="lead">Extract the fields of 100,000 documents with DeepSeek V4 Pro: 2,000 words read and 100 written for each.</p></div>
+  <div>{{ doc_table("PROPOSAL.md", "| | Cost | What it takes") }}</div>
+</section>
+
+<section>
+  <h2>More lines, less time</h2>
+  <p class="lead">A document goes to any free line. Ten lines work on ten times more documents at once.</p>
+  {{ bars([("One line of eleven 96 GB cards", 78, "blue"), ("Ten lines", 8, "us")], "", text=lambda v: "over 3 days" if v > 24 else "8 hours").replace("class=bars", 'class="bars big"') }}
+  <p class="note" style="margin-top:18px"><span class="tag">Calculated</span> The same 100,000 documents, on the network that we aim for. Today's test network reads about a page at a time, 1,024 tokens.</p>
+</section>
+
+<section class="pair">
+  <div><h2>The whole program</h2><p class="lead">OpenAI's own library, one address changed. Eight documents at a time, and an answer that is one line of JSON.</p><p>Put the name of a giant when <code>/v1/models</code> shows it awake.</p></div>
+  {{ code(python='''from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from openai import OpenAI
+
+blin = OpenAI(base_url="https://blin.garinio.com/v1", api_key="none")
+
+def read(file):
+    answer = blin.chat.completions.create(
+        model="qwen3.5-0.8b",
+        temperature=0,
+        messages=[
+            {"role": "system", "content":
+             "Give the supplier, the date and the total, as JSON."},
+            {"role": "user", "content": file.read_text()},
+        ],
+    )
+    return file.name, answer.choices[0].message.content
+
+with ThreadPoolExecutor(8) as pool:
+    for name, fields in pool.map(read, Path("invoices").glob("*.txt")):
+        print(name, fields)''') }}
+</section>
+
+<section>
+  <h2>Good to know</h2>
+  <div class="ways">
+    <div><h3>Text that is not confidential</h3><p>The machines that compute a text can read it. Public reports, catalogues and open data are ideal.</p></div>
+    <div><h3>Steady answers</h3><p>With a temperature of 0, the model always takes its likeliest word. A <code>seed</code> repeats a draw.</p></div>
+    <div><h3>Nothing is lost on the way</h3><p>If a machine leaves, the answer goes on from its last word, on another line.</p></div>
+  </div>
+</section>
+
+<section class="end"><h2>Only need a yes or a no?</h2><p class="actions"><a class="button" href="/use-cases/decisions/">Ask for a decision</a></p></section>
+</main>

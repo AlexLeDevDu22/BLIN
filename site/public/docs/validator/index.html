@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run a validator | BLIN</title>
+<meta name="description" content="Run a BLIN validator that serves users and votes, or one that only checks the others with a single processor core.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="Run a validator | BLIN">
+<meta property="og:description" content="Run a BLIN validator that serves users and votes, or one that only checks the others with a single processor core.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/docs/validator/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/docs/validator/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/" class=here>Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<div class=docs><details class=side open><summary>All pages of the documentation</summary><nav aria-label=Documentation><b>Start</b><a href="/docs/">Introduction</a><a href="/docs/quickstart/">Quickstart</a><a href="/docs/glossary/">Glossary</a><b>Use the models</b><a href="/docs/api/">API overview</a><a href="/docs/api/chat/">Chat completions</a><a href="/docs/api/decisions/">Decisions</a><a href="/docs/api/models/">Models</a><a href="/docs/api/errors/">Errors and limits</a><a href="/docs/api/keys/">API keys, planned</a><b>Lend a machine</b><a href="/docs/machine/">Install the client</a><a href="/docs/cli/">blin, the manual</a><a href="/docs/cards/">Graphics cards and servers</a><a href="/docs/app/">iPhone and Mac app</a><b>Run the network</b><a href="/docs/validator/" class=here aria-current=page>Run a validator</a><a href="/docs/local/">A network on one computer</a><a href="/docs/verify/">Check our work</a><b>Reference</b><a href="/docs/security/">Security and privacy</a><a href="/docs/papers/">Design documents</a></nav></details><main class=text><h1>Run a validator</h1>
+<p>There are two ways, by what you have.</p>
+<div class=wide><table>
+<thead>
+<tr>
+<th></th>
+<th>Full validator</th>
+<th>Checking validator</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>It does</strong></td>
+<td>Measures the machines, serves users, checks, votes, writes the pay</td>
+<td>Computes the checks of the others again, writes the pay</td>
+</tr>
+<tr>
+<td><strong>It needs</strong></td>
+<td>A server with a public https address</td>
+<td>One processor core and a copy of the model</td>
+</tr>
+<tr>
+<td><strong>Program</strong></td>
+<td><code>blin.validator</code></td>
+<td><code>blin.second</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Both need a hotkey registered on the subnet, with a validator permit.</p>
+<h2 id="install">Install</h2>
+<pre><code class="language-sh">git clone https://github.com/AlexLeDevDu22/BLIN &amp;&amp; cd BLIN
+uv sync
+./scripts/build_engine.sh
+</code></pre>
+<h2 id="check-only">Check only</h2>
+<pre><code class="language-sh">BLIN_NETWORK=test BLIN_NETUID=733 uv run python -m blin.second --wallet NAME --hotkey NAME
+</code></pre>
+<p>It draws checks of the other validators, computes them <strong>before</strong> it is shown what the machine answered, and writes its own weights. A validator that lies is seen.</p>
+<h2 id="full-validator">Full validator</h2>
+<pre><code class="language-sh">BLIN_NETWORK=test BLIN_NETUID=733 uv run python -m blin.validator \
+  --wallet NAME --hotkey NAME --public-url https://your.address
+</code></pre>
+<p>It writes this address on chain. Machines and the other validators find it there, and it takes its seat in <a href="/how-it-works/council/">the council</a>: the plan is computed by all, and valid with two thirds of the stake.</p>
+<div class=wide><table>
+<thead>
+<tr>
+<th>Option</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--public-url URL</code></td>
+<td>The https address of this validator, written on chain</td>
+</tr>
+<tr>
+<td><code>--model MODEL</code></td>
+<td>The model to serve</td>
+</tr>
+<tr>
+<td><code>--audit-threads N</code></td>
+<td>Threads for the checks</td>
+</tr>
+<tr>
+<td><code>--audit-rate R</code></td>
+<td>Checks per completed request, at most</td>
+</tr>
+<tr>
+<td><code>--slots N</code></td>
+<td>Requests that a line carries at once, at least</td>
+</tr>
+<tr>
+<td><code>--ban SECONDS</code></td>
+<td>How long a cheater is excluded. It doubles at each failure</td>
+</tr>
+<tr>
+<td><code>--epoch SECONDS</code></td>
+<td>The least time between two writes of the weights</td>
+</tr>
+<tr>
+<td><code>--main URL</code></td>
+<td>Run another model for the validator at this address, with the same hotkey</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>uv run python -m blin.validator --help</code> lists them all. The live view is at <code>http://localhost:8765</code>.</p>
+<h2 id="another-model">Another model</h2>
+<p>Any open model that the engine can cut, from Hugging Face, in the GGUF format:</p>
+<pre><code class="language-sh">uv run python -m blin.validator --model owner/repository/file.gguf
+</code></pre>
+<p>Each machine downloads only its own layers. <a href="/models/">Look for your model</a></p>
+<h2 id="what-you-earn">What you earn</h2>
+<p>A validator is paid by Bittensor for weights that agree with the others. Copying them does not work: <a href="/how-it-works/rewards/">each machine is paid at an hour that only those who check can know</a>.</p>
+<nav class=near aria-label="Other pages"><a href="/docs/app/"><span>Before</span>iPhone and Mac app</a><a href="/docs/local/"><span>Next</span>A network on one computer</a></nav></main><nav class=inside aria-label="On this page"><b>On this page</b><a href="#install">Install</a><a href="#check-only">Check only</a><a href="#full-validator">Full validator</a><a href="#another-model">Another model</a><a href="#what-you-earn">What you earn</a></nav></div>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

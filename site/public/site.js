@@ -5,7 +5,7 @@ import {Way, pushes} from "./steps.js";
 import {drawings} from "./stops.js";
 import {MOUTHS, streams} from "./streams.js";
 import {game} from "./break.js";
-import {follow} from "./chain.js";
+import {copy} from "./nav.js";
 import {city} from "./city.js";
 
 const $ = (id) => document.getElementById(id), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -147,7 +147,7 @@ function lineLights(k, dt) {
 
 // ---- your machine, on the globe: the time zone of the browser says about where; nothing is sent
 async function findYou() {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, place = (await (await fetch("zones.json")).json())[zone]; if (!place) return;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone, place = (await (await fetch("/zones.json")).json())[zone]; if (!place) return;
   const [lat, lon] = place.slice(0, 2).map((v) => v * Math.PI / 180), p = [Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon)];
   const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), others = [];
   for (const q of world.points.slice(0, 2500).sort((a, b) => far(a, p) - far(b, p))) if ([p, ...others].every((o) => far(o, q) > 0.125) && others.push(q) === 6) break;
@@ -258,27 +258,17 @@ function labels() {
 $("film").addEventListener("click", (e) => { if (e.target === $("film")) $("film").close(); });
 $("film").addEventListener("close", () => { $("movie").pause(); stir(); });
 for (const a of document.querySelectorAll("[data-film]")) a.onclick = (e) => {
-  e.preventDefault(); const v = $("movie"); v.src ||= innerWidth < 800 ? "blin-phone.mp4" : "blin.mp4"; $("film").showModal(); v.play().catch(() => {});
+  e.preventDefault(); const v = $("movie"); v.src ||= innerWidth < 800 ? "/blin-phone.mp4" : "/blin.mp4"; $("film").showModal(); v.play().catch(() => {});
 };
 
 // ---- the chain, live
-let asked = false;
-function listen() {
-  if (asked) return;
-  asked = true;
-  follow((block, ago) => {
-    const m = Math.round(ago / 60); $("block").textContent = block.toLocaleString("en");
-    $("pay").textContent = m < 120 ? `The pay was last written ${m < 2 ? "a moment" : `${m} minutes`} ago.` : "";
-    $("chain").hidden = $("alive").hidden = false; $("alive").querySelector("span").textContent = `block ${block.toLocaleString("en")}`;
-  });
-}
+addEventListener("chain", ({detail: {block, ago}}) => {  // nav.js
+  const m = Math.round(ago / 60); $("block").textContent = block.toLocaleString("en"); $("chain").hidden = false;
+  $("pay").textContent = m < 120 ? `The pay was last written ${m < 2 ? "a moment" : `${m} minutes`} ago.` : "";
+});
 
 // ---- install
-$("copy").onclick = async () => {
-  try { await navigator.clipboard.writeText($("command").textContent); $("copy").textContent = "Copied"; }
-  catch { getSelection().selectAllChildren($("command")); $("copy").textContent = "Selected"; }  // no right to the clipboard
-  setTimeout(() => { $("copy").textContent = "Copy"; }, 2000);
-};
+$("copy").onclick = () => copy($("copy"), $("command"));
 
 // ---- one loop: at full speed when something moves, at half speed while the visitor reads, and asleep once he has gone
 let last = 0, tick = 0, lively = 0, asleep = true, late = 0, better = 0, rush = 0;
@@ -293,7 +283,7 @@ function frame(now) {
   if (quick && gap < 200) late = lerp(late, gap > 24 ? 1 : 0, 0.07);
   if (late > 0.5 && world.sharp > 0.65) { world.sharp *= 0.8; late = 0; better = now + 15000; } else if (way.moving && late < 0.02 && world.sharp < 1 && now > better) { world.sharp = Math.min(1, world.sharp / 0.8); better = now + 15000; }
   const dt = Math.min(0.05, (now - last) / 1000), ease = (v, to, speed) => lerp(v, to, 1 - Math.exp(-dt * speed)); last = now;
-  way.step(dt); place(); grow(dt); listen(); play = broken.step(dt, breaking()); if (play.shake || broken.down.some(Boolean)) stir();
+  way.step(dt); place(); grow(dt); play = broken.step(dt, breaking()); if (play.shake || broken.down.some(Boolean)) stir();
   const from = BLOCKS[A.name], to = BLOCKS[B.name], home = you ? seen("join") : 0, turn = home && ((you.turn - world.turn) % 6.2832 + 9.4248) % 6.2832 - 3.1416;
   rush = calm || from === to ? 0 : ease(rush, clamp(Math.abs(way.v) / 2.4) * Math.sin(k * Math.PI) * 0.8, 14);
   world.time += calm ? 0 : dt; world.fade = calm ? 1 : Math.min(1, world.fade + dt * 1.2);
@@ -317,7 +307,7 @@ addEventListener("resize", measure);
 
 showCrew(); showNetwork();
 try {
-  const cities = await (await fetch("cities.json")).json(), small = innerWidth < 800;
+  const cities = await (await fetch("/cities.json")).json(), small = innerWidth < 800;
   world = new World($("world"), {parts: LAYERS, kinds: CREW, cities, small});
   crowd = city($("town"), calm); streams(world, small); broken = game({world, kinds: CREW, boxes, open: breaking, calm});
   live = true; document.documentElement.classList.add("live"); if (!touched) { range.value = 2; showNetwork(); }

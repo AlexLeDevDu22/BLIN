@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Errors and limits | BLIN</title>
+<meta name="description" content="The limits of each client on BLIN's test network, the errors of the API, and what to do about each.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="Errors and limits | BLIN">
+<meta property="og:description" content="The limits of each client on BLIN's test network, the errors of the API, and what to do about each.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/docs/api/errors/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/docs/api/errors/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/" class=here>Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<div class=docs><details class=side open><summary>All pages of the documentation</summary><nav aria-label=Documentation><b>Start</b><a href="/docs/">Introduction</a><a href="/docs/quickstart/">Quickstart</a><a href="/docs/glossary/">Glossary</a><b>Use the models</b><a href="/docs/api/">API overview</a><a href="/docs/api/chat/">Chat completions</a><a href="/docs/api/decisions/">Decisions</a><a href="/docs/api/models/">Models</a><a href="/docs/api/errors/" class=here aria-current=page>Errors and limits</a><a href="/docs/api/keys/">API keys, planned</a><b>Lend a machine</b><a href="/docs/machine/">Install the client</a><a href="/docs/cli/">blin, the manual</a><a href="/docs/cards/">Graphics cards and servers</a><a href="/docs/app/">iPhone and Mac app</a><b>Run the network</b><a href="/docs/validator/">Run a validator</a><a href="/docs/local/">A network on one computer</a><a href="/docs/verify/">Check our work</a><b>Reference</b><a href="/docs/security/">Security and privacy</a><a href="/docs/papers/">Design documents</a></nav></details><main class=text><h1>Errors and limits</h1>
+<h2 id="limits">Limits</h2>
+<p>The test network is shared. Each client, known by its address, has:</p>
+<div class=wide><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Answers at the same time</td>
+<td>8</td>
+</tr>
+<tr>
+<td>Tokens in one go, questions included</td>
+<td>12,000</td>
+</tr>
+<tr>
+<td>Then, given back</td>
+<td>50 per second</td>
+</tr>
+<tr>
+<td>Tokens of one request, with its answer</td>
+<td>1,024</td>
+</tr>
+<tr>
+<td>Size of a request</td>
+<td>1 MiB</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="errors">Errors</h2>
+<p>They have OpenAI's format:</p>
+<pre><code class="language-json">{&quot;error&quot;: {&quot;message&quot;: &quot;kimi-k3.1-pro sleeps: it wakes up by itself as soon as 883 GiB of machines are free for it&quot;,
+           &quot;type&quot;: &quot;server_error&quot;, &quot;param&quot;: null, &quot;code&quot;: null}}
+</code></pre>
+<div class=wide><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Why</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>307</td>
+<td>This model runs at another address</td>
+<td>Follow it. Most libraries do</td>
+</tr>
+<tr>
+<td>400</td>
+<td>A field is wrong, or asks for something the network cannot follow</td>
+<td>Read the message: it names the field</td>
+</tr>
+<tr>
+<td>404</td>
+<td>No model has this name</td>
+<td>Take one of <a href="/docs/api/models/"><code>/v1/models</code></a></td>
+</tr>
+<tr>
+<td>413</td>
+<td>The request is over 1 MiB</td>
+<td>Send less text</td>
+</tr>
+<tr>
+<td>429</td>
+<td>You reached a limit</td>
+<td>Wait for the seconds given in <code>Retry-After</code></td>
+</tr>
+<tr>
+<td>503</td>
+<td>The model sleeps, or its line is being made again</td>
+<td>Try again after <code>Retry-After</code>, or take a model that is awake</td>
+</tr>
+</tbody>
+</table></div>
+<p>OpenAI's libraries wait and try again by themselves for 429 and 503.</p>
+<nav class=near aria-label="Other pages"><a href="/docs/api/models/"><span>Before</span>Models</a><a href="/docs/api/keys/"><span>Next</span>API keys, planned</a></nav></main><nav class=inside aria-label="On this page"><b>On this page</b><a href="#limits">Limits</a><a href="#errors">Errors</a></nav></div>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

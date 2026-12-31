@@ -1,0 +1,44 @@
+title: Kinds of models, and how BLIN shares each one
+description: Dense models, mixtures of experts, state space and hybrid models: what a word reads in each, what crosses a cut, and where it may fall.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Each kind of model has its own cut</h1></div>
+    <div><p class="lead">All of them are stacks of layers. What changes is how much a word reads in each layer, and how much it passes on to the next.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>What one word reads in a layer</h2>
+  <p class="lead">Each square is a part of the layer. In yellow, what a word needs.</p>
+  <div class="ways">
+    <div>{{ layer(384, 384, 24) }}<h3>Dense</h3><p>Llama, Gemma, the first Qwen. A word reads everything, so memory speed decides.</p></div>
+    <div>{{ layer(384, 6, 24) }}<h3>Mixture of experts</h3><p>DeepSeek V4 Pro: 6 experts of 384 wake up for each word. Heavy to hold, light to compute.</p></div>
+    <div><svg class="layer" viewBox="0 0 240 160" aria-hidden="true"><g fill="none" stroke="#F0DC4E" stroke-width="3"><path d="M20 80H220"/><path d="M80 80C80 20 160 20 160 80" stroke-dasharray="4 5"/></g><rect class="on" x="98" y="58" width="44" height="44" rx="4"/><circle cx="20" cy="80" r="8" fill="#C9D3E3"/><circle cx="220" cy="80" r="8" fill="#C9D3E3"/></svg><h3>State space, and hybrids</h3><p>Mamba, Jamba, Granite 4. A word updates a small memory of fixed size instead of reading back the whole text.</p></div>
+  </div>
+</section>
+
+<section class="pair">
+  <div><h2>Mixtures of experts make giants possible</h2><p class="lead">A layer of Kimi K3.1 Pro weighs 17 GB, and a word reads 1.5 GB of it. Memory decides how many machines are needed. Each of them has little to compute.</p><p class="note">896 experts in each layer, 16 awake: drawn here as they are.</p></div>
+  <div class="half">{{ layer(896, 16, 32) }}</div>
+</section>
+
+<section>
+  <h2>What crosses a cut, family by family</h2>
+  {{ doc_table("MEASURES.md", "| Architecture") }}
+  <p class="note" style="margin-top:22px">A vector is the list of numbers that stands for one word inside the model. Found by the engine in the graph of each model, not written by hand.</p>
+</section>
+
+<section>
+  <h2>Checked everywhere</h2>
+  <dl class="facts">
+    <div><dt>kinds of small models with a real structure, cut at every place, give the same bits as in one piece</dt><dd>150</dd></div>
+    <div><dt>gives a wrong answer</dt><dd>None</dd></div>
+    <div><dt>lines of code to add Mistral 5, a new architecture</dt><dd>3</dd></div>
+  </dl>
+  <p class="note" style="margin-top:28px"><code>tests/test_architectures.py</code> runs in 40 seconds, at every push. <a href="{{ GITHUB }}/blob/main/tests/test_architectures.py">Read it</a></p>
+</section>
+
+<section class="end"><h2>Is yours in there?</h2><p class="actions"><a class="button" href="/models/">Look for a model</a></p></section>
+</main>

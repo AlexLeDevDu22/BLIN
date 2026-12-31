@@ -1,0 +1,44 @@
+title: Giant models: 700 billion parameters and more
+description: Kimi K3.1 Pro, DeepSeek V4 Pro, GLM 5.3 and DeepSeek V4.1 Flash, each cut between a few large machines and served to thousands of people.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Giants, one part per machine</h1></div>
+    <div><p class="lead">The strongest open models weigh up to 1,560 GB. No machine here holds one. A line of them does.</p>
+      <p class="actions"><a class="button" href="/simulation/#kimi,10000">Simulate a giant</a><a class="button quiet" href="/story/">See it in 3D</a></p></div>
+  </div>
+  {{ line("kimi", "deepseek", "glm", "flash") }}
+</section>
+
+<section>
+  <h2>A word wakes a small part of a giant</h2>
+  <p class="lead">These models are mixtures of experts. A line must hold everything, but each word reads only a few percent of it. That is why several modest machines are enough to compute.</p>
+  {{ bars([(FIG[k]["name"], round(FIG[k]["read"] / (FIG[k]["experts"] + FIG[k]["rest"]) * 100, 1), "us") for k in ("kimi", "deepseek", "glm", "flash")], "%", top=12, text=lambda v: f"{v:g}") }}
+  <p class="note" style="margin-top:18px">Part of the weights in memory that one word reads. <a href="/how-it-works/model-types/">How it works</a></p>
+</section>
+
+<section>
+  <h2>What 10,000 people get</h2>
+  {{ table("kimi", "deepseek", "glm", "flash") }}
+  <p class="note" style="margin-top:22px"><span class="tag">Calculated</span> Same machines in both columns. Traditional means that each runs the whole model alone. DeepSeek V4.1 Flash has 209 GB more, a table that stays on the disk of the first machine.</p>
+</section>
+
+<section class="pair wideright">
+  <div><h2>Kimi K3.1 Pro, on 14 NVIDIA B200</h2><p class="lead">2.78 trillion parameters. With 50 people on the line, it writes {{ short(FIG['kimi']['curve'][-1][1]) }} tokens per second. The same machines, each alone, write {{ short(FIG['kimi']['curve'][-1][2]) }}.</p><p class="note"><span class="tag">Calculated</span></p></div>
+  <div>{{ curve("kimi") }}<p class="note">Tokens per second, for everyone together. People asking at once, from 1 to 50.</p></div>
+</section>
+
+<section>
+  <h2>Which machines hold them</h2>
+  <p class="lead">How many it takes of one kind. The planner also mixes kinds, and gives each machine what it can hold and compute in time.</p>
+  {{ doc_table("GIANTS.md", "| One kind of machine") }}
+</section>
+
+<section class="pair">
+  <div><h2>Tested at their true size</h2><p class="lead">We time the layers of a giant as they are: the same shapes, the same memory, the same reads. One layer of DeepSeek V4 Pro weighs 14 GB.</p><p class="actions"><a class="button quiet" href="{{ GITHUB }}/blob/main/docs/GIANTS.md">Read the method</a></p></div>
+  <dl class="facts"><div><dt>parameters answered from 14 computers of 16 GB, with the real weights of DeepSeek V4 Flash</dt><dd><a href="https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143">291 billion</a></dd></div><div><dt>of that model is the most that one of them could hold</dt><dd>a fifth</dd></div></dl>
+</section>
+
+<section class="end"><h2>Work that deserves a giant</h2><p class="actions"><a class="button" href="/use-cases/documents/">Documents in bulk</a><a class="button quiet" href="/use-cases/agents/">Background agents</a></p></section>
+</main>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No one in charge | BLIN</title>
+<meta name="description" content="Every validator computes the same plan from the same signed facts, and two thirds of the stake make it valid. Make some of them lie, and see what happens.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="No one in charge | BLIN">
+<meta property="og:description" content="Every validator computes the same plan from the same signed facts, and two thirds of the stake make it valid. Make some of them lie, and see what happens.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/how-it-works/council/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/how-it-works/council/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false class=here>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/" class=here aria-current=page><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/">Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>No validator runs the network</h1></div>
+    <div><p class="lead">Which machine holds which layers, who is paid, which model wakes up: all the validators compute it, and two thirds of the stake decide. There is no single one to trust, and no single one to take down.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Make some of them lie</h2>
+  <p class="lead">Seven validators and their share of the stake. Click one to make it lie, again to stop it.</p>
+  <div class="panel">
+    <div id="council"><button data-is=ok data-stake=24><b>24%</b><span>honest</span></button><button data-is=ok data-stake=18><b>18%</b><span>honest</span></button><button data-is=ok data-stake=16><b>16%</b><span>honest</span></button><button data-is=ok data-stake=14><b>14%</b><span>honest</span></button><button data-is=ok data-stake=12><b>12%</b><span>honest</span></button><button data-is=ok data-stake=9><b>9%</b><span>honest</span></button><button data-is=ok data-stake=7><b>7%</b><span>honest</span></button></div>
+    <div class="stake" aria-hidden="true"><i id="bar-ok" style="width:100%"></i><i id="bar-lies" style="width:0"></i><i id="bar-away" style="width:0"></i></div>
+    <p id="decision" class="good" aria-live="polite"><b>The plan is valid.</b> Every validator signs the same one, and every machine obeys it.</p>
+    <p style="margin-top:20px"><button class="button quiet" id="honest">Make them all honest</button></p>
+  </div>
+</section>
+
+<section>
+  <h2>How they agree</h2>
+  <ol class="road">
+    <li><h3>See</h3><p>Each validator measures the machines by itself, and signs what it saw: speed, memory, distance, who cheated.</p></li>
+    <li><h3>Compute</h3><p>The same function, on the same signed facts, gives everyone the same plan to the last bit. Measures are medians by stake: one liar moves nothing.</p></li>
+    <li><h3>Vote</h3><p>Each signs the digest of the plan that it computed itself. A validator drawn by the hash of a block says which facts to start from, and cannot change them.</p></li>
+    <li><h3>Obey</h3><p>A machine moves only for an order that carries these signatures, 1 to 4 KB. It checks them itself, against the stakes it reads on chain.</p></li>
+  </ol>
+</section>
+
+<section class="pair wideright">
+  <div><h2>Tried with 64 validators, 21 of them lying</h2><p class="lead">That is as many validators as Bittensor allows on a subnet, and 1,000 machines.</p>
+    <p class="note"><span class="tag">Simulated</span> The real code, with messages of 20 to 150 ms and simulated faults.</p></div>
+  <dl class="facts"><div><dt>of the machines at work</dt><dd>100%</dd></div><div><dt>to agree on the first plan</dt><dd>15.2 s</dd></div><div><dt>to make a line again when a machine stops</dt><dd>3.8 s</dd></div><div><dt>an order, with its signatures</dt><dd>4.4 KB</dd></div></dl>
+</section>
+
+<section>
+  <h2>What happens when one stops</h2>
+  <div class="ways">
+    <div><h3>Any validator</h3><p>Its connections close, and nothing else. Machines are connected to all the others, and their answers go on.</p></div>
+    <div><h3>The largest one</h3><p>Another proposes the next decision, a few seconds later. We kill it in the middle of an answer, in a test with real programs.</p></div>
+    <div><h3>More than a third</h3><p>The lines go on as they were last decided. Those away for 10 minutes no longer count.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Pay is voted too</h2>
+  <p class="lead">What a machine made is the median, by stake, of what the validators counted. With one validator in four lying for a friend, the friend gets nothing more, and the three others write identical weights.</p>
+  <p class="actions" style="margin-top:24px"><a class="button quiet" href="/how-it-works/rewards/">How pay works</a><a class="button quiet" href="/docs/validator/">Run a validator</a></p>
+</section>
+
+<section class="end"><h2>Read the protocol, or its tests</h2><p class="actions"><a class="button" href="https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/INCENTIVE.md">INCENTIVE.md</a><a class="button quiet" href="https://github.com/AlexLeDevDu22/BLIN/blob/main/tests/test_council.py">test_council.py</a></p></section>
+</main>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

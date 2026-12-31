@@ -1,0 +1,51 @@
+title: What your graphics card earns on BLIN
+description: Lend a graphics card or a workstation, and be paid for each layer it computes. What an RTX 4090, an RTX 5090 or an RTX PRO 6000 would keep once electricity is paid.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Put your graphics card in a giant</h1></div>
+    <div><p class="lead">You do not need the machine that holds the whole model. You need one that holds a few layers. BLIN measures it, places it, and pays for what it computes.</p>
+      <p class="actions"><a class="button" href="/docs/machine/">Install the client</a><a class="button quiet" href="/how-it-works/rewards/">How pay works</a></p></div>
+  </div>
+</section>
+
+<section>
+  <h2>What a card keeps in a day</h2>
+  <p class="lead">Full lines of Qwen3.5 397B sold at the lowest price of the market, once electricity is paid, in France.</p>
+  {{ bars([("RTX 4090, used", 2.71, "us"), ("RTX 5090", 5.25, "us"), ("RTX PRO 6000", 7.40, "us")], "", text=lambda v: f"${v:.2f}").replace("class=bars", 'class="bars big"') }}
+  <p class="note" style="margin-top:18px"><span class="tag">Calculated</span> Among 1,000 machines, customers as the only income: Bittensor's emissions would come on top. These figures are those of one model, and are not a promise. On today's test network, points have no value.</p>
+</section>
+
+<section>
+  <h2>It depends on your electricity, and on demand</h2>
+  {{ re.sub(r"<strong>(.[0-9.]+)</strong>", r"\1", doc_table("ECONOMY.md", "| | United States | France")) }}
+  <p class="note" style="margin-top:22px">Net income of a day for one card, before the price of the machine. <a href="{{ GITHUB }}/blob/main/docs/ECONOMY.md">Every assumption</a></p>
+</section>
+
+<section class="pair">
+  <div><h2>Small owners are not crushed</h2><p class="lead">Pay is linear: each layer has a price, whoever computes it. For each dollar of hardware, one used RTX 4090 at home earns 6 to 62% more than the cards of an owner who has 20 or 40% of the network.</p><p class="note"><span class="tag">Calculated</span> 100 to 1,000 machines.</p></div>
+  <div>{{ bars([("One RTX 4090 at home", .71, "us"), ("Owner of 40% of the network", .63, "blue")], " a day", text=lambda v: f"${v:.2f}") }}<p class="note">For $1,000 of hardware, among 1,000 machines.</p></div>
+</section>
+
+<section>
+  <h2>Three steps</h2>
+  <ol class="road">
+    <li><h3>One command</h3><p>On Linux or a Mac. No wallet, no account, no port to open. <a href="/docs/machine/">Install guide</a></p></li>
+    <li><h3>The network measures you</h3><p>It times your card on real layers. What counts is what it does, not what it says.</p></li>
+    <li><h3>You work and you are checked</h3><p>Three checks in a row and your card joins a line. Then each answer adds to your pay.</p></li>
+  </ol>
+</section>
+
+<section>
+  <h2>What fits</h2>
+  <div class="ways">
+    <div><h3>8 to 16 GB</h3><p>RTX 5060, RTX 5080. Lines of gpt-oss 120B, Qwen3.5 122B or Qwen3.5 35B.</p></div>
+    <div><h3>24 to 32 GB</h3><p>RTX 4090, RTX 5090. Lines of Qwen3.5 397B and DeepSeek V4 Flash.</p></div>
+    <div><h3>96 GB and more</h3><p>RTX PRO 6000, H200, B200. Lines of the giants.</p></div>
+  </div>
+  <p class="note" style="margin-top:32px">Several cards in one server? Each is a machine of its own, under the same key. <a href="/docs/cards/">Servers</a></p>
+</section>
+
+<section class="end"><h2>Join the test network</h2><p class="actions"><a class="button" href="/docs/machine/">Install the client</a><a class="button quiet" href="{{ STORE }}">iPhone app</a></p></section>
+</main>

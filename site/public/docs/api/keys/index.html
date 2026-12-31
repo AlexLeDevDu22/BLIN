@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API keys, planned | BLIN</title>
+<meta name="description" content="The hosted access that BLIN prepares: one key, a price per token, the same address. What it will do, and what you can use today.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="API keys, planned | BLIN">
+<meta property="og:description" content="The hosted access that BLIN prepares: one key, a price per token, the same address. What it will do, and what you can use today.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/docs/api/keys/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/docs/api/keys/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/" class=here>Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<div class=docs><details class=side open><summary>All pages of the documentation</summary><nav aria-label=Documentation><b>Start</b><a href="/docs/">Introduction</a><a href="/docs/quickstart/">Quickstart</a><a href="/docs/glossary/">Glossary</a><b>Use the models</b><a href="/docs/api/">API overview</a><a href="/docs/api/chat/">Chat completions</a><a href="/docs/api/decisions/">Decisions</a><a href="/docs/api/models/">Models</a><a href="/docs/api/errors/">Errors and limits</a><a href="/docs/api/keys/" class=here aria-current=page>API keys, planned</a><b>Lend a machine</b><a href="/docs/machine/">Install the client</a><a href="/docs/cli/">blin, the manual</a><a href="/docs/cards/">Graphics cards and servers</a><a href="/docs/app/">iPhone and Mac app</a><b>Run the network</b><a href="/docs/validator/">Run a validator</a><a href="/docs/local/">A network on one computer</a><a href="/docs/verify/">Check our work</a><b>Reference</b><a href="/docs/security/">Security and privacy</a><a href="/docs/papers/">Design documents</a></nav></details><main class=text><h1>API keys <span class="tag">Planned</span></h1>
+<p>Today the test address is open, free and limited. The next step is an access for teams who need more: <strong>one key, a price per token, the same API</strong>. This page says how we plan it. Nothing here is on sale yet.</p>
+<h2 id="why-a-key">Why a key</h2>
+<ul>
+<li><strong>Limits that fit your work.</strong> They follow your key instead of your address, so a job of a hundred thousand documents is welcome.</li>
+<li><strong>One bill, whatever the model.</strong> You pay for the tokens read and written, at the price of each model.</li>
+<li><strong>Work that can wait, for less.</strong> A job sent for tomorrow fills the hours when lines have free places.</li>
+</ul>
+<h2 id="how-a-program-will-use-it">How a program will use it</h2>
+<p>The change is one line:</p>
+<div class=code><div class=tabs role=group aria-label=Language><button aria-pressed="true">Python</button><button aria-pressed="false">JavaScript</button></div><pre><code>from openai import OpenAI
+
+blin = OpenAI(
+    base_url=&quot;https://blin.garinio.com/v1&quot;,
+    api_key=&quot;YOUR_KEY&quot;,  # planned; today, &quot;none&quot;
+)</code></pre><pre hidden><code>import OpenAI from &quot;openai&quot;;
+
+const blin = new OpenAI({
+  baseURL: &quot;https://blin.garinio.com/v1&quot;,
+  apiKey: &quot;YOUR_KEY&quot;,  // planned; today, &quot;none&quot;
+});</code></pre></div>
+<h2 id="where-the-money-goes">Where the money goes</h2>
+<div class=wide><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Most of it</td>
+<td>To the machines that computed, by layers held and words written</td>
+</tr>
+<tr>
+<td>A part</td>
+<td>To the validator that served you and checked the work</td>
+</tr>
+</tbody>
+</table></div>
+<p>You will pay in dollars or on chain.</p>
+<h2 id="what-works-today">What works today</h2>
+<ul>
+<li><strong>The open address</strong>, for trials: <a href="/docs/quickstart/">quickstart</a>.</li>
+<li><strong>A miner's key.</strong> Who lends a machine may use the model it serves. While <code>blin</code> runs, <code>blin --key</code> prints an address and a key: two tokens computed and checked give the right to one.</li>
+</ul>
+<h2 id="tell-us-what-you-need">Tell us what you need</h2>
+<p>A model, a volume, a deadline: <a href="https://github.com/AlexLeDevDu22/BLIN/issues">open an issue on GitHub</a>. What you write there is public.</p>
+<nav class=near aria-label="Other pages"><a href="/docs/api/errors/"><span>Before</span>Errors and limits</a><a href="/docs/machine/"><span>Next</span>Install the client</a></nav></main><nav class=inside aria-label="On this page"><b>On this page</b><a href="#why-a-key">Why a key</a><a href="#how-a-program-will-use-it">How a program will use it</a><a href="#where-the-money-goes">Where the money goes</a><a href="#what-works-today">What works today</a><a href="#tell-us-what-you-need">Tell us what you need</a></nav></div>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

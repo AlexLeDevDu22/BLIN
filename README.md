@@ -12,7 +12,7 @@
 [![259 of the 300 most downloaded open models can be cut](https://img.shields.io/badge/open%20models-259%20of%20300-2ea44f)](docs/MODELS.md)
 [![For judges](https://img.shields.io/badge/for%20judges-start%20here-2ea44f)](JUDGES.md)
 
-**[For judges](JUDGES.md)** | **[Simulation: pick an AI and a crowd](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
+**[For judges](JUDGES.md)** | **[How it works, in pictures](https://blin.garinio.com/how-it-works/)** | **[Documentation](https://blin.garinio.com/docs/)** | **[Simulation: pick an AI and a crowd](https://blin.garinio.com/simulation/)** | **[Film, 4 min](https://github.com/AlexLeDevDu22/BLIN/releases/tag/checkpoint-2)** |
 **[Market and go-to-market](docs/PROPOSAL.md#5-market-and-go-to-market)** | **[Join with your machine](#join-the-test-network)**
 
 The best open models no longer fit in one machine: Kimi K3.1 Pro has 2.78 trillion parameters and weighs 1,560 GB. BLIN is a Bittensor subnet that cuts such a

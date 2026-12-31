@@ -1,14 +1,4 @@
-@font-face { font-family: "Inter"; font-weight: 100 500; font-display: swap; src: url(fonts/inter-400.woff2) format("woff2"); }  /* fonts/OFL.txt */
-@font-face { font-family: "Inter"; font-weight: 501 900; font-display: swap; src: url(fonts/inter-600.woff2) format("woff2"); }
-:root {
-  --deep: #070A11; --ink: #0B1018; --panel: #0D131E; --raise: #161F2E; --rule: #1D2737; --line: #33415A;
-  --text: #E6EAF1; --muted: #9AA7BA; --faint: #73819A; --ivory: #F6F5F0; --gold: #F0DC4E; --red: #F08A80; --good: #7CC4A0;
-  --body: "Inter", system-ui, sans-serif; --sign: var(--body); --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
-  --side: clamp(20px, 5vw, 84px);
-  color-scheme: dark;
-}
-* { box-sizing: border-box; margin: 0; }
-[hidden] { display: none !important; }
+/* The story (/story/): one screen after the other, over a 3D world. The simulation takes a few of these rules. base.css comes first */
 html { background: var(--deep); }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 body { color: var(--text); font: 400 clamp(17px, 1.35vw, 21px)/1.5 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; }
@@ -19,10 +9,6 @@ h1 span { display: block; } h1 .w, .w { display: inline-block; }
 h1 { font-size: clamp(36px, min(5.2vw, 9.6vh), 92px); line-height: 1.04; max-width: 11.4em; }
 h2 { font-size: clamp(34px, min(4.5vw, 8.8vh), 80px); line-height: 1.06; max-width: 10.5em; }
 a { color: var(--gold); text-underline-offset: .2em; text-decoration-thickness: 1px; }
-button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; border-radius: 6px; }
-.skip { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
-.skip:focus { width: auto; height: auto; clip-path: none; left: 16px; top: 12px; z-index: 9; background: var(--ink); padding: 8px 14px; }
 
 #world { position: fixed; inset: 0; width: 100%; height: 100lvh; }
 #town { position: fixed; inset: 0; width: 100%; height: 100lvh; opacity: 0; background: linear-gradient(#070A11 30%, #0D131E 46%, #070A11); }
@@ -32,13 +18,6 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #labels .gold { color: var(--gold); font-size: clamp(17px, 1.5vw, 24px); }
 #blade { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 
-header { position: fixed; inset: 0 0 auto; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 16px var(--side); font-size: 15px; pointer-events: none; }
-header a { pointer-events: auto; color: var(--ivory); text-decoration: none; }
-.brand { display: flex; align-items: center; gap: 10px; font-size: 19px; letter-spacing: -.01em; }
-.brand img { border-radius: 7px; }
-header nav a { color: var(--muted); transition: color .15s; } header nav [aria-current] { color: var(--ivory); }
-nav { display: flex; gap: clamp(16px, 2vw, 30px); } header nav a:hover { color: var(--ivory); }
-#alive { margin-right: auto; padding-left: 18px; border-left: 1px solid var(--line); font-size: 14px; color: var(--muted); } #alive::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--good); vertical-align: 1px; } #alive span { margin-left: 8px; font: 13px/1 var(--mono); color: var(--faint); } #alive:hover { color: var(--ivory); }
 
 /* the words of a scene. The page does not scroll: a push goes to the next stop (site.js), its words come from far away and the last ones go past the visitor */
 main { position: relative; z-index: 1; pointer-events: none; }
@@ -61,10 +40,6 @@ main a, main button, main input, main code { pointer-events: auto; }
 @keyframes down { 70%, to { transform: translateY(28px); opacity: 0; } }
 .pin > p:not(.actions) { max-width: 23em; text-wrap: pretty; text-shadow: 0 1px 14px var(--deep); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.button { display: inline-block; padding: 12px 20px; border-radius: 8px; background: var(--gold); color: var(--ink); font-size: clamp(16px, 1.15vw, 18px); font-weight: 600; line-height: 1.3; text-decoration: none; transition: background .15s, transform .15s; }
-.button:hover { background: #F8EA83; } .button:active { transform: scale(.97); }
-.button.quiet { background: var(--raise); color: var(--ivory); box-shadow: inset 0 0 0 1px var(--line); }
-.button.quiet:hover { background: #202B3D; }
 
 .answer { font-size: clamp(26px, 2.8vw, 46px); letter-spacing: -.025em; line-height: 1.2; color: var(--ivory); }
 #word { display: inline-block; min-width: 2.1em; border-bottom: 4px solid #33415A; color: transparent; transition: color .3s, border-color .3s; } #word.told { color: var(--gold); border-color: transparent; transition-delay: .45s; }
@@ -84,7 +59,6 @@ section[data-scene="line"] h2 { font-size: clamp(34px, min(4vw, 8vh), 70px); }
   section[data-scene="break"] .pin { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: end; align-content: safe end; justify-content: stretch; gap: 14px clamp(28px, 4vw, 72px); }
   section[data-scene="break"] :is(h2, #broken, #reply) { grid-column: 1; } section[data-scene="break"] .actions { grid-area: 1 / 2 / 4; align-self: end; }
   section[data-scene="break"] h2 { font-size: clamp(34px, min(4vw, 8vh), 70px); max-width: none; }
-}
 small { display: block; font-size: 15px; color: var(--muted); }
 #film { margin: auto; padding: 0; border: 0; background: none; width: min(94vw, 150vh, 1400px); max-width: none; max-height: none; } #film::backdrop { background: #03070DEB; }
 #film video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; background: #000; } #film form { margin-top: 14px; text-align: right; }
@@ -124,13 +98,8 @@ dd { font-size: clamp(28px, 2.9vw, 48px); font-weight: 600; letter-spacing: -.03
 .get { display: grid; gap: 24px; width: min(100%, 640px); }
 .get > div { min-width: 0; }
 h3 { font-size: clamp(20px, 1.6vw, 26px); line-height: 1.2; color: var(--ivory); margin-bottom: 12px; }
-code { font: 500 .92em/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ivory); }
-.copy { display: flex; align-items: stretch; border-radius: 8px; background: #0D131E; box-shadow: inset 0 0 0 1px #33415A; }
-.copy code { flex: 1; min-width: 0; padding: 16px 18px; font-size: 16px; white-space: nowrap; overflow-x: auto; scrollbar-width: none; align-self: center; }
-.copy .button { flex: none; min-width: 5.6em; }
 .get .note { margin-top: 10px; } .store { display: flex; align-items: center; gap: 18px; } .store .note { margin: 0; }
 .note { font-size: 15px; color: var(--muted); }
-footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }
 
 
 @media (max-width: 800px) {
@@ -141,14 +110,11 @@ footer { margin-top: 3vh; font-size: 15px; color: var(--muted); }
   .giants { gap: 2px 20px; } .giants button { font-size: 15px; } .giants b { font-size: 18px; }
   dl { gap: 10px 26px; } dd { font-size: 30px; }
   .pin { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
-}
-@media (max-width: 1000px) { #alive span { display: none; } }
-@media (max-width: 760px) { #alive, header nav a:is([href$=".mp4"], [href$="/docs"], [href$="#how"]) { display: none; } header nav { gap: 18px; } }  /* the film and the docs have their links below */
-@media (max-height: 740px) { #install .pin { gap: 10px; padding: 72px var(--side) 20px; } #install h2 { font-size: 40px; } #install .get { gap: 12px; } #install h3 { margin-bottom: 6px; } #install footer { margin-top: 0; } }
+@media (max-height: 740px) { #install .pin { gap: 10px; padding: 72px var(--side) 20px; } #install h2 { font-size: 40px; } #install .get { gap: 12px; } #install h3 { margin-bottom: 6px; } }
 @media (max-height: 560px) { .pin { padding-top: 64px; } h2 { font-size: 40px; } }
 @media (prefers-reduced-motion: reduce) { .live .pin, .live .pin.on, .live .w, .live .on .w, #stops li, #stops li.on, #rail button::before { transition: none; transform: none; } #cue::after { animation: none; } }
 /* no WebGL: a picture of the giant in place of the world, and a page that scrolls */
-.still body { background: var(--deep) url(giant.jpg) 72% 50% / cover fixed; }
+.still body { background: var(--deep) url(/giant.jpg) 72% 50% / cover fixed; }
 .still #world, .still #town, .still #labels, .still #stops canvas, .still section[data-scene="break"] { display: none; }
 .still .pin::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(75deg, #070A11E0, #070A1190 32%, transparent 58%); }
 .still #stops, .still #stops li { position: static; opacity: 1; transform: none; width: auto; height: auto; }

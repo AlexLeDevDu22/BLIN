@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glossary | BLIN</title>
+<meta name="description" content="The words of BLIN and Bittensor, in one line each.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="Glossary | BLIN">
+<meta property="og:description" content="The words of BLIN and Bittensor, in one line each.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/docs/glossary/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/docs/glossary/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false>How it works</button><div class=menu><a href="/how-it-works/"><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/" class=here>Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<div class=docs><details class=side open><summary>All pages of the documentation</summary><nav aria-label=Documentation><b>Start</b><a href="/docs/">Introduction</a><a href="/docs/quickstart/">Quickstart</a><a href="/docs/glossary/" class=here aria-current=page>Glossary</a><b>Use the models</b><a href="/docs/api/">API overview</a><a href="/docs/api/chat/">Chat completions</a><a href="/docs/api/decisions/">Decisions</a><a href="/docs/api/models/">Models</a><a href="/docs/api/errors/">Errors and limits</a><a href="/docs/api/keys/">API keys, planned</a><b>Lend a machine</b><a href="/docs/machine/">Install the client</a><a href="/docs/cli/">blin, the manual</a><a href="/docs/cards/">Graphics cards and servers</a><a href="/docs/app/">iPhone and Mac app</a><b>Run the network</b><a href="/docs/validator/">Run a validator</a><a href="/docs/local/">A network on one computer</a><a href="/docs/verify/">Check our work</a><b>Reference</b><a href="/docs/security/">Security and privacy</a><a href="/docs/papers/">Design documents</a></nav></details><main class=text><h1>Glossary</h1>
+<div class=wide><table>
+<thead>
+<tr>
+<th>Word</th>
+<th>What it means here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Token</strong></td>
+<td>A piece of a word. Models read and write tokens: about four letters of English each</td>
+</tr>
+<tr>
+<td><strong>Parameters</strong></td>
+<td>The numbers a model has learned. A giant has more than a trillion</td>
+</tr>
+<tr>
+<td><strong>Layer</strong></td>
+<td>A model is a stack of layers. A word goes through all of them, one after the other</td>
+</tr>
+<tr>
+<td><strong>Shard</strong></td>
+<td>The layers that one machine holds</td>
+</tr>
+<tr>
+<td><strong>Line</strong></td>
+<td>A few machines that hold a whole model together, and answer together</td>
+</tr>
+<tr>
+<td><strong>Mixture of experts</strong></td>
+<td>A model whose layers are split in experts. A word wakes a few of them only</td>
+</tr>
+<tr>
+<td><strong>Hidden states</strong></td>
+<td>What goes from a machine to the next: the numbers that stand for a word inside the model</td>
+</tr>
+<tr>
+<td><strong>Miner</strong></td>
+<td>A machine that holds layers and computes</td>
+</tr>
+<tr>
+<td><strong>Validator</strong></td>
+<td>A program that measures the machines, sends questions, checks the work and writes the pay</td>
+</tr>
+<tr>
+<td><strong>Council</strong></td>
+<td>All the validators, when they decide together. Two thirds of the stake make a decision valid</td>
+</tr>
+<tr>
+<td><strong>Stake</strong></td>
+<td>What a validator has put on Bittensor. It gives its vote a weight</td>
+</tr>
+<tr>
+<td><strong>Audit</strong></td>
+<td>One layer, drawn after the work, computed again by a validator</td>
+</tr>
+<tr>
+<td><strong>Probation</strong></td>
+<td>The three audits that a new machine passes before it is paid</td>
+</tr>
+<tr>
+<td><strong>Payday</strong></td>
+<td>The hour, drawn at random, when a machine receives its share of a turn</td>
+</tr>
+<tr>
+<td><strong>Weights on chain</strong></td>
+<td>What a validator writes on Bittensor: the part of the pay that each miner deserves</td>
+</tr>
+<tr>
+<td><strong>Hotkey</strong></td>
+<td>The key that signs the work of a machine or of a validator</td>
+</tr>
+<tr>
+<td><strong>NetUID</strong></td>
+<td>The number of a subnet. BLIN is 733 on the testnet</td>
+</tr>
+<tr>
+<td><strong>Relay</strong></td>
+<td>A validator that carries one region, or one model</td>
+</tr>
+</tbody>
+</table></div>
+<nav class=near aria-label="Other pages"><a href="/docs/quickstart/"><span>Before</span>Quickstart</a><a href="/docs/api/"><span>Next</span>API overview</a></nav></main><nav class=inside aria-label="On this page"></nav></div>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

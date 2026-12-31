@@ -2,7 +2,6 @@
 import {AIS, KINDS, PLACES, apart, cut, line, lonely, network, piece, router, time} from "./speed.js";
 import {city} from "./city.js";
 import {dot, layers} from "./layers.js";
-import {follow} from "./chain.js";
 
 const $ = (id) => document.getElementById(id), find = (css) => document.querySelector(css), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const make = (tag, set = {}, ...inside) => { const e = Object.assign(document.createElement(tag), set); e.append(...inside); return e; };
@@ -213,4 +212,3 @@ new ResizeObserver(() => { wide(); mass(); }).observe($("mass"));
 new ResizeObserver(() => { plan(AIS[now.ai]); if (calm) tick(9000); }).observe($("why"));
 $("hop").textContent = PLACES.city.ms.toFixed(1); show();
 if (!calm) requestAnimationFrame(tick);
-follow((block) => { $("alive").hidden = false; $("alive").querySelector("span").textContent = `block ${whole(block)}`; });

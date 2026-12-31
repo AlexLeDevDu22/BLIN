@@ -1,0 +1,49 @@
+title: Rewards: paid for verified work
+description: What a machine is paid for, why pay stays linear, when it arrives, and why a validator that copies the others earns little.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Layers held, times words written</h1></div>
+    <div><p class="lead">That is the whole price. Not the hardware you declare, not how long you have been there: only work that was checked.</p></div>
+  </div>
+  <div class="line">{{ slabs([14, 9, 5, 3], step=11, gap=44, tall=110, deep=66, label=["14 layers", "9 layers", "5 layers", "3 layers"]) }}<figcaption><span class="who">One line writes 1,000 words.</span><span class="what">Its machines are paid for 14,000, 9,000, 5,000 and 3,000 layers of work.</span></figcaption></div>
+</section>
+
+<section>
+  <h2>Pay follows computing power</h2>
+  <p class="lead">Six very different machines, as the planner shares the work between them.</p>
+  {{ doc_table("INCENTIVE.md", "| Machine | Share of the pay") }}
+</section>
+
+<section class="pair start">
+  <div><h2>Why it stays linear</h2><p class="lead">Any rule that pays a machine more than its work gets farmed: a large owner splits into many small names. We rejected each of them.</p></div>
+  <div>{{ doc_table("INCENTIVE.md", "| Rule we rejected") }}</div>
+</section>
+
+<section class="pair">
+  <div>
+    <h2>Paydays, so that copying does not pay</h2>
+    <p class="lead">A validator could skip all the work and copy the weights of another. So we do not touch what a machine earns. We draw when it is paid.</p>
+    <p>A turn lasts 8 epochs, 9.6 hours. The machines sit on a wheel, each on an arc as long as its work. Each epoch pays an eighth of the wheel. Over the turn, every machine receives exactly its share.</p>
+    <p>The order comes from the secrets of all the validators together. To know it, a validator must check the work.</p>
+  </div>
+  <div>{{ wheel([14, 9, 5, 3, 8, 11, 6, 4, 10, 7]) }}</div>
+</section>
+
+<section class="pair wideright">
+  <div><h2>What a copier earns</h2><p class="lead">Next to an honest validator with the same stake.</p><p class="note"><span class="tag">Simulated</span> On the chain's own rules, with 100 miners.</p></div>
+  <div>{{ bars([("Checks the work", 100, "us"), ("Copies the last weights", 5, "blue"), ("Writes the average of the past", 16, "blue"), ("Bets on who is left", 22, "blue"), ("Knows every past payday, and deduces the rest", 37, "blue")], "%", top=100, text=lambda v: f"{v}") }}</div>
+</section>
+
+<section>
+  <h2>Fair between models, and useful to miners</h2>
+  <div class="ways">
+    <div><h3>Whatever model it is given</h3><p>Work is counted in what a machine reads from its memory. Between three giants, the same machine earns the same within 2%.</p></div>
+    <div><h3>Never more than it can compute</h3><p>Machines prove their speed first. An answer known by heart earns nothing more.</p></div>
+    <div><h3>Half of it is yours to use</h3><p>For two tokens computed and checked, a miner may ask for one, in any program.</p></div>
+  </div>
+</section>
+
+<section class="end"><h2>What is left, in dollars</h2><p class="actions"><a class="button" href="/use-cases/hardware/">See the figures</a><a class="button quiet" href="{{ GITHUB }}/blob/main/docs/INCENTIVE.md">INCENTIVE.md</a></p></section>
+</main>

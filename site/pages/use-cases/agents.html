@@ -1,0 +1,45 @@
+title: Background agents on giant open models
+description: Agents that work overnight share a line of machines: while one waits, the others are answered. Why BLIN suits them, and how to plug one in.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Let a crowd of agents share a giant</h1></div>
+    <div><p class="lead">Agents that research, review or test in the background ask all night long. They need a strong model and a steady flow, not the fastest first word.</p>
+      <p class="actions"><a class="button" href="/docs/quickstart/">Plug one in</a></p></div>
+  </div>
+</section>
+
+<section>
+  <h2>One agent leaves a line idle. A crowd fills it</h2>
+  <p class="lead">Each row is a machine, each column a moment. A lonely agent, in yellow, leaves most machines without work. The others fill the holes.</p>
+  <div class="ways two"><div>{{ relay(1) }}<h3>One agent</h3></div><div>{{ relay(6) }}<h3>Six agents, same machines</h3></div></div>
+</section>
+
+<section class="pair wideright">
+  <div><h2>What a line of 11 NVIDIA H200 writes</h2><p class="lead">DeepSeek V4 Pro goes from {{ short(FIG['deepseek']['curve'][0][1]) }} tokens per second for one agent to {{ short(FIG['deepseek']['curve'][-1][1]) }} for thirty.</p><p class="note"><span class="tag">Calculated</span></p></div>
+  <div>{{ curve("deepseek") }}</div>
+</section>
+
+<section>
+  <h2>Made for long conversations</h2>
+  <p class="lead">An agent sends its history again at every step. A line keeps what it has read, and only reads what is new.</p>
+  {{ bars([("Before", 2582, "blue"), ("With the conversation cache and eight other optimizations", 178, "us")], " ms", text=lambda v: f"{v:,}") }}
+  <p class="note" style="margin-top:18px"><span class="tag solid">Measured</span> First word of the next question of a conversation, on six simulated devices that run the real engine. <a href="/how-it-works/speed/">All the measures</a></p>
+</section>
+
+<section class="pair">
+  <div><h2>Any agent that speaks to OpenAI</h2><p class="lead">Most tools let you choose the address of the model. Give them this one.</p>
+    <p>An agent writes its actions as text here: the API has no <code>tools</code> field, and says so clearly when a program sends one.</p></div>
+  {{ code(text='''OPENAI_BASE_URL=https://blin.garinio.com/v1
+OPENAI_API_KEY=none
+''') }}
+</section>
+
+<section class="pair">
+  <div><h2>Feed them with your own machine</h2><p class="lead">A miner may use the model it serves. Two tokens computed and checked give the right to one, to spend with any program.</p></div>
+  {{ code(text="blin          # in one window: your machine works\nblin --key    # in another: an address and a key") }}
+</section>
+
+<section class="end"><h2>See how a line would answer your agents</h2><p class="actions"><a class="button" href="/simulation/">Open the simulation</a></p></section>
+</main>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How BLIN works</title>
+<meta name="description" content="From a question to its answer: a model cut by layers, a word that crosses a line of machines, a check that nobody sees coming, and a pay that follows the work.">
+<meta name="theme-color" content="#070A11">
+<meta property="og:title" content="How BLIN works">
+<meta property="og:description" content="From a question to its answer: a model cut by layers, a word that crosses a line of machines, a check that nobody sees coming, and a pay that follows the work.">
+<meta property="og:image" content="https://blin.garinio.com/share.jpg">
+<meta property="og:url" content="https://blin.garinio.com/how-it-works/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://blin.garinio.com/how-it-works/">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/pages.css">
+<script src="/nav.js" type="module"></script>
+<script src="/pages.js" type="module"></script>
+</head>
+<body>
+<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site><div class=drop><button aria-expanded=false>Models</button><div class=menu><a href="/models/"><b>Every model</b>259 of the 300 most downloaded</a><a href="/models/giant/"><b>Giant</b>700 billion parameters and more</a><a href="/models/medium/"><b>Medium</b>100 to 450 billion</a><a href="/models/mini/"><b>Mini</b>Below 40 billion</a></div></div><div class=drop><button aria-expanded=false class=here>How it works</button><div class=menu><a href="/how-it-works/" class=here aria-current=page><b>Overview</b>From a question to its answer</a><a href="/how-it-works/splitting/"><b>Cutting a model</b>Where, and what travels</a><a href="/how-it-works/model-types/"><b>Kinds of models</b>Dense, experts, state space</a><a href="/how-it-works/verification/"><b>Catching cheaters</b>One layer, computed again</a><a href="/how-it-works/council/"><b>No one in charge</b>Two thirds of the stake decide</a><a href="/how-it-works/speed/"><b>Speed</b>Nine optimizations, measured</a><a href="/how-it-works/rewards/"><b>Rewards</b>Paid for verified work</a></div></div><div class=drop><button aria-expanded=false>Use cases</button><div class=menu><a href="/use-cases/"><b>Overview</b>Five ways to use it</a><a href="/use-cases/documents/"><b>Documents in bulk</b>Extract, classify, check</a><a href="/use-cases/agents/"><b>Background agents</b>Work that runs overnight</a><a href="/use-cases/decisions/"><b>Decisions</b>Route and moderate in one pass</a><a href="/use-cases/lasting-models/"><b>A model that stays</b>Build on open weights</a><a href="/use-cases/hardware/"><b>Your graphics card</b>What a machine earns</a></div></div><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/docs/">Docs</a></nav><div class=extra><a id=alive href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer" title="Bittensor testnet, read live from Opentensor's public node" hidden>Testnet <span></span></a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>From a question to its answer</h1></div>
+    <div><p class="lead">DeepSeek V4 Pro has 61 layers and weighs 865 GB. Eleven machines hold it together. Follow one word across them, in yellow.</p></div>
+  </div>
+  <figure class=line data-line="deepseek"><canvas role=img aria-label="A model cut into machines, crossed by the words of several people"></canvas><figcaption><span class=who></span><span class=what></span></figcaption></figure>
+</section>
+
+<section>
+  <h2>Five steps</h2>
+  <ol class="road">
+    <li><h3>Measured</h3><p>The validators time each new machine on real layers. What a machine says of itself can only make it look slower.</p></li>
+    <li><h3>Placed</h3><p>Every validator computes the same plan: as many layers as the machine can hold, and compute in the time its neighbours take. Two thirds of the stake sign it. <a href="/how-it-works/council/">No one in charge</a></p></li>
+    <li><h3>At work</h3><p>Your question enters by any validator. Each word crosses the line, while other words follow it. <a href="/how-it-works/splitting/">What travels</a></p></li>
+    <li><h3>Checked</h3><p>After the answer, a validator draws one layer of one machine and computes it again. <a href="/how-it-works/verification/">Catching cheaters</a></p></li>
+    <li><h3>Paid</h3><p>Layers held, times words written, once a check has passed. Validators write it on Bittensor, and the chain pays. <a href="/how-it-works/rewards/">Rewards</a></p></li>
+  </ol>
+</section>
+
+<section>
+  <h2>Who does what</h2>
+  <div class="ways level">
+    <div><svg viewBox="0 0 240 110" aria-hidden="true"><g fill="none" stroke="#33415A" stroke-width="2"><path d="M40 55H200M40 20L200 90M40 90L200 20"/></g><g fill="#C9D3E3"><circle cx="40" cy="20" r="9"/><circle cx="40" cy="55" r="9"/><circle cx="40" cy="90" r="9"/></g><g fill="#F0DC4E"><circle cx="200" cy="20" r="9"/><circle cx="200" cy="55" r="9"/><circle cx="200" cy="90" r="9"/></g></svg><h3>Users</h3><p>Ask any validator, in the format of OpenAI's API. If one stops, another answers.</p></div>
+    <div><svg class=slabs viewBox="0 0 206 105" aria-hidden=true><g class="s0"><path class=side d="M13.0 96.7v-54l34 -18.7v54z"/><path class=top d="M8.0 42.7h5l34 -18.7h-5z"/><path class=face d="M8.0 96.7v-54h5v54z"/></g><g class="s0 on"><path class=side d="M21.0 96.7v-54l34 -18.7v54z"/><path class=top d="M16.0 42.7h5l34 -18.7h-5z"/><path class=face d="M16.0 96.7v-54h5v54z"/></g><g class="s0"><path class=side d="M29.0 96.7v-54l34 -18.7v54z"/><path class=top d="M24.0 42.7h5l34 -18.7h-5z"/><path class=face d="M24.0 96.7v-54h5v54z"/></g><g class="s0"><path class=side d="M37.0 96.7v-54l34 -18.7v54z"/><path class=top d="M32.0 42.7h5l34 -18.7h-5z"/><path class=face d="M32.0 96.7v-54h5v54z"/></g><g class="s1"><path class=side d="M71.0 96.7v-54l34 -18.7v54z"/><path class=top d="M66.0 42.7h5l34 -18.7h-5z"/><path class=face d="M66.0 96.7v-54h5v54z"/></g><g class="s1"><path class=side d="M79.0 96.7v-54l34 -18.7v54z"/><path class=top d="M74.0 42.7h5l34 -18.7h-5z"/><path class=face d="M74.0 96.7v-54h5v54z"/></g><g class="s1 on"><path class=side d="M87.0 96.7v-54l34 -18.7v54z"/><path class=top d="M82.0 42.7h5l34 -18.7h-5z"/><path class=face d="M82.0 96.7v-54h5v54z"/></g><g class="s1"><path class=side d="M95.0 96.7v-54l34 -18.7v54z"/><path class=top d="M90.0 42.7h5l34 -18.7h-5z"/><path class=face d="M90.0 96.7v-54h5v54z"/></g><g class="s1"><path class=side d="M103.0 96.7v-54l34 -18.7v54z"/><path class=top d="M98.0 42.7h5l34 -18.7h-5z"/><path class=face d="M98.0 96.7v-54h5v54z"/></g><g class="s2"><path class=side d="M137.0 96.7v-54l34 -18.7v54z"/><path class=top d="M132.0 42.7h5l34 -18.7h-5z"/><path class=face d="M132.0 96.7v-54h5v54z"/></g><g class="s2"><path class=side d="M145.0 96.7v-54l34 -18.7v54z"/><path class=top d="M140.0 42.7h5l34 -18.7h-5z"/><path class=face d="M140.0 96.7v-54h5v54z"/></g><g class="s2 on"><path class=side d="M153.0 96.7v-54l34 -18.7v54z"/><path class=top d="M148.0 42.7h5l34 -18.7h-5z"/><path class=face d="M148.0 96.7v-54h5v54z"/></g><g class="s2"><path class=side d="M161.0 96.7v-54l34 -18.7v54z"/><path class=top d="M156.0 42.7h5l34 -18.7h-5z"/><path class=face d="M156.0 96.7v-54h5v54z"/></g><path class=word d="M58 60h11"/><path class=word d="M124 60h11"/></svg><h3>Miners</h3><p>Lend a machine and hold a few layers. They open the connection themselves: no port, no public address.</p></div>
+    <div><svg class=slabs viewBox="0 0 193 99" aria-hidden=true><g class="s0"><path class=side d="M13.0 90.7v-48l34 -18.7v48z"/><path class=top d="M8.0 42.7h5l34 -18.7h-5z"/><path class=face d="M8.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M26.0 90.7v-48l34 -18.7v48z"/><path class=top d="M21.0 42.7h5l34 -18.7h-5z"/><path class=face d="M21.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M39.0 90.7v-48l34 -18.7v48z"/><path class=top d="M34.0 42.7h5l34 -18.7h-5z"/><path class=face d="M34.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M52.0 90.7v-48l34 -18.7v48z"/><path class=top d="M47.0 42.7h5l34 -18.7h-5z"/><path class=face d="M47.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M65.0 90.7v-48l34 -18.7v48z"/><path class=top d="M60.0 42.7h5l34 -18.7h-5z"/><path class=face d="M60.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M78.0 90.7v-48l34 -18.7v48z"/><path class=top d="M73.0 42.7h5l34 -18.7h-5z"/><path class=face d="M73.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M91.0 90.7v-48l34 -18.7v48z"/><path class=top d="M86.0 42.7h5l34 -18.7h-5z"/><path class=face d="M86.0 90.7v-48h5v48z"/></g><g class="s0 on"><path class=side d="M104.0 70.7v-48l34 -18.7v48z"/><path class=top d="M99.0 22.700000000000003h5l34 -18.7h-5z"/><path class=face d="M99.0 70.7v-48h5v48z"/></g><g class="s0"><path class=side d="M117.0 90.7v-48l34 -18.7v48z"/><path class=top d="M112.0 42.7h5l34 -18.7h-5z"/><path class=face d="M112.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M130.0 90.7v-48l34 -18.7v48z"/><path class=top d="M125.0 42.7h5l34 -18.7h-5z"/><path class=face d="M125.0 90.7v-48h5v48z"/></g><g class="s0"><path class=side d="M143.0 90.7v-48l34 -18.7v48z"/><path class=top d="M138.0 42.7h5l34 -18.7h-5z"/><path class=face d="M138.0 90.7v-48h5v48z"/></g></svg><h3>Validators</h3><p>Measure, plan together, check the work and write the pay. All of them do the same job.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>When something breaks</h2>
+  <div class="ways">
+    <div><h3>A machine leaves</h3><p>The answer goes on from its last word, on another line. A machine without work takes the layers of the one that left, and nobody else moves.</p></div>
+    <div><h3>A machine freezes</h3><p>It is left after 5 seconds of silence. It may come back within 5 minutes and take its place again.</p></div>
+    <div><h3>A validator stops</h3><p>Machines are connected to all of them. The answers of the others go on.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Go deeper</h2>
+  <ul class="list">
+    <li><a href="/how-it-works/splitting/"><h3>Cutting a model</h3><p>Why by layers, where the cut falls, and the few kilobytes that travel.</p><span>6 to 67 KB a word</span></a></li>
+    <li><a href="/how-it-works/model-types/"><h3>Kinds of models</h3><p>Dense, mixture of experts, state space: how each one is shared.</p><span>143 architectures</span></a></li>
+    <li><a href="/how-it-works/verification/"><h3>Catching cheaters</h3><p>One layer, drawn after the work, computed again.</p><span>56 attacks tested</span></a></li>
+    <li><a href="/how-it-works/council/"><h3>No one in charge</h3><p>The same plan in every validator, signed by two thirds of the stake.</p><span>64 validators, 21 lying</span></a></li>
+    <li><a href="/how-it-works/speed/"><h3>Speed</h3><p>Nine optimizations, and what each one brings.</p><span>2.8 times faster</span></a></li>
+    <li><a href="/how-it-works/rewards/"><h3>Rewards</h3><p>What is paid, when, and why copying does not pay.</p><span>layers × words</span></a></li>
+  </ul>
+</section>
+</main>
+<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
+</body>
+</html>

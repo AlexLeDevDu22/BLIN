@@ -1,0 +1,54 @@
+title: Cutting a model between machines
+description: Three ways to share a giant between machines, why BLIN cuts by layers, how the engine finds the cut by itself, and what travels between two machines.
+---
+<main>
+<section class="hero">
+  <div class="words">
+    <div><h1>Cut where little has to travel</h1></div>
+    <div><p class="lead">Between two machines, the internet takes longer than the computing. So the best cut is the one that waits for the network as seldom as possible.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Three ways to share the same model</h2>
+  <p class="lead">Each row is a layer, each colour a machine. A word waits for the network at each yellow line.</p>
+  <div class="ways">
+    <div>{{ split("layers") }}<h3>By layers, as BLIN does</h3><p>Whole layers stay together. One wait per machine: 2 to 19 for a giant.</p></div>
+    <div>{{ split("slices") }}<h3>By slices</h3><p>Every machine takes a part of every layer. Two waits per layer: 86 to 186.</p></div>
+    <div>{{ split("experts") }}<h3>By experts</h3><p>The experts of each layer are spread around. Two waits per layer as well.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>Over the internet, layers win by 7 to 34 times</h2>
+  <p class="lead">Seconds per word for one person, with the fewest machines that hold the model.</p>
+  {{ doc_table("SPLITTING.md", "| Model | Machines | Layers, through") }}
+  <p class="note" style="margin-top:22px"><span class="tag">Calculated</span> Slices win inside one room, when a layer is slow enough. <a href="{{ GITHUB }}/blob/main/docs/SPLITTING.md">The whole comparison</a></p>
+</section>
+
+<section class="pair">
+  <div><h2>The engine finds the cut by itself</h2>
+    <p class="lead">Nobody describes a model to BLIN. It builds the graph of the whole model, where the weights of other machines have a shape and take no memory. Then it looks for the place where the fewest numbers cross.</p>
+    <p>The cut model gives the same bits as the whole one, down to one layer per machine.</p></div>
+  <div><svg viewBox="0 0 520 250" aria-hidden="true" class="curve"><g fill="none" stroke="#33415A" stroke-width="2"><path d="M40 60L130 40M40 60L130 125M40 190L130 125M40 190L130 210M130 40L220 125M130 125L220 125M130 210L220 125M130 40L220 60M220 60L220 125M300 125L390 40M300 125L390 125M300 125L390 210M390 40L480 80M390 125L480 80M390 125L480 180M390 210L480 180"/></g><path d="M220 125H300" stroke="#F0DC4E" stroke-width="5"/><g fill="#6283B8"><circle cx="40" cy="60" r="11"/><circle cx="40" cy="190" r="11"/><circle cx="130" cy="40" r="11"/><circle cx="130" cy="125" r="11"/><circle cx="130" cy="210" r="11"/><circle cx="220" cy="125" r="11"/><circle cx="220" cy="60" r="11"/></g><g fill="#C9D3E3"><circle cx="300" cy="125" r="11"/><circle cx="390" cy="40" r="11"/><circle cx="390" cy="125" r="11"/><circle cx="390" cy="210" r="11"/><circle cx="480" cy="80" r="11"/><circle cx="480" cy="180" r="11"/></g><path d="M260 14V236" stroke="#E6EAF1" stroke-width="1.5" stroke-dasharray="5 5"/><text x="60" y="246">first machine</text><text x="370" y="246">second machine</text></svg></div>
+</section>
+
+<section>
+  <h2>What travels</h2>
+  <dl class="facts">
+    <div><dt>per word, between two machines that share a giant</dt><dd>6 to 67 KB</dd></div>
+    <div><dt>per number: 8-bit integers, with one scale for 32 values</dt><dd>1 byte</dd></div>
+    <div><dt>of the time, the same next word as at full precision</dt><dd>99.3%</dd></div>
+    <div><dt>one wait between neighbours, against 40 through a validator</dt><dd>15 ms</dd></div>
+  </dl>
+  <p class="note" style="margin-top:28px">Neighbours speak straight to each other when one of them opens a port. The link is encrypted, and it is still checked.</p>
+</section>
+
+<section>
+  <h2>A line is balanced</h2>
+  <p class="lead">The slowest machine sets the pace, so every machine gets the layers that it computes in the same time. A strong one takes more, and earns more.</p>
+  {{ slabs([14, 9, 5, 3], step=9, gap=34, tall=90, deep=54, w=760, label=["workstation", "server card", "desktop", "laptop"]) }}
+</section>
+
+<section class="end"><h2>Not every model is built the same</h2><p class="actions"><a class="button" href="/how-it-works/model-types/">Kinds of models</a></p></section>
+</main>
