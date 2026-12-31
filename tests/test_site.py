@@ -202,6 +202,7 @@ def test_simulation():
         if k == "deepseek":
             assert f"DeepSeek V4 Pro on {n} {name} in one city, {speed[1]} tokens per second for each of 16 people at once; a thousand such lines, {day:.1f} billion" in guide
             assert f"A line of {n} {name} in one city would write DeepSeek V4 Pro at {speed[1]} tokens per second for each of 16" in (ROOT / "docs/PROPOSAL.md").read_text()
+    shown = 0
     for r in SPEED["router"]:  # everyone is answered, by short lines, faster than people read
         net, people = r["net"], r["people"]
         assert net["lines"] * r["r"]["people"] >= people > (net["lines"] - 1) * r["r"]["people"] and net["machines"] == net["lines"] * r["r"]["n"] and r["r"]["n"] <= 16, r
@@ -213,16 +214,20 @@ def test_simulation():
             own, own_each = f"{float(f'{r["alone"]:.3g}'):,.0f}", r["alone"] / people  # the same machines without BLIN
             assert f"| {ai} | {net['machines']:,} {r['name']} | {all_} | {own} | × {net['total'] / r['alone']:.1f} | {each} | {own_each:.1f} |" in doc or own_each >= 10 and f"| {own} | × {net['total'] / r['alone']:.1f} | {each} | {own_each:.0f} |" in doc, (ai, own)
             assert (net["total"] > r["alone"]) == (r["k"] != "q9"), "the documents say that BLIN only loses with the smallest"
-            assert re.search(rf"^\| (\*\*)?{re.escape(ai)}(\*\*, out on 17 December)? \|[^|]*\| {line} \| {net['lines']:,} \| \*\*{all_} tokens/s\*\* \| {own} \| {each} \|$", readme, re.M) or r["k"] in ("small", "q122", "q9"), ai
+            if row := re.search(rf"^\| {re.escape(ai)} \|[^|]*\| (.+) \|$", readme, re.M):  # the README shows some of them
+                assert row[1] == f"{line} | {net['lines']:,} | **{all_} tokens/s** | {own} | {each}", (ai, row[1])
+                shown += 1
             if r["k"] == "deepseek":
                 assert f"for 10,000 people at once on {ai}, {net['lines']} lines of {line} write {all_} tokens per second in all" in guide
                 assert f"For 10,000 people who ask {ai} at once, {net['lines']} lines of {line} would write {all_} tokens" in (ROOT / "docs/PROPOSAL.md").read_text()
+    assert shown == 4
+    for said in ("$1.17 to $2.81", "389 machines"):  # what a machine earns, and when customers burn as much as the chain mints
+        assert all(said in (ROOT / p).read_text() for p in ("README.md", "JUDGES.md", "docs/PROPOSAL.md", "docs/ECONOMY.md")), said
     home = PAGE
     for g in SPEED["gap"]:  # the same machines on one line, without BLIN and with it, and more and more people
         ours, own, more = *(f"{v:.0f}" if v >= 100 else f"{v:.1f}" for v in (g["with"], g["alone"])), f"{g['with'] / g['alone']:.1f}"
         assert f"| {g['people']} | {own} | {ours} | × {more} |" in doc, g
-        assert g["k"] != "deepseek" or re.search(rf"^\| {g['people']} \| {own} tokens/s \| {ours} tokens/s \| (\*\*)?× {more}", readme, re.M), g
-        assert g["k"] == "deepseek" or g["people"] == 16 or f"× {more}" in readme, g
+        assert g["k"] != "deepseek" or g["people"] not in (1, 30) or f"{more} {'times more for one person' if g['people'] == 1 else 'for 30'}" in guide, g
     r = next(r for r in SPEED["router"] if r["k"] == "deepseek" and r["people"] == 10000)
     assert f"<h2>Same machines. {r['net']['total'] / r['alone']:.1f} times more.</h2>" in home and f"{r['net']['machines']:,} NVIDIA H200" in home
     assert all(f"<b>{float(f'{v:.3g}'):,.0f}</b>" in home for v in (r["alone"], r["net"]["total"])) and f"{r['alone'] / 10000:.1f} for each person" in home and f"{r['net']['each']:.0f} for each person" in home

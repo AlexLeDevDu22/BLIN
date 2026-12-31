@@ -232,17 +232,28 @@ Of 24 audits of an Apple GPU sent to a small Arm computer, the latter accepted t
 ## 10. A giant answers
 
 **DeepSeek V4 Flash, 291 billion parameters, with its real weights** compressed to 97 GB (`UD-Q2_K_XL`), on one line of 14 computers lent by GitHub: **16 GB of memory**, **4 processor**
-threads and 2 to 4 layers each, <u>**no graphics card**</u>. They share nothing but the internet, and nobody can call them: everything goes through the validator. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143) can be
+threads and 2 to 4 layers each, <u>**no graphics card**</u>. They share nothing but the internet, and nobody can call them: everything goes through the validator. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/53019373486) can be
 read, and started again for nothing by anyone who copies the repository: `gh workflow run giant.yml -f model="DeepSeek V4 Flash"`, about 45 minutes.
 
 | | |
 | ------------------------------------- | -----------------------------------: |
-| Loaded, from the disk of each machine | 78 s |
+| Loaded, from the disk of each machine | 75 s |
 | Right answers | 3 of 3 |
-| 21 people at once, in all | 0 failed |
+| 25 people at once, in all | 0 failed |
 | Audits | 14 of 14 machines checked, 0 refused |
 
-It shows that a model that no machine of the line can hold is cut, relayed and checked with its real weights. Kept here: [the report, the figures and the log](../evidence/giant-2026-12-30/).
+**One answer was kept with its receipt**, and what the 14 machines computed for it. Right after the run, two other computers without a graphics card drew two machines each, downloaded their layers from Hugging Face, 4.5 GB of the 97, and computed them again:
+
+| | Machines drawn | Hidden states, median and worst | In all |
+|---|---|---:|---:|
+| x86 server, 4 threads, 16 GB | the 5th and the 7th of the line | 0.02 % and 0.32 %, 0.77 % and 0.85 % | 76 s |
+| Arm server, 4 threads, 16 GB | the 10th and the 13th | 0.34 % and 3.37 %, 0.14 % and 0.27 % | 52 s |
+
+Anybody can do it, [in a browser](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb) or with `scripts/receipt.py --file evidence/giant-2026-12-31`, and GitHub [does it again every day](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml).
+
+**The day before, 14 other computers had given the same answer to the same question**, word for word over 53 tokens, with the model cut in other places ([its run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/52662654143)).
+
+Kept here: the reports, the figures and the logs of [31 December](../evidence/giant-2026-12-31/) and of [30 December](../evidence/giant-2026-12-30/).
 
 ## 11. An NVIDIA card
 
@@ -271,6 +282,31 @@ A layer of DeepSeek V4 Flash at its true size (3.6 GB, random weights), next to 
 
 To write, the calculation holds: within 14 % from 8 to 128 words. What the slower reading of this card would change: [SIMULATION.md](SIMULATION.md). Kept here: [the report, the log and the times](../evidence/nvidia-t4-2026-12-30/).
 
+## 12. Can a customer tell?
+
+A model is sold under one name and in one precision. Someone serves it lighter: same name, same price, less memory. We asked 600 questions with known answers, to fill in forms: a total, a date, an order number, among others that look like it (`scripts/same_name.py`). Qwen3.5-0.8B, sold in 8 bits,
+always writes its likeliest word:
+
+| What answers | Weights | Right answers | Answers that changed |
+| ------------------------------------------- | -----: | ------------------: | ------------------: |
+| **8 bits, what is sold** | 834 MB | 95.2 % (93 to 97) | |
+| The same on a processor: an honest machine | 834 MB | 95.2 % (93 to 97) | 1.0 % (0 to 2) |
+| 6 bits | 647 MB | 94.3 % (92 to 96) | 1.2 % (1 to 2) |
+| 4 bits | 547 MB | 99.7 % (99 to 100) | 5.3 % (4 to 7) |
+| 3 bits | 481 MB | 85.8 % (83 to 88) | 13.0 % (11 to 16) |
+
+In brackets, where the figure would be 95 times in 100 with other questions. The lighter files are made from the file in 8 bits by `llama-quantize`.
+
+**No.** In 6 bits, the answers change as often as with an honest machine that has another chip, and here 4 bits even do better at this easy job: whoever looks at answers finds nothing. The same files in front of our auditor, one layer computed again each time, 600 audits for each line (40 questions, 15 cuts):
+
+| What answers | Passes one check | In doubt | Caught |
+| ------------ | ---------------: | -------: | -----: |
+| 6 bits | 0.8 % | 52.8 % | 46.3 % |
+| 4 bits | 0.2 % | 10.3 % | 89.5 % |
+| 3 bits | 0.2 % | 4.8 % | 95.0 % |
+
+With other questions, section 3 found 3.0 % for 6 bits. A doubt is not paid, and two in a row are a failure. Someone who also keeps the right weights, only to show their work, does no better: 0.3, 0.2 and 0.0 % of checks passed. The one who uses them for the very words that it will have to show passes more often (52, 27 and 20 %), and is caught after a few checks: section 3 says what it earns.
+
 ## Reproduce
 
 ```bash
@@ -285,4 +321,5 @@ uv run python tests/test_links.py                              # section 7
 uv run python scripts/scale.py region --devices 20 --km 1500 --churn 120 --back 10 --seconds 1200   # section 8
 uv run python scripts/verify.py                                # section 9, work of the testnet computed again on your computer
 gh workflow run giant.yml -f model="DeepSeek V4 Flash"         # section 10, from your own copy of the repository
+uv run python scripts/same_name.py                             # section 12, with llama-quantize on the PATH
 ```

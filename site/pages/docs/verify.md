@@ -21,6 +21,27 @@ It does three things, on your computer and without a wallet:
 
 The files are in [`evidence/testnet-733`]({{ GITHUB }}/tree/main/evidence/testnet-733).
 
+## Check the answer of a giant
+
+DeepSeek V4 Flash, 97 GB, answered from 14 computers of 16 GB. The answer, its receipt and the work of each machine are kept in [`evidence/giant-2026-12-31`]({{ GITHUB }}/tree/main/evidence/giant-2026-12-31).
+
+**[In your browser](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb)**, for free and with nothing to install: menu *Run all*, and a few minutes. Or on your computer:
+
+```sh
+uv run python scripts/receipt.py --file evidence/giant-2026-12-31
+```
+
+It draws one of the machines, downloads the only layer that it needs (2.3 GB), computes it again and compares. Another one each time: `--machines 14` does them all. GitHub [does it every day]({{ GITHUB }}/actions/workflows/check.yml).
+
+## Cheat, if you can
+
+```sh
+uv run python scripts/cheat.py               # three cheats of ours, half a minute
+uv run python scripts/cheat.py my_cheat.py   # yours
+```
+
+A cheat is a file with one function: what your machine answers instead of its work. The auditor of the validators judges it, then you see what a day of it earns. If it pays, [tell us]({{ GITHUB }}/issues/new?template=cheat.md).
+
 ## Check an answer that you just got
 
 ```sh
@@ -44,10 +65,11 @@ btcli subnet show 733 --network test
 | A cut model gives the same bits as the whole one | `tests/test_architectures.py`, `tests/test_reference.py` |
 | Cheaters are caught, honest machines are not | `tests/test_audit.py`, `tests/test_one_layer.py` |
 | 59 attacks have a defence | `tests/test_attacks.py` |
-| Honest work pays best | `scripts/strategies.py` |
+| Honest work pays best | `scripts/strategies.py`, `scripts/cheat.py` |
 | No validator is in charge | `tests/test_council.py`, `tests/test_together.py` |
 | Copying weights does not pay | `tests/test_copiers.py`, `scripts/copiers.py` |
 | A receipt that lies is found out | `tests/test_service.py` |
+| A lighter model does not show in the answers, and one check finds it | `scripts/same_name.py`, `scripts/calibrate_audit.py` |
 | An answer survives a machine that leaves | `tests/test_move.py`, `tests/test_silent.py` |
 | Speculation never changes an answer | `tests/test_speculation.py` |
 | The figures of this site come from the calculation | `tests/test_site.py` |

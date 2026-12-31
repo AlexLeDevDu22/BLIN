@@ -119,6 +119,7 @@ Each client has 8 answers at once at most, and 12,000 tokens then 50 per second.
 **A receipt for each answer.** The `id` of an answer opens its receipt, `GET /v1/receipts/{id}`, signed with the validator's key ([blin/receipts.py](../blin/receipts.py)): the file of the weights and its SHA-256, each machine with its layers and
 the audits that it passed, the digests of the question and of the answer. With `"check": true`, the validator draws one layer of every machine once the answer is written, computes it again, and keeps what went in and out of it. So a client does not have to believe the validator either:
 `uv run python scripts/receipt.py "Why is the sky blue?"` asks, checks the signature, and computes these layers on the client's own copy of the model. `tests/test_service.py` has it face two validators that lie, and it finds both.
+Of a model that the client could never hold, it downloads only the layers that it computes: a laptop checks the answer of a model of 97 GB with 2.3 GB of it (`--file evidence/giant-2026-12-31`).
 
 **A service of Bittensor, paid in gamma.** `/v1/service.json` describes this API in the format of [Bittensor's own guide](https://www.bittensor.com/docs/guides/services), so `btcli`, an agent or another subnet uses it without any code of ours ([blin/service.py](../blin/service.py)).
 A customer burns alpha of the subnet, $1 for one gamma, spends some at the validator, and signs its requests: no account, no card, no key. The price of an answer is on its receipt, and an answer that fails its check is free.
@@ -162,7 +163,7 @@ as the links of a line, 5 to 8 times more than as a single machine for the giant
 | `blin/client.py`, `scripts/install.sh` | the test client for Linux and macOS (`blin`), and its one-line installer |
 | `blin/router.py` | lines of miners, generation, failover, per-hop measurements |
 | `blin/api.py` | the format of OpenAI's API, and the limits of each client |
-| `blin/receipts.py` | the signed receipt of each answer, and the checks that clients ask for |
+| `blin/receipts.py`, `scripts/receipt.py` | the signed receipt of each answer, the checks that clients ask for, and the program that checks one anywhere |
 | `blin/service.py` | the validator as a service of Bittensor, paid in gamma |
 | `blin/planner.py` | measured speed model, plans the lines |
 | **`blin/council.py`** | what the validators decide together: the same plan from the same facts, the votes, the orders and how a machine checks them. No network and no clock in it |
@@ -174,7 +175,8 @@ as the links of a line, 5 to 8 times more than as a single machine for the giant
 | `scripts/council.py`, `scripts/catalogue.py`, `scripts/economy.py` | up to 64 validators and 1,000 machines; the giants of the catalogue read in their published files; what the owner of a machine is left with |
 | `blin/timing.py`, `blin/calibration/`, `scripts/calibrate.py` | how long a pass takes a device, from times measured on a processor, on a GPU, and on layers of a giant at their true size |
 | `blin/audit.py`, `scripts/calibrate_audit.py` | audit of one layer on the validator's CPU, and what its thresholds let pass |
-| `scripts/strategies.py` | what each way of cheating earns, next to honest work |
+| `scripts/strategies.py`, `scripts/cheat.py` | what each way of cheating earns, next to honest work; yours, in front of the real auditor |
+| `scripts/same_name.py`, `scripts/demand.py` | whether a customer can tell a lighter copy of a model; the subnets whose public code asks an AI ([DEMAND.md](DEMAND.md)) |
 | `blin/static/` | the live dashboard, and `models.json`, the library of models shared with the app |
 | `blin/devices.py` | registers your devices, and the phones that join, on the testnet subnet |
 | `blin/lab.py`, `scripts/engine_host.py` | the simulation's controls, and the Mac's GPU lent to its devices |

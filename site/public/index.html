@@ -32,6 +32,14 @@
   <figure class=line data-line="kimi"><div class=tabs role=group aria-label=Model><button data-ai="kimi" aria-pressed="true">Kimi K3.1 Pro</button><button data-ai="deepseek" aria-pressed="false">DeepSeek V4 Pro</button><button data-ai="glm" aria-pressed="false">GLM 5.3</button><button data-ai="qwen" aria-pressed="false">Qwen3.5 397B</button><button data-ai="oss" aria-pressed="false">gpt-oss 120B</button></div><canvas role=img aria-label="A model cut into machines, crossed by the words of several people"></canvas><figcaption><span class=who></span><span class=what></span></figcaption></figure>
 </section>
 
+<section id="receipts">
+  <h2>Your laptop can check the answer of a giant</h2>
+  <p class="lead">You pay for a model by its name, and nothing proves which one answered. On BLIN, the validator signs which weights and which machines wrote it, and computes a layer of each machine again. So can you.</p>
+  <div class="pair start"><div><p class=asked>Why is the sky blue? Answer in one sentence.</p><p class=answered>The sky appears blue because sunlight is scattered in all directions by the gases and particles in Earth&#x27;s atmosphere, with shorter-wavelength blue light being scattered more than other colors.</p><p class=note>DeepSeek V4 Flash, 291 billion parameters, on 14 computers of 16 GB that share only the internet. 34 tokens, on 31 December 2026.</p><h3 class=again>Check it yourself</h3><p class=note>One layer is downloaded, 2.3 GB of the 97, computed again on this very text, and compared.</p><p class=actions><a class=button href="https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb">In your browser, for free</a></p><p class=note>Or on your computer:</p><div class=code><div class=tabs role=group aria-label=Language><button aria-pressed="true">Shell</button></div><pre><code>git clone https://github.com/AlexLeDevDu22/BLIN &amp;&amp; cd BLIN
+uv sync &amp;&amp; scripts/build_engine.sh
+uv run python scripts/receipt.py --file evidence/giant-2026-12-31</code></pre></div></div><div class="panel receipt"><h3>Its receipt</h3><div class=strip role=img aria-label="43 layers on 14 machines, one of each computed again"><span style=flex:3><i class=on></i><i class=on></i><i class=on></i></span><span style=flex:4><i></i><i></i><i class=on></i><i></i></span><span style=flex:4><i></i><i></i><i></i><i class=on></i></span><span style=flex:4><i></i><i></i><i></i><i class=on></i></span><span style=flex:4><i class=on></i><i></i><i></i><i></i></span><span style=flex:3><i></i><i></i><i class=on></i></span><span style=flex:3><i></i><i></i><i class=on></i></span><span style=flex:3><i></i><i></i><i class=on></i></span><span style=flex:3><i></i><i class=on></i><i></i></span><span style=flex:3><i></i><i class=on></i><i></i></span><span style=flex:2><i></i><i class=on></i></span><span style=flex:2><i class=on></i><i></i></span><span style=flex:2><i class=on></i><i></i></span><span style=flex:3><i class=on></i><i></i><i></i></span></div><p class=note><b class=cell></b>A layer <b class="cell on"></b>Computed again by the validator</p><dl><div><dt>Machines</dt><dd>14, for 43 layers. A layer of each was drawn after the answer, and computed again: 14 right of 14</dd></div><div><dt>Weights</dt><dd><a href="https://huggingface.co/unsloth/DeepSeek-V4-Flash-GGUF/blob/e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0/UD-Q2_K_XL/DeepSeek-V4-Flash-UD-Q2_K_XL-00001-of-00003.gguf">DeepSeek-V4-Flash-UD-Q2_K_XL-00001-of-00003.gguf</a><span class=sum>SHA-256 5475dce5d7189b43</span></dd></div><div><dt>Signed</dt><dd>by the validator, over the digests of the question and of the answer</dd></div></dl><p class=note><a href="https://github.com/AlexLeDevDu22/BLIN/blob/main/evidence/giant-2026-12-31/receipt.json">The whole receipt</a>, and <a href="/docs/api/receipts/">how to read it</a></p></div></div>
+</section>
+
 <section class="open-air" id="network">
   <div>
     <h2>Live on Bittensor's testnet</h2>
@@ -54,26 +62,25 @@
 </section>
 
 <section id="ask" hidden>
-  <h2>Every answer has a receipt</h2>
-  <p class="lead">You pay for a model by its name, and nothing proves which one answered. Here the validator signs which weights were used and which machines computed them, and computes a layer of each again. Try it on the test network.</p>
+  <h2>Ask, and watch the check</h2>
+  <p class="lead">A small model on two small servers answers here. It shows the receipt, not the speed of a giant.</p>
   <div class="pair start">
     <div>
       <form id="asking"><label for="question">Your question</label><textarea id="question" rows="4" maxlength="600" required>Which city is in this text? Answer with its name only. Text: The meeting with Ana moved to Lisbon, on Friday.</textarea><button class="button">Ask the test network</button></form>
       <p id="said" aria-live="polite"></p>
     </div>
-    <div class="panel" id="receipt" hidden>
+    <div class="panel receipt" id="receipt" hidden>
       <h3>Receipt</h3>
       <div id="strip" aria-hidden="true"></div>
       <ul id="crew" aria-live="polite"></ul>
       <dl>
-        <div><dt>Weights</dt><dd><a id="file"></a><span id="sum"></span></dd></div>
+        <div><dt>Weights</dt><dd><a id="file"></a><span class="sum" id="sum"></span></dd></div>
         <div><dt>Question and answer</dt><dd id="digests"></dd></div>
         <div><dt>Signed by</dt><dd id="signer"></dd></div>
       </dl>
       <p class="note"><a id="whole">The whole receipt</a>, and how to <a href="/docs/api/receipts/">check it on your own computer</a></p>
     </div>
   </div>
-  <p class="note">A small model on two small servers answers here: it shows the receipt, not the speed of a giant.</p>
 </section>
 
 <section>

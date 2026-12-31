@@ -73,7 +73,7 @@ Any rule that pays a machine more than its verified compute is farmed by a big o
 | Cap per coldkey | coldkeys are free |
 
 With linear pay, a small owner is not crushed by a large one: each is paid for its own work, whoever its neighbours are, and in our simulation of up to 1,000 machines a used
-RTX 4090 at home earns more for each dollar of hardware than the cards of an owner who has 40 % of the network ([ECONOMY.md](ECONOMY.md)). Splitting does not pay: the demo's workstation earns 16.5 to 31.9 % once split, instead of 39.3 % (`tests/test_planner.py`).
+RTX 4090 at home earns at least as much for each dollar of hardware as the cards of an owner who has 40 % of the network. It takes 80 % of the emission for the machines, which is what we plan after a year ([ECONOMY.md](ECONOMY.md)). Splitting does not pay: the demo's workstation earns 16.5 to 31.9 % once split, instead of 39.3 % (`tests/test_planner.py`).
 
 ## 2. A line carries several requests at once
 
@@ -294,6 +294,7 @@ Over a turn each machine receives exactly its share, and working only at the sta
 
 | Parameter | Value | Why |
 |---|---|---|
+| Split of the emission, planned | 5 % team, 5 % validators once root is paid, the rest for the machines: 80 % after a year | what the owner of one card needs to earn as much, for each dollar of hardware, as the owner of a hundred ([ECONOMY.md](ECONOMY.md)). A subnet starts at 18, 41 and 41 % |
 | `SLOTS` (`--slots`), `MAX_SLOTS` | 8, 128 | requests a machine always has room for, and the most a line carries; one is always free for a user |
 | `CROWD` | 2 | a pass on a full line takes at most this many times what it takes alone: beyond, more requests only make everybody wait |
 | `CTX_PER_SEQ` | 1 024 tokens | prompt + answer per request; HTTP 400 above, before any miner sees it |

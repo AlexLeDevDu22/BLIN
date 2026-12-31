@@ -58,3 +58,5 @@ uv run python scripts/receipt.py "Why is the sky blue?"
 This program asks a question, then believes nobody. It checks the digests and the signature, reads on the chain that the signer is a validator, compares the weights with its own copy of the model, and computes the layers again.
 
 With `--light`, it checks everything but the computing, and needs neither the engine nor the model.
+
+`--save folder` keeps an answer with its receipt and the work of its machines, and `--file folder` checks it later, on any computer. Of a model that your computer could never hold, it downloads only the layers that it computes: [try it with the answer of a giant](/docs/verify/).

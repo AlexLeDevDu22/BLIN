@@ -33,7 +33,7 @@ An answer with a [check](/docs/api/receipts/) costs twice as much, because its w
 
 ## Who gets the money
 
-Gamma burns the alpha that it is made of. Its value goes to everybody who holds alpha of the subnet, and alpha is what Bittensor pays to the machines and the validators.
+Gamma burns the alpha that it is made of: nobody receives it. The machines, the validators and the team receive the alpha that the chain mints each day. We plan to give 80% of it to the machines, so that the owner of one card earns as much for each dollar of hardware as the owner of a hundred ([every figure](https://github.com/AlexLeDevDu22/BLIN/blob/main/docs/ECONOMY.md)).
 
 Spend a little at a time: what you spent at a validator can only be used there, and is never paid back.
 

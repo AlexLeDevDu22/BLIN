@@ -12,6 +12,7 @@ import math
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from markdown_it import MarkdownIt
@@ -203,6 +204,26 @@ def code(**ways: str) -> str:
     names = {"curl": "curl", "python": "Python", "js": "JavaScript", "text": "Shell", "json": "Answer"}
     return ("<div class=code><div class=tabs role=group aria-label=Language>" + "".join(f'<button aria-pressed="{"true" if not i else "false"}">{names[k]}</button>' for i, k in enumerate(ways)) + "</div>"
             + "".join(f'<pre{" hidden" if i else ""}><code>{html.escape(v.strip(chr(10)))}</code></pre>' for i, v in enumerate(ways.values())) + "</div>")
+
+
+def kept(folder: str, name: str, whole_gb: int, layer_gb: float) -> str:
+    """An answer that was kept with its receipt (scripts/receipt.py --save), and how to check it. A cell is a layer; in yellow, those that were computed again."""
+    d = json.loads((HERE.parent / "evidence" / folder / "receipt.json").read_text())
+    r, crew = d["receipt"], sorted(d["receipt"]["machines"], key=lambda m: m["layers"][0])
+    assert all(m["check"]["verdict"] == "pass" for m in crew), "this one is not to be shown"
+    file, last = r["weights"].split("/")[-1], crew[-1]["layers"][1]
+    strip = "".join(f"<span style=flex:{m['layers'][1] - m['layers'][0]}>" + "".join(f'<i{" class=on" if m["check"]["layers"][0] <= i < m["check"]["layers"][1] else ""}></i>' for i in range(*m["layers"])) + "</span>" for m in crew)
+    return (f'<div class="pair start"><div><p class=asked>{html.escape(d["messages"][-1]["content"])}</p><p class=answered>{html.escape(d["answer"].strip())}</p>'
+            f'<p class=note>{name}. {r["tokens"]["written"]} tokens, on {time.strftime("%-d %B %Y", time.gmtime(r["created"]))}.</p>'
+            f'<h3 class=again>Check it yourself</h3><p class=note>One layer is downloaded, {layer_gb:.1f} GB of the {whole_gb}, computed again on this very text, and compared.</p>'
+            f'<p class=actions><a class=button href="https://colab.research.google.com/github/{GITHUB.split("/", 3)[3]}/blob/main/scripts/check_giant.ipynb">In your browser, for free</a></p><p class=note>Or on your computer:</p>'
+            + code(text=f"git clone {GITHUB} && cd BLIN\nuv sync && scripts/build_engine.sh\nuv run python scripts/receipt.py --file evidence/{folder}")
+            + f'</div><div class="panel receipt"><h3>Its receipt</h3><div class=strip role=img aria-label="{last} layers on {len(crew)} machines, one of each computed again">{strip}</div>'
+            f'<p class=note><b class=cell></b>A layer <b class="cell on"></b>Computed again by the validator</p>'
+            f'<dl><div><dt>Machines</dt><dd>{len(crew)}, for {last} layers. A layer of each was drawn after the answer, and computed again: {len(crew)} right of {len(crew)}</dd></div>'
+            f'<div><dt>Weights</dt><dd><a href="{r["weights"]}">{file}</a><span class=sum>SHA-256 {r["weights_sha256"][0][:16]}</span></dd></div>'
+            f'<div><dt>Signed</dt><dd>by the validator, over the digests of the question and of the answer</dd></div></dl>'
+            f'<p class=note><a href="{GITHUB}/blob/main/evidence/{folder}/receipt.json">The whole receipt</a>, and <a href="/docs/api/receipts/">how to read it</a></p></div></div>')
 
 
 def doc_table(name: str, start: str, *columns: int) -> str:

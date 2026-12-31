@@ -1,0 +1,471 @@
+18:49:17  on each computer, before the start:  export BLIN_AT=http://10.x.x.x:8790
+18:49:23  computer 12 is here: Intel(R) Xeon(R) 6975P-C, 2 cores, 15 GB of memory, Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)
+18:49:24  computer 8 is here: AMD EPYC 9V45 96-Core Processor, 2 cores, 16 GB of memory
+18:49:25  computer 10 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+18:49:25  computer 9 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+18:49:25  computer 4 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+18:49:25  computer 7 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+18:49:26  computer 11 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+18:49:26  computer 14 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+18:49:26  computer 2 is here: Intel(R) Xeon(R) 6975P-C, 2 cores, 15 GB of memory, Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)
+18:49:26  computer 3 is here: AMD EPYC 9V45 96-Core Processor, 2 cores, 16 GB of memory
+18:49:29  computer 13 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+18:49:29  computer 5 is here: AMD EPYC 7763 64-Core Processor, 2 cores, 16 GB of memory
+18:49:29  computer 1 is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+18:49:29  computer 6 is here: INTEL(R) XEON(R) PLATINUM 8573C, 2 cores, 16 GB of memory
+18:49:31  validator is here: AMD EPYC 9V74 80-Core Processor, 2 cores, 16 GB of memory
+18:49:34  validator becomes the validator.
+18:49:34  Its disk has 112 GB free, and the largest model that they could hold has 130: free some there, or add a computer that has more.
+18:49:42  All together they download 4890 MB per second.
+18:49:42  Qwen3.5 0.8B: 0.8 billion numbers, 1 GB, on 14 machines
+18:49:47  validator: validator uid 0 on subnet 733: dashboard on port 8765
+18:49:47  The 14 machines connect to the validator.
+18:49:49  validator: computer 8 joined (uid 2): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 4 joined (uid 5): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 3 joined (uid 10): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 11 joined (uid 7): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 7 joined (uid 6): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 14 joined (uid 8): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 2 joined (uid 9): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 10 joined (uid 3): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 6 joined (uid 14): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 12 joined (uid 1): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 5 joined (uid 12): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 13 joined (uid 11): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 9 joined (uid 4): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  validator: computer 1 joined (uid 13): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:49:49  The validator cuts the model in parts and gives one to each machine, which downloads only that part.
+18:49:53  validator: computer 2: its port 8766 does not open, its states go through the validator
+18:49:53  validator: computer 7: its port 8766 does not open, its states go through the validator
+18:49:53  validator: computer 14: its port 8766 does not open, its states go through the validator
+18:49:53  validator: computer 11: its port 8766 does not open, its states go through the validator
+18:49:56  validator: computer 9: its port 8766 does not open, its states go through the validator
+18:49:56  validator: computer 13: its port 8766 does not open, its states go through the validator
+18:49:57  validator: computer 8: its port 8766 does not open, its states go through the validator
+18:49:58  validator: computer 4: its port 8766 does not open, its states go through the validator
+18:49:59  validator: computer 3: its port 8766 does not open, its states go through the validator
+18:49:59  validator: computer 1: its port 8766 does not open, its states go through the validator
+18:50:00  validator: computer 6: its port 8766 does not open, its states go through the validator
+18:50:00  validator: computer 12: its port 8766 does not open, its states go through the validator
+18:50:00  validator: computer 5: its port 8766 does not open, its states go through the validator
+18:50:01  validator: computer 10: its port 8766 does not open, its states go through the validator
+18:50:03  validator: new plan: 4 chain(s); computer 11 [0,8) → computer 14 [8,22) → computer 7 [22,24); computer 6 [0,5) → computer 1 [5,13) → computer 9 [13,21) → computer 3 [21,24); computer 12 [0,7) → computer 10 [7,20) → computer 5 [20,24); computer 2 [0,5) → computer 4 [5,13) → computer 13 [13,21) → computer 8 [21,24)
+18:50:04  validator: computer 2 serves layers [0,5)
+18:50:04  validator: computer 12 serves layers [0,7)
+18:50:05  validator: computer 1 serves layers [5,13)
+18:50:05  validator: computer 11 serves layers [0,8)
+18:50:05  validator: computer 7 serves layers [22,24) + output head
+18:50:05  validator: computer 14 serves layers [8,22)
+18:50:05  validator: computer 9 serves layers [13,21)
+18:50:05  validator: computer 4 serves layers [5,13)
+18:50:05  validator: computer 13 serves layers [13,21)
+18:50:05  validator: computer 10 serves layers [7,20)
+18:50:06  validator: computer 5 serves layers [20,24) + output head
+18:50:06  validator: computer 3 serves layers [21,24) + output head
+18:50:06  validator: computer 8 serves layers [21,24) + output head
+18:50:07  validator: computer 6 serves layers [0,5)
+18:50:10  One person asks: does it answer well, and how fast?
+18:50:15  It reads a long text before it answers.
+18:50:19  One person asks, to compare.
+18:50:23  1 at once: 14.7 tokens per second in all, 15.53 for each
+18:50:23  2 people ask at the same moment.
+18:50:28  2 at once: 28.5 tokens per second in all, 16.16 for each
+18:50:28  4 people ask at the same moment.
+18:50:33  4 at once: 50.3 tokens per second in all, 14.46 for each
+18:50:33  8 people ask at the same moment.
+18:50:41  8 at once: 65.3 tokens per second in all, 8.93 for each
+18:50:41  16 people ask at the same moment.
+18:50:52  16 at once: 94.0 tokens per second in all, 7.63 for each
+18:50:52  32 people ask at the same moment.
+18:51:09  32 at once: 116.3 tokens per second in all, 5.79 for each
+18:51:09  63 people ask at the same moment.
+18:51:31  63 at once: 186.1 tokens per second in all, 4.01 for each
+18:51:45  BLIN is killed on one of the machines that write this answer, in the middle of it.
+18:51:46  computer 7 is killed
+18:51:47  validator: computer 7 left (uid 6)
+18:51:47  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+18:51:51  validator: new plan: 4 chain(s); computer 2 [0,7) → computer 13 [7,19) → computer 8 [19,24); computer 11 [0,7) → computer 14 [7,19) → computer 9 [19,24); computer 6 [0,7) → computer 4 [7,19) → computer 10 [19,24); computer 12 [0,5) → computer 3 [5,13) → computer 5 [13,21) → computer 1 [21,24)
+18:51:52  validator: computer 8 serves layers [19,24) + output head
+18:51:53  validator: computer 3 serves layers [5,13)
+18:51:53  validator: computer 2 serves layers [0,7)
+18:51:53  validator: computer 11 serves layers [0,7)
+18:51:53  validator: computer 6 serves layers [0,7)
+18:51:53  validator: computer 12 serves layers [0,5)
+18:51:53  validator: computer 5 serves layers [13,21)
+18:51:53  validator: computer 14 serves layers [7,19)
+18:51:53  validator: computer 1 serves layers [21,24) + output head
+18:51:53  validator: computer 9 serves layers [19,24) + output head
+18:51:53  validator: computer 4 serves layers [7,19)
+18:51:53  validator: computer 13 serves layers [7,19)
+18:51:53  validator: computer 10 serves layers [19,24) + output head
+18:52:00  validator: computer 7 joined (uid 6): Linux x86_64, 4.0 CPU, 800 MiB for BLIN
+18:52:03  validator: computer 7: its port 8766 does not open, its states go through the validator
+18:52:05  validator: new plan: 4 chain(s); computer 7 [0,8) → computer 11 [8,21) → computer 14 [21,24); computer 2 [0,5) → computer 13 [5,13) → computer 4 [13,21) → computer 9 [21,24); computer 12 [0,7) → computer 1 [7,19) → computer 5 [19,24); computer 6 [0,5) → computer 3 [5,14) → computer 8 [14,23) → computer 10 [23,24)
+18:52:06  validator: computer 8 serves layers [14,23)
+18:52:06  validator: computer 14 serves layers [21,24) + output head
+18:52:06  validator: computer 2 serves layers [0,5)
+18:52:06  validator: computer 7 serves layers [0,8)
+18:52:06  validator: computer 6 serves layers [0,5)
+18:52:06  validator: computer 3 serves layers [5,14)
+18:52:06  validator: computer 12 serves layers [0,7)
+18:52:06  validator: computer 10 serves layers [23,24) + output head
+18:52:06  validator: computer 4 serves layers [13,21)
+18:52:06  validator: computer 11 serves layers [8,21)
+18:52:06  validator: computer 9 serves layers [21,24) + output head
+18:52:06  validator: computer 13 serves layers [5,13)
+18:52:06  validator: computer 1 serves layers [7,19)
+18:52:06  validator: computer 5 serves layers [19,24) + output head
+18:52:08  The other line took over 89 characters into the answer and went on without a gap: 2.27 s of waiting at most
+18:52:14  The validator draws a layer of each machine and computes it again, to check that nobody cheats.
+18:52:14  validator: computer 7 does not show the states of a request drawn for an audit (computer 7 disconnected): its unchecked work is not paid
+18:52:19  One more answer, with its receipt: a layer of every machine is computed again on this very text.
+18:52:26  computer 7 now cheats: it answers without computing. The validator does not know.
+18:52:26  computer 7 is told to cheat
+18:52:27  validator: computer 7 left (uid None)
+18:52:27  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+18:52:27  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+18:52:27  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+18:52:27  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+18:52:27  validator: computer 7 failed a request (computer 7: ConnectionError disconnected): the request moves to another chain
+18:52:28  validator: computer 7 is back (uid 6) and takes its place again
+18:52:29  validator: computer 7 serves layers [0,8)
+18:52:36  validator: AUDIT FAILED: computer 7 layers [3,4): what it said it had before layer 3 is off by 69.9% (tolerance 8%). Score and unpaid work wiped, banned for 60 min
+18:52:36  The cheater is caught in 9.7 s, and nobody else is accused
+18:52:36  Qwen3.5 0.8B: done
+18:52:37  validator: computer 2 left (uid 9)
+18:52:37  validator: computer 7 left (uid 6)
+18:52:37  validator: computer 9 left (uid 4)
+18:52:37  validator: computer 9 does not show the states of a request drawn for an audit (computer 9 disconnected): its unchecked work is not paid
+18:52:37  validator: computer 13 left (uid 11)
+18:52:37  validator: computer 3 left (uid 10)
+18:52:37  validator: computer 1 left (uid 13)
+18:52:37  validator: computer 11 left (uid 7)
+18:52:37  validator: computer 12 left (uid 1)
+18:52:37  validator: computer 4 left (uid 5)
+18:52:37  validator: computer 14 left (uid 8)
+18:52:38  validator: computer 8 left (uid 2)
+18:52:38  validator: computer 5 left (uid 12)
+18:52:38  validator: computer 10 left (uid 3)
+18:52:38  validator: computer 6 left (uid 14)
+18:52:40  Next: DeepSeek V4 Flash (UD-Q2_K_XL, 97 GB, 1 copy, about 12 min)
+18:52:40  DeepSeek V4 Flash: 291 billion numbers, 97 GB, on 14 machines
+18:52:40  The validator first downloads the whole model, to check any part of it: about 4 min.
+19:00:25  validator: validator uid 0 on subnet 733: dashboard on port 8765
+19:00:26  The 14 machines connect to the validator.
+19:00:27  validator: computer 14 joined (uid 8): Linux x86_64, 4.0 CPU, 13403 MiB for BLIN
+19:00:27  validator: computer 1 joined (uid 13): Linux x86_64, 4.0 CPU, 13406 MiB for BLIN
+19:00:27  validator: computer 6 joined (uid 14): Linux x86_64, 4.0 CPU, 13376 MiB for BLIN
+19:00:27  validator: computer 7 joined (uid 6): Linux x86_64, 4.0 CPU, 13419 MiB for BLIN
+19:00:27  validator: computer 9 joined (uid 4): Linux x86_64, 4.0 CPU, 13392 MiB for BLIN
+19:00:27  validator: computer 2 joined (uid 9): Linux x86_64, 4.0 CPU, 13195 MiB for BLIN
+19:00:27  validator: computer 11 joined (uid 7): Linux x86_64, 4.0 CPU, 13413 MiB for BLIN
+19:00:27  validator: computer 10 joined (uid 3): Linux x86_64, 4.0 CPU, 13408 MiB for BLIN
+19:00:27  validator: computer 4 joined (uid 5): Linux x86_64, 4.0 CPU, 13397 MiB for BLIN
+19:00:27  validator: computer 8 joined (uid 2): Linux x86_64, 4.0 CPU, 13417 MiB for BLIN
+19:00:27  validator: computer 3 joined (uid 10): Linux x86_64, 4.0 CPU, 13438 MiB for BLIN
+19:00:27  validator: computer 12 joined (uid 1): Linux x86_64, 4.0 CPU, 13199 MiB for BLIN
+19:00:27  validator: computer 13 joined (uid 11): Linux x86_64, 4.0 CPU, 13424 MiB for BLIN
+19:00:28  validator: computer 5 joined (uid 12): Linux x86_64, 4.0 CPU, 13419 MiB for BLIN
+19:00:28  The validator cuts the model in parts and gives one to each machine, which downloads only that part.
+19:00:29  validator: new plan: 1 chain(s); computer 9 [0,3) → computer 3 [3,7) → computer 8 [7,11) → computer 11 [11,15) → computer 13 [15,19) → computer 14 [19,22) → computer 4 [22,25) → computer 1 [25,28) → computer 5 [28,31) → computer 10 [31,34) → computer 12 [34,36) → computer 6 [36,38) → computer 2 [38,40) → computer 7 [40,43)
+19:00:43  validator: computer 2 serves layers [38,40)
+19:00:52  validator: computer 12 serves layers [34,36)
+19:00:54  validator: computer 14 serves layers [19,22)
+19:00:57  validator: computer 7 serves layers [40,43) + output head
+19:01:02  validator: computer 11 serves layers [11,15)
+19:01:12  validator: computer 9 serves layers [0,3)
+19:01:17  validator: computer 1 serves layers [25,28)
+19:01:21  validator: computer 10 serves layers [31,34)
+19:01:22  validator: computer 5 serves layers [28,31)
+19:01:23  validator: computer 6 serves layers [36,38)
+19:01:26  validator: computer 13 serves layers [15,19)
+19:01:28  validator: computer 4 serves layers [22,25)
+19:01:39  validator: computer 8 serves layers [7,11)
+19:01:39  validator: computer 3 serves layers [3,7)
+19:01:43  One person asks: does it answer well, and how fast?
+19:04:01  It reads a long text before it answers.
+19:04:58  One person asks, to compare.
+19:05:21  1 at once: 0.5 tokens per second in all, 0.69 for each
+19:05:21  2 people ask at the same moment.
+19:05:46  2 at once: 1.0 tokens per second in all, 0.68 for each
+19:05:46  4 people ask at the same moment.
+19:06:14  4 at once: 1.7 tokens per second in all, 0.78 for each
+19:06:14  8 people ask at the same moment.
+19:06:52  8 at once: 2.5 tokens per second in all, 0.56 for each
+19:06:52  16 people ask at the same moment.
+19:07:46  16 at once: 3.6 tokens per second in all, 0.53 for each
+19:07:46  25 people ask at the same moment.
+19:08:55  25 at once: 4.3 tokens per second in all, 0.35 for each
+19:08:58  The validator draws a layer of each machine and computes it again, to check that nobody cheats.
+19:10:12  validator: computer 7 left (uid 6)
+19:10:12  validator: computer 11 left (uid 7)
+19:10:12  validator: computer 14 left (uid 8)
+19:10:12  validator: computer 13 left (uid 11)
+19:10:12  validator: computer 9 left (uid 4)
+19:10:12  validator: computer 4 left (uid 5)
+19:10:12  validator: computer 3 left (uid 10)
+19:10:12  validator: computer 8 left (uid 2)
+19:10:12  validator: computer 1 left (uid 13)
+19:10:12  validator: computer 10 left (uid 3)
+19:10:12  validator: computer 5 left (uid 12)
+19:10:12  validator: computer 6 left (uid 14)
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 2 left (uid 9)
+19:10:12  validator: computer 12 left (uid 1)
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:12  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:10:13  validator: computer 13 is back (uid 11) and takes its place again
+19:10:13  validator: computer 9 is back (uid 4) and takes its place again
+19:10:13  validator: computer 11 is back (uid 7) and takes its place again
+19:10:13  validator: computer 7 is back (uid 6) and takes its place again
+19:10:13  validator: computer 14 is back (uid 8) and takes its place again
+19:10:13  validator: computer 4 is back (uid 5) and takes its place again
+19:10:13  validator: computer 6 is back (uid 14) and takes its place again
+19:10:13  validator: computer 2 is back (uid 9) and takes its place again
+19:10:13  validator: computer 3 is back (uid 10) and takes its place again
+19:10:13  validator: computer 8 is back (uid 2) and takes its place again
+19:10:13  validator: computer 1 is back (uid 13) and takes its place again
+19:10:13  validator: computer 5 is back (uid 12) and takes its place again
+19:10:13  validator: computer 10 is back (uid 3) and takes its place again
+19:10:13  validator: computer 12 is back (uid 1) and takes its place again
+19:10:15  validator: new plan: 1 chain(s); computer 9 [0,3) → computer 3 [3,7) → computer 8 [7,11) → computer 11 [11,15) → computer 13 [15,19) → computer 14 [19,22) → computer 4 [22,25) → computer 1 [25,28) → computer 5 [28,31) → computer 10 [31,34) → computer 12 [34,36) → computer 6 [36,38) → computer 2 [38,40) → computer 7 [40,43)
+19:10:16  validator: computer 2 serves layers [38,40)
+19:10:16  validator: computer 12 serves layers [34,36)
+19:10:16  validator: computer 14 serves layers [19,22)
+19:10:16  validator: computer 6 serves layers [36,38)
+19:10:16  validator: computer 8 serves layers [7,11)
+19:10:16  validator: computer 3 serves layers [3,7)
+19:10:16  validator: computer 5 serves layers [28,31)
+19:10:16  validator: computer 10 serves layers [31,34)
+19:10:16  validator: computer 4 serves layers [22,25)
+19:10:17  validator: computer 9 serves layers [0,3)
+19:10:17  validator: computer 11 serves layers [11,15)
+19:10:17  validator: computer 1 serves layers [25,28)
+19:10:17  validator: computer 13 serves layers [15,19)
+19:10:17  validator: computer 7 serves layers [40,43) + output head
+19:11:58  validator: computer 4 left (uid 5)
+19:11:58  validator: computer 14 left (uid 8)
+19:11:58  validator: computer 11 left (uid 7)
+19:11:58  validator: computer 13 left (uid 11)
+19:11:58  validator: computer 7 left (uid 6)
+19:11:58  validator: computer 3 left (uid 10)
+19:11:58  validator: computer 2 left (uid 9)
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 3 failed a request (computer 3: ConnectionError disconnected): the request moves to another chain
+19:11:58  validator: computer 6 left (uid 14)
+19:11:58  validator: computer 9 left (uid 4)
+19:11:58  validator: computer 8 left (uid 2)
+19:11:58  validator: computer 5 left (uid 12)
+19:12:00  validator: computer 13 is back (uid 11) and takes its place again
+19:12:00  validator: computer 7 is back (uid 6) and takes its place again
+19:12:00  validator: computer 2 is back (uid 9) and takes its place again
+19:12:00  validator: computer 11 is back (uid 7) and takes its place again
+19:12:00  validator: computer 14 is back (uid 8) and takes its place again
+19:12:00  validator: computer 4 is back (uid 5) and takes its place again
+19:12:00  validator: computer 3 is back (uid 10) and takes its place again
+19:12:00  validator: computer 9 is back (uid 4) and takes its place again
+19:12:00  validator: computer 6 is back (uid 14) and takes its place again
+19:12:00  validator: computer 8 is back (uid 2) and takes its place again
+19:12:00  validator: computer 5 is back (uid 12) and takes its place again
+19:13:24  validator: computer 12 left (uid 1)
+19:13:24  validator: computer 2 left (uid 9)
+19:13:24  validator: computer 9 left (uid 4)
+19:13:24  validator: computer 14 left (uid 8)
+19:13:24  validator: computer 8 left (uid 2)
+19:13:24  validator: computer 3 left (uid 10)
+19:13:24  validator: computer 6 left (uid 14)
+19:13:24  validator: computer 10 left (uid 3)
+19:13:24  validator: computer 1 left (uid 13)
+19:13:24  validator: computer 7 left (uid 6)
+19:13:24  validator: computer 11 left (uid 7)
+19:13:24  validator: computer 4 left (uid 5)
+19:13:24  validator: computer 5 left (uid 12)
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 9 failed a request (computer 9: ConnectionError disconnected): the request moves to another chain
+19:13:24  validator: computer 13 left (uid 11)
+19:13:25  validator: computer 7 is back (uid 6) and takes its place again
+19:13:25  validator: computer 11 is back (uid 7) and takes its place again
+19:13:25  validator: computer 9 is back (uid 4) and takes its place again
+19:13:25  validator: computer 2 is back (uid 9) and takes its place again
+19:13:25  validator: computer 14 is back (uid 8) and takes its place again
+19:13:25  validator: computer 4 is back (uid 5) and takes its place again
+19:13:25  validator: computer 6 is back (uid 14) and takes its place again
+19:13:25  validator: computer 13 is back (uid 11) and takes its place again
+19:13:25  validator: computer 3 is back (uid 10) and takes its place again
+19:13:25  validator: computer 8 is back (uid 2) and takes its place again
+19:13:25  validator: computer 1 is back (uid 13) and takes its place again
+19:13:25  validator: computer 5 is back (uid 12) and takes its place again
+19:13:25  validator: computer 10 is back (uid 3) and takes its place again
+19:13:25  validator: computer 12 is back (uid 1) and takes its place again
+19:14:26  validator: computer 3 does not show the states of a request drawn for an audit (computer 3 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 6 does not show the states of a request drawn for an audit (computer 6 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 8 does not show the states of a request drawn for an audit (computer 8 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 7 does not show the states of a request drawn for an audit (computer 7 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 11 does not show the states of a request drawn for an audit (computer 11 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 13 does not show the states of a request drawn for an audit (computer 13 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 4 does not show the states of a request drawn for an audit (computer 4 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 5 does not show the states of a request drawn for an audit (computer 5 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 10 does not show the states of a request drawn for an audit (computer 10 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 12 does not show the states of a request drawn for an audit (computer 12 disconnected): its unchecked work is not paid
+19:14:26  validator: computer 2 does not show the states of a request drawn for an audit (computer 2 disconnected): its unchecked work is not paid
+19:14:31  validator: computer 14 does not show the states of a request drawn for an audit (computer 14 disconnected): its unchecked work is not paid
+19:14:43  validator: computer 1 does not show the states of a request drawn for an audit (computer 1 disconnected): its unchecked work is not paid
+19:15:27  One more answer, with its receipt: a layer of every machine is computed again on this very text.
+19:17:55  DeepSeek V4 Flash: done
+19:17:56  validator: computer 2 left (uid 9)
+19:17:56  validator: computer 14 left (uid 8)
+19:17:56  validator: computer 9 left (uid 4)
+19:17:56  validator: computer 13 left (uid 11)
+19:17:56  validator: computer 4 left (uid 5)
+19:17:56  validator: computer 8 left (uid 2)
+19:17:56  validator: computer 1 left (uid 13)
+19:17:56  validator: computer 5 left (uid 12)
+19:17:56  validator: computer 3 left (uid 10)
+19:17:57  validator: computer 10 left (uid 3)
+19:17:57  validator: computer 12 left (uid 1)
+19:17:57  validator: computer 11 left (uid 7)
+19:17:57  validator: computer 7 left (uid 6)
+19:17:57  validator: computer 6 left (uid 14)
+19:18:01  Together they lend 175 GB of memory: enough for DeepSeek V4 Flash.
+19:18:01  Every computer stops its programs, frees its memory and deletes its files.
+19:18:02  computer 2: everything is removed
+19:18:02  computer 12: everything is removed
+19:18:03  computer 9: everything is removed
+19:18:03  computer 7: everything is removed
+19:18:03  computer 4: everything is removed
+19:18:03  computer 5: everything is removed
+19:18:03  computer 13: everything is removed
+19:18:03  computer 10: everything is removed
+19:18:03  computer 11: everything is removed
+19:18:03  computer 14: everything is removed
+19:18:03  computer 6: everything is removed
+19:18:03  computer 1: everything is removed
+19:18:03  computer 8: everything is removed
+19:18:03  computer 3: everything is removed
+19:18:05  validator: everything is removed
+19:18:05  15 of 15 computers say that nothing is left

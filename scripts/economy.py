@@ -1,7 +1,7 @@
 """What the owner of a machine is left with, when customers pay and nothing else does: 100, 500 and 1,000 machines, owners of every size, four prices
-of electricity, half-empty and full lines. The emissions of the chain are not counted: they come on top.
+of electricity, half-empty and full lines. Then what the chain pays before the customers come, and when they pay as much as it does.
 
-    uv run python scripts/economy.py    # two minutes: the tables of docs/ECONOMY.md
+    uv run python scripts/economy.py    # a few minutes: the tables of docs/ECONOMY.md
 
 The lines are those of the planner, around Paris, for Qwen3.5-397B, and the pay is that of the code: each answer is shared between the machines of its
 line, by the layers that each one holds. What a machine reads and writes is calculated as in scripts/earns.py. Calculated, not measured.
@@ -25,7 +25,11 @@ from scripts.earns import PIECE  # noqa: E402
 MODEL = "qwen3.5-397b"
 PRICE = 0.36, 2.40  # dollars for a million words read, and written: the lowest offer on openrouter.ai, 31 December 2026
 READS = 10  # words read for one written: a page and a short answer. Kimi K3.1 Pro was at 77 on the same site the week before
-SELLER = 0.10  # what the validator that brings the customer keeps. An assumption
+# Customers burn alpha and the chain mints some: once both weigh the same, the split of the emission is the split of the customers' money
+SPLIT = .80, .15, .05  # machines, root and validators, team: what we plan after a year. The chain starts a subnet at .41, .41, .18
+SPLITS = {"41 %, how the chain starts a subnet": .41, "66 %, as on lium.io, the subnet with the highest price": .66, "**80 %, what we plan after a year**": SPLIT[0]}
+MINTED = 7200  # alpha a day for the machines, the validators and the team of a subnet
+ALPHA = {"the median subnet": .529, "the 32nd": 1.551, "Chutes, the 2nd": 8.65}  # dollars: SubnetMovingPrice x TaoUsdPrice, main chain, block 9843423, 31 December 2026
 USD = 1.0597  # for one euro, European Central Bank, 30 December 2026
 
 
@@ -86,11 +90,11 @@ def lines(machines: list[dict]) -> dict[str, tuple[float, float]]:
     return out
 
 
-def shared(work: dict[str, tuple[float, float]]) -> dict[str, float]:
-    """The customers' money, less the seller's part, goes to the work: dollars for each machine, in a day of full lines."""
+def shared(work: dict[str, tuple[float, float]], part: float = SPLIT[0]) -> dict[str, float]:
+    """The machines' part of the customers' money goes to the work: dollars for each machine, in a day of full lines."""
     prof = scale.profile(MODEL)
     whole = prof["n_layer"] + prof["head_units"]  # of a word written
-    return {k: w / whole * (READS * PRICE[0] + PRICE[1]) * (1 - SELLER) for k, (w, _) in work.items()}
+    return {k: w / whole * (READS * PRICE[0] + PRICE[1]) * part for k, (w, _) in work.items()}
 
 
 def power(card: str, busy: float) -> float:
@@ -119,7 +123,7 @@ if __name__ == "__main__":
         alone = [d["net"] for d in machines if d["home"]]
         print(f"| {job[0]:,} | {job[1]} | **${middle(mine):.2f}** | {f'${middle(farm):.2f}' if farm else ''} | ${middle(mine) / CARDS[small].price * 1000:.2f} | "
               f"{f'${middle(farm) / CARDS[FARM[0]].price * 1000:.2f}' if farm else ''} | {sum(x > 0 for x in alone) / len(alone):.1%} |")
-        assert sum(x > 0 for x in alone) > .99 * len(alone), "more than one owner in a hundred loses money"  # the others wait for a line, or hold the few layers left at the end of one
+        assert sum(x > 0 for x in alone) > .98 * len(alone), "more than two owners in a hundred lose money"  # the others wait for a line, or hold the few layers left at the end of one
     print(f"\n{job[0]:,} machines, {job[1]}")
     of = {c: [d["name"] for d in machines if d["card"] == c and d["home"]] for c in CARDS}
     for used in (1, .75, .5):
@@ -131,3 +135,13 @@ if __name__ == "__main__":
     first = lambda i, kwh: power(small, 0) * kwh / (paid[i] - (power(small, work[i][1]) - power(small, 0)) * kwh)
     print("| as soon as its lines are full at | " + " | ".join(f"{middle(first(i, kwh) for i in of[small]):.0%}" for kwh in HOMES.values()) + " |")
     print("| or, on full lines, if words sell at so much of today's price | " + " | ".join(f"{middle(power(small, work[i][1]) * kwh / paid[i] for i in of[small]):.0%}" for kwh in HOMES.values()) + " |")
+    bill = {d["name"]: power(d["card"], work[d["name"]][1]) * (HOMES[d["home"]] if d["home"] else FARM[1]) for d in machines}
+    print("\n| The machines' part | " + " | ".join(HOMES) + " | For $1,000 of machines, small owner | large owner |\n|---" + "|---:" * (len(HOMES) + 2) + "|")
+    for name, part in SPLITS.items():
+        paid = shared(work, part)
+        each = [middle(paid[d["name"]] - bill[d["name"]] for d in machines if d["card"] == c and bool(d["home"]) == home) / CARDS[c].price * 1000 for c, home in ((small, True), (FARM[0], False))]
+        print(f"| {name} | " + " | ".join(f"${x:.2f}".replace("$-", "-$") for x in [middle(paid[i] - power(small, work[i][1]) * kwh for i in of[small]) for kwh in HOMES.values()] + each) + " |")
+    sold, power_bill = sum(shared(work, 1).values()) / len(machines), sum(bill.values()) / len(machines)
+    print(f"\nA machine sells ${sold:.2f} a day on full lines, and its electricity costs ${power_bill:.2f}\n\n| Alpha at the price of | Minted, a day | of which for the machines | It pays the electricity of | Customers burn as much with |\n|---|---:|---:|---:|---:|")
+    for name, price in ALPHA.items():
+        print(f"| {name}, ${price:.2f} | ${price * MINTED:,.0f} | ${price * MINTED * SPLIT[0]:,.0f} | {price * MINTED * SPLIT[0] / power_bill:,.0f} machines | {price * MINTED / sold:,.0f} machines, full lines |")

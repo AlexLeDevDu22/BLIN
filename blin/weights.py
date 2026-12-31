@@ -31,8 +31,8 @@ from typing import NamedTuple
 HOME = Path(os.environ.get("BLIN_MODELS", Path.home() / ".cache/blin/models"))
 MODELS = {
     "qwen3.5-0.8b": {
-        "hf": "Qwen/Qwen3.5-0.8B",
-        "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf"), "price": (0.01, 0.04),
+        "hf": "Qwen/Qwen3.5-0.8B", "price": (0.01, 0.04), "revision": "1c0b5292de5ccd62235595d1557c0d70d46c3d9d",
+        "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q4_0.gguf"),
     },
     # The next ones wake up by themselves, by the vote of the validators, once the machines that are there can hold them (blin/council.py,
     # share_out). mib: the memory of a line, and the least that a machine must have. scripts/catalogue.py reads both in the published files.

@@ -1,0 +1,27 @@
+# Every day, GitHub checks the answer that a giant gave on 31 December 2026: it runs scripts/check_giant.ipynb, line by line, on a bare computer.
+# It draws one of the 14 machines, downloads the layer that it needs and computes it again. Then it changes a word of the answer, which must show.
+name: check
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  push:
+    branches: [main]
+    paths: [scripts/check_giant.*, scripts/receipt.py, evidence/giant-2026-12-31/**, .github/workflows/check.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  giant:
+    name: a layer of the giant, computed again
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 30
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq curl ca-certificates python3 > /dev/null
+      - uses: actions/checkout@v7
+      - run: |
+          python3 -c "import json; [print(line[1:].strip()) for c in json.load(open('scripts/check_giant.ipynb'))['cells'] if c['cell_type'] == 'code' for line in c['source']]" > cells.sh
+          sh cells.sh 2>&1 | tr '\r' '\n' | grep -v "^  \.\.\." | tee said.txt
+          { echo '```'; cat said.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          grep -c "Everything matches" said.txt
+          grep -c "Something is WRONG" said.txt

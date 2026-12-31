@@ -1,0 +1,303 @@
+{
+ "messages": [
+  {
+   "role": "user",
+   "content": "Why is the sky blue? Answer in one sentence."
+  }
+ ],
+ "answer": "The sky appears blue because sunlight is scattered in all directions by the gases and particles in Earth's atmosphere, with shorter-wavelength blue light being scattered more than other colors.",
+ "receipt": {
+  "object": "receipt",
+  "id": "chatcmpl-666ead65025f42b6b80d3b69481bd3c5",
+  "created": 1798744526,
+  "status": "checked",
+  "network": "local",
+  "netuid": 733,
+  "block": 88,
+  "model": "unsloth/DeepSeek-V4-Flash-GGUF@e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0/UD-Q2_K_XL/DeepSeek-V4-Flash-UD-Q2_K_XL-00001-of-00003.gguf",
+  "weights": "https://huggingface.co/unsloth/DeepSeek-V4-Flash-GGUF/blob/e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0/UD-Q2_K_XL/DeepSeek-V4-Flash-UD-Q2_K_XL-00001-of-00003.gguf",
+  "weights_sha256": [
+   "5475dce5d7189b4304d490bf559d438c967bbc924ce5384ba8e9ecc0385cb003",
+   "3faf8797868960141239b69bdd8105b0459fbc0f1927652889ae936a967fc4ca",
+   "4083f1f78e2730006acf78a458ac6b190faf1f515c30cce479a6f8d5066dda80"
+  ],
+  "question_sha256": "3c0b9d11043b982edd69b089abdace055c516596bac6990a4e0c2cd1baaf184c",
+  "answer_sha256": "a826abecf165690ff040a594f07fb7340b49ec8f353fddd0679bd76261d09cd8",
+  "tokens": {
+   "read": 15,
+   "written": 34
+  },
+  "machines": [
+   {
+    "uid": 4,
+    "hotkey": "5CtRnsmsYmxMzRhgeSRxmjWrq6gao6CDVosCbJjJaSasrzpN",
+    "layers": [
+     0,
+     3
+    ],
+    "audits_passed": 3,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      0,
+      3
+     ],
+     "why": "35 calls match: hidden states within 0.70% (median), 1.79% at worst",
+     "work_sha256": "1c857190dc125e48e74ac19144e1cf390c29f97fd2af4d4c971cfe23601bf4b5"
+    }
+   },
+   {
+    "uid": 10,
+    "hotkey": "5FyJUxj8LUbKL1n2KACwRsBYAPvmGTQzVwN6sjdVaJxQwJ5x",
+    "layers": [
+     3,
+     7
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      5,
+      6
+     ],
+     "why": "35 calls match: hidden states within 0.46% (median), 6.69% at worst",
+     "work_sha256": "3b28c7e2196b8d1c14bfbccb703d3a96526be2f58cc6ad849176b5ef7e80bef6"
+    }
+   },
+   {
+    "uid": 2,
+    "hotkey": "5FRpU9kiACb4bDAARAwVF4SZFdnyR8GAZTEhA61PJpSgrZ9b",
+    "layers": [
+     7,
+     11
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      10,
+      11
+     ],
+     "why": "35 calls match: hidden states within 0.83% (median), 1.19% at worst",
+     "work_sha256": "0fa78803a33e69802a0a15097a84d435a1ee096f8e8b6669b0f0866589a5e294"
+    }
+   },
+   {
+    "uid": 7,
+    "hotkey": "5GsrPn62ziuFXfm2Ao2vnoSGVbSXEJTPZotCgB2hdEPE4oDt",
+    "layers": [
+     11,
+     15
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      14,
+      15
+     ],
+     "why": "35 calls match: hidden states within 0.97% (median), 8.05% at worst",
+     "work_sha256": "e5e662a8051b5ab6ddc4c0afb2a2760937c8d85f3a7e2eebf5348e4db5434b23"
+    }
+   },
+   {
+    "uid": 11,
+    "hotkey": "5E7NRyBvAWHSRiwkPAZZBMdLYYHUFei1tVXwuqix2kcbaXZ3",
+    "layers": [
+     15,
+     19
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      15,
+      16
+     ],
+     "why": "35 calls match: hidden states within 0.02% (median), 0.32% at worst",
+     "work_sha256": "9fc6bfd5e50aa24de3d0c30ab913a111e0a0f99b1df3dfca32a5b80b60de8ca2"
+    }
+   },
+   {
+    "uid": 8,
+    "hotkey": "5DFQ5yfV5uNinZaFNRH4o2xyozGi7X7xd9DUp1ULSjvsK6ns",
+    "layers": [
+     19,
+     22
+    ],
+    "audits_passed": 3,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      21,
+      22
+     ],
+     "why": "35 calls match: hidden states within 0.81% (median), 0.94% at worst",
+     "work_sha256": "75ea8d430365359b839017ee9a27e6e5c35c4ce96c005bc60b4546faa3c9fe71"
+    }
+   },
+   {
+    "uid": 5,
+    "hotkey": "5EJJWXWRUVrB7nJdnDekYoDncRdT36xbU8p5FHztghK3fwYJ",
+    "layers": [
+     22,
+     25
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      24,
+      25
+     ],
+     "why": "35 calls match: hidden states within 0.77% (median), 0.85% at worst",
+     "work_sha256": "82b6979557a16848415ab6afc83f418da7dd6cdacc26705deae135bf1aa066c6"
+    }
+   },
+   {
+    "uid": 13,
+    "hotkey": "5CwAnajeCogcqLWyZXM9s54M3fQx5VT1bZERbuXvtp3CLnBP",
+    "layers": [
+     25,
+     28
+    ],
+    "audits_passed": 3,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      27,
+      28
+     ],
+     "why": "35 calls match: hidden states within 0.67% (median), 0.73% at worst",
+     "work_sha256": "2683791728f15f3e3f5e9b6f38dbdb1c6736d1a712a8c5f811a81db3e7f0b543"
+    }
+   },
+   {
+    "uid": 12,
+    "hotkey": "5Fs2LMoLiVFCCxQuxMR8RkaLQ6Fvb8xyCzSomKna4Mb7bnxq",
+    "layers": [
+     28,
+     31
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      29,
+      30
+     ],
+     "why": "35 calls match: hidden states within 0.36% (median), 2.44% at worst",
+     "work_sha256": "08a31925a14956234750704c6626dc03707d21ba9bf8d294424318ff200c8c05"
+    }
+   },
+   {
+    "uid": 3,
+    "hotkey": "5FbTuRp92nz87dU88UCB6UXd4RZzYa4euiRS8UrZQ9ugE7oe",
+    "layers": [
+     31,
+     34
+    ],
+    "audits_passed": 1,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      32,
+      33
+     ],
+     "why": "35 calls match: hidden states within 0.35% (median), 3.38% at worst",
+     "work_sha256": "f65e9b57adb561f67e0ec4534f20480a4543e84d975ef0091504ac9e9daef21b"
+    }
+   },
+   {
+    "uid": 1,
+    "hotkey": "5DFUFJG755Y6y6JKubLU5va31TvJVPgUnJrBqPhWQ25DTDo3",
+    "layers": [
+     34,
+     36
+    ],
+    "audits_passed": 1,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      35,
+      36
+     ],
+     "why": "35 calls match: hidden states within 0.63% (median), 3.68% at worst",
+     "work_sha256": "73dfa1a2f137357ecc80fc0b4c12e02e8d3592624276ea7eb2e9e8f68dee3a02"
+    }
+   },
+   {
+    "uid": 14,
+    "hotkey": "5C5AJ93nwdEqtHxQbXrQ4JsazwisZ2JkgQguu6hSv9jAieZj",
+    "layers": [
+     36,
+     38
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      36,
+      37
+     ],
+     "why": "35 calls match: hidden states within 0.02% (median), 0.23% at worst",
+     "work_sha256": "bae6ef9c4b71267c182c2daef1b96e27a7a6f7390e0e46088e1d7964f1359838"
+    }
+   },
+   {
+    "uid": 9,
+    "hotkey": "5HBQZWLa3Vvqar7jGJhwK3Q7HQrncqUrfXdLcciVJmkeWPcC",
+    "layers": [
+     38,
+     40
+    ],
+    "audits_passed": 1,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      38,
+      39
+     ],
+     "why": "35 calls match: hidden states within 0.10% (median), 0.30% at worst",
+     "work_sha256": "6692bd9bd35a51ad75a03e4bd9b862eff3b59567e36151ec5d3366595c2fac5c"
+    }
+   },
+   {
+    "uid": 6,
+    "hotkey": "5GUGYJa1inXszE5NKJ635w75xPLQT1GN8MZBhgYvadmUbLqL",
+    "layers": [
+     40,
+     43
+    ],
+    "audits_passed": 2,
+    "audits_failed": 0,
+    "check": {
+     "verdict": "pass",
+     "layers": [
+      40,
+      41
+     ],
+     "why": "35 calls match: hidden states within 0.02% (median), 0.26% at worst",
+     "work_sha256": "f13bb87f5ea6c5d8a6a5a539b0e7c73b1e2dd1fbfe20827572d967f3d4976de1"
+    }
+   }
+  ],
+  "paid": null,
+  "validator": "5GNvtWxP8uXUcCECtJjweNYHfWUVBiKXQXuh32Xe7T84ikvK",
+  "signature": "34ad2614ef3b482655acae62f58ec5b03d64ca95fd8959ab56d31361152d147e83bce11c54467680d4e6e591279d599dcaff502e723759082385c434a63bd58f"
+ },
+ "work": "https://github.com/AlexLeDevDu22/BLIN/releases/download/giant-2026-12-31"
+}

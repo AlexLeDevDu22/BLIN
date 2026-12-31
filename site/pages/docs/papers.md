@@ -10,7 +10,8 @@ This site is the short version. These documents, next to the code, give every eq
 | [PROPOSAL]({{ GITHUB }}/blob/main/docs/PROPOSAL.md) | The project in short: solution, market, roadmap |
 | [ARCHITECTURE]({{ GITHUB }}/blob/main/docs/ARCHITECTURE.md) | How it works, and why |
 | [INCENTIVE]({{ GITHUB }}/blob/main/docs/INCENTIVE.md) | What is paid, who decides, every attack and its defence |
-| [ECONOMY]({{ GITHUB }}/blob/main/docs/ECONOMY.md) | What the owner of a machine is left with |
+| [DEMAND]({{ GITHUB }}/blob/main/docs/DEMAND.md) | Who needs to know which model answered |
+| [ECONOMY]({{ GITHUB }}/blob/main/docs/ECONOMY.md) | What the owner of a machine is left with, emissions and beyond |
 | [MODELS]({{ GITHUB }}/blob/main/docs/MODELS.md) | The models that BLIN cuts, and how they were checked |
 | [GIANTS]({{ GITHUB }}/blob/main/docs/GIANTS.md) | The machines that the largest models need |
 | [SIMULATION]({{ GITHUB }}/blob/main/docs/SIMULATION.md) | How the speeds of this site are calculated |
@@ -18,6 +19,7 @@ This site is the short version. These documents, next to the code, give every eq
 | [PERFORMANCE]({{ GITHUB }}/blob/main/docs/PERFORMANCE.md) | What each optimization brings |
 | [OPTIMIZATIONS]({{ GITHUB }}/blob/main/docs/OPTIMIZATIONS.md) | The whole catalogue, with its sources |
 | [MEASURES]({{ GITHUB }}/blob/main/docs/MEASURES.md) | The measures, and how to do them again |
+| [RUN]({{ GITHUB }}/blob/main/docs/RUN.md) | Every command, from the demo to a validator |
 | [ROADMAP]({{ GITHUB }}/blob/main/docs/ROADMAP.md) | What is done, and what comes next |
 
 ## What we build on

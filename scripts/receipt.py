@@ -193,7 +193,11 @@ def main() -> bool:
     me, rows = Checker(a), []
     if a.file:
         a.offline, a.times, a.machines = True, 0, a.machines or 1
-        rows.append(me.check(json.loads((a.file / "receipt.json").read_text()), lambda i: (a.file / f"{i}.bin").read_bytes()))
+        kept = json.loads((a.file / "receipt.json").read_text())
+
+        def work(i: int) -> bytes:  # beside the receipt or, too heavy for a repository, where it says. Whatever comes, its SHA-256 must be the one that was signed
+            return here.read_bytes() if (here := a.file / f"{i}.bin").exists() else fetch(f"{kept['work']}/{i}.bin")
+        rows.append(me.check(kept, work))
     for _ in range(a.times):
         t0 = int(time.time())
         try:

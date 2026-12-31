@@ -13,8 +13,8 @@ description: Lend a graphics card or a workstation, and be paid for each layer i
 <section>
   <h2>What a card keeps in a day</h2>
   <p class="lead">Full lines of Qwen3.5 397B sold at the lowest price of the market, once electricity is paid, in France.</p>
-  {{ bars([("RTX 4090, used", 2.71, "us"), ("RTX 5090", 5.25, "us"), ("RTX PRO 6000", 7.40, "us")], "Dollars a day, for one card", "", text=lambda v: f"${v:.2f}").replace("class=bars", 'class="bars big"') }}
-  <p class="note" style="margin-top:18px"><span class="tag">Calculated</span> Among 1,000 machines, customers as the only income: Bittensor's emissions would come on top. These figures are those of one model, and are not a promise. On today's test network, points have no value.</p>
+  {{ bars([("RTX 4090, used", 2.17, "us"), ("RTX 5090", 4.33, "us"), ("RTX PRO 6000", 6.13, "us")], "Dollars a day, for one card", "", text=lambda v: f"${v:.2f}").replace("class=bars", 'class="bars big"') }}
+  <p class="note" style="margin-top:18px"><span class="tag">Calculated</span> Among 1,000 machines, customers as the only income, and 80% of the emission for the machines. These figures are those of one model, and are not a promise. On today's test network, points have no value.</p>
 </section>
 
 <section>
@@ -24,8 +24,8 @@ description: Lend a graphics card or a workstation, and be paid for each layer i
 </section>
 
 <section class="pair">
-  <div><h2>Small owners are not crushed</h2><p class="lead">Pay is linear: each layer has a price, whoever computes it. For each dollar of hardware, one used RTX 4090 at home earns 6 to 62% more than the cards of an owner who has 20 or 40% of the network.</p><p class="note"><span class="tag">Calculated</span> 100 to 1,000 machines.</p></div>
-  <div>{{ bars([("One RTX 4090 at home", .71, "us"), ("Owner of 40% of the network", .63, "blue")], "Dollars a day, for $1,000 of hardware", " a day", text=lambda v: f"${v:.2f}") }}<p class="note">Among 1,000 machines.</p></div>
+  <div><h2>Small owners are not crushed</h2><p class="lead">Pay is linear: each layer has a price, whoever computes it. For each dollar of hardware, one used RTX 4090 at home earns as much as the cards of an owner who has 40% of the network.</p><p class="note"><span class="tag">Calculated</span> With 80% of the emission for the machines, as we plan after a year.</p></div>
+  <div>{{ bars([("One RTX 4090 at home", .56, "us"), ("Owner of 40% of the network", .55, "blue")], "Dollars a day, for $1,000 of hardware", " a day", text=lambda v: f"${v:.2f}") }}<p class="note">Among 1,000 machines.</p></div>
 </section>
 
 <section>

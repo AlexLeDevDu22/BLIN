@@ -1,0 +1,625 @@
+{
+ "date": "2026-12-31",
+ "minutes": 29,
+ "machines": [
+  {
+   "name": "PC 1",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15702,
+   "gpu": [
+    "Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)",
+    "Amazon.com, Inc. Device 1111"
+   ],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 395,
+   "copy_gb_s": 25.6,
+   "validator": false
+  },
+  {
+   "name": "PC 2",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 513,
+   "copy_gb_s": 41.2,
+   "validator": false
+  },
+  {
+   "name": "PC 3",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 192,
+   "copy_gb_s": 30.7,
+   "validator": false
+  },
+  {
+   "name": "PC 4",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 176,
+   "copy_gb_s": 30.8,
+   "validator": false
+  },
+  {
+   "name": "PC 5",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 194,
+   "copy_gb_s": 34.1,
+   "validator": false
+  },
+  {
+   "name": "PC 6",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 191,
+   "copy_gb_s": 33.3,
+   "validator": false
+  },
+  {
+   "name": "PC 7",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 193,
+   "copy_gb_s": 30.2,
+   "validator": false
+  },
+  {
+   "name": "PC 8",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 218,
+   "copy_gb_s": 34.4,
+   "validator": false
+  },
+  {
+   "name": "PC 9",
+   "cpu": "Intel(R) Xeon(R) 6975P-C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15702,
+   "gpu": [
+    "Intel Corporation 82371AB/EB/MB PIIX4 ACPI (rev 08)",
+    "Amazon.com, Inc. Device 1111"
+   ],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 385,
+   "copy_gb_s": 23.9,
+   "validator": false
+  },
+  {
+   "name": "PC 10",
+   "cpu": "AMD EPYC 9V45 96-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 489,
+   "copy_gb_s": 31.7,
+   "validator": false
+  },
+  {
+   "name": "PC 11",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 176,
+   "copy_gb_s": 33.3,
+   "validator": false
+  },
+  {
+   "name": "PC 12",
+   "cpu": "AMD EPYC 7763 64-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 192,
+   "copy_gb_s": 35.7,
+   "validator": false
+  },
+  {
+   "name": "PC 13",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 217,
+   "copy_gb_s": 31.6,
+   "validator": false
+  },
+  {
+   "name": "PC 14",
+   "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15983,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 362,
+   "copy_gb_s": 20.4,
+   "validator": false
+  },
+  {
+   "name": "PC 15",
+   "cpu": "AMD EPYC 9V74 80-Core Processor",
+   "cores": 2,
+   "threads": 4,
+   "ram_mib": 15984,
+   "gpu": [],
+   "os": "Ubuntu 24.04.5 LTS",
+   "gflops": 210,
+   "copy_gb_s": 22.5,
+   "validator": true
+  }
+ ],
+ "links": null,
+ "download_gb_s": 4.89,
+ "next": {
+  "name": "Qwen3.5 397B",
+  "params_b": 397,
+  "more": 1
+ },
+ "models": [
+  {
+   "name": "Qwen3.5 0.8B",
+   "params_b": 0.8,
+   "maker": "Alibaba",
+   "model": "ggml-org/Qwen3.5-0.8B-GGUF@1c0b5292de5ccd62235595d1557c0d70d46c3d9d/Qwen3.5-0.8B-Q8_0.gguf",
+   "quant": "Q8_0",
+   "gb": 0.8,
+   "minutes": 5,
+   "lines": [
+    3,
+    4,
+    3,
+    4
+   ],
+   "load_s": 21,
+   "parts": [
+    [
+     [
+      "PC 7",
+      0,
+      8
+     ],
+     [
+      "PC 8",
+      8,
+      22
+     ],
+     [
+      "PC 6",
+      22,
+      24
+     ]
+    ],
+    [
+     [
+      "PC 14",
+      0,
+      5
+     ],
+     [
+      "PC 13",
+      5,
+      13
+     ],
+     [
+      "PC 4",
+      13,
+      21
+     ],
+     [
+      "PC 10",
+      21,
+      24
+     ]
+    ],
+    [
+     [
+      "PC 1",
+      0,
+      7
+     ],
+     [
+      "PC 3",
+      7,
+      20
+     ],
+     [
+      "PC 12",
+      20,
+      24
+     ]
+    ],
+    [
+     [
+      "PC 9",
+      0,
+      5
+     ],
+     [
+      "PC 5",
+      5,
+      13
+     ],
+     [
+      "PC 11",
+      13,
+      21
+     ],
+     [
+      "PC 2",
+      21,
+      24
+     ]
+    ]
+   ],
+   "direct": 0,
+   "n_layer": 24,
+   "machines": 14,
+   "answers": [
+    {
+     "question": "What is the capital of Australia? Answer with one word.",
+     "answer": "Canberra",
+     "right": true
+    },
+    {
+     "question": "What is 17 times 6? Answer with the number only.",
+     "answer": "17",
+     "right": false
+    },
+    {
+     "question": "Which planet is the closest to the Sun? Answer with one word.",
+     "answer": "Mercury",
+     "right": true
+    }
+   ],
+   "alone": {
+    "text": "Imagine a giant computer that is made of many tiny, colorful computers. Each tiny computer is like a small layer in a big picture. Together, all these tiny computers work together to make one big picture.",
+    "tokens": 41,
+    "first_ms": 418,
+    "tok_s": 18.19
+   },
+   "reading": {
+    "tokens": 583,
+    "seconds": 2.45,
+    "tok_s": 237.9
+   },
+   "crowd": [
+    {
+     "people": 1,
+     "tok_s": 14.7,
+     "each": 15.53,
+     "failed": 0
+    },
+    {
+     "people": 2,
+     "tok_s": 28.5,
+     "each": 16.16,
+     "failed": 0
+    },
+    {
+     "people": 4,
+     "tok_s": 50.3,
+     "each": 14.46,
+     "failed": 0
+    },
+    {
+     "people": 8,
+     "tok_s": 65.3,
+     "each": 8.93,
+     "failed": 0
+    },
+    {
+     "people": 16,
+     "tok_s": 94.0,
+     "each": 7.63,
+     "failed": 0
+    },
+    {
+     "people": 32,
+     "tok_s": 116.3,
+     "each": 5.79,
+     "failed": 0
+    },
+    {
+     "people": 63,
+     "tok_s": 186.1,
+     "each": 4.01,
+     "failed": 0
+    }
+   ],
+   "cut": {
+    "moved": true,
+    "finished": true,
+    "longest_wait_s": 2.27,
+    "characters": 413,
+    "characters_before": 89,
+    "right_next_word": true,
+    "same_characters": 389,
+    "same_characters_with_nobody_killed": 413,
+    "texts": [
+     "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny, unspoken words being sung in the dark.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging against his palm. He was a man of few words and few tears, a man whose life was a steady, un",
+     "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny, unspoken words being sung in the dark.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging against his palm. He was a man of few words and few tears, a man whose life was a steady, un",
+     "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny, unspoken words being sung in the dark.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging against his palm. He was a man of few words and few tears, a man who believed that the world was a"
+    ]
+   },
+   "audits": {
+    "machines": 14,
+    "passed": 14,
+    "failed": 0,
+    "audits": 15,
+    "seconds": 3
+   },
+   "receipt": {
+    "answer": "The sky appears blue because sunlight scatters off the Earth's atmosphere, with shorter wavelengths (blue) being scattered more than longer wavelengths (red), leaving the sky to look blue.",
+    "tokens": {
+     "read": 23,
+     "written": 36
+    },
+    "machines": 3,
+    "passed": 3
+   },
+   "cheat": {
+    "caught": true,
+    "seconds": 9.7,
+    "others_accused": 0
+   },
+   "shares": {
+    "PC 2": 0.1633,
+    "PC 5": 0.0732,
+    "PC 10": 0.1389,
+    "PC 7": 0.0846,
+    "PC 6": 0.0006,
+    "PC 8": 0.146,
+    "PC 9": 0.0462,
+    "PC 3": 0.0353,
+    "PC 14": 0.0373,
+    "PC 1": 0.0175,
+    "PC 12": 0.0496,
+    "PC 11": 0.0739,
+    "PC 4": 0.0717,
+    "PC 13": 0.062
+   },
+   "tokens": 9581,
+   "ok": true,
+   "when": "18:52"
+  },
+  {
+   "name": "DeepSeek V4 Flash",
+   "params_b": 291,
+   "maker": "DeepSeek",
+   "model": "unsloth/DeepSeek-V4-Flash-GGUF@e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0/UD-Q2_K_XL/DeepSeek-V4-Flash-UD-Q2_K_XL-00001-of-00003.gguf",
+   "quant": "UD-Q2_K_XL",
+   "gb": 96.8,
+   "lines": [
+    14
+   ],
+   "minutes": 12,
+   "load_s": 75,
+   "parts": [
+    [
+     [
+      "PC 4",
+      0,
+      3
+     ],
+     [
+      "PC 10",
+      3,
+      7
+     ],
+     [
+      "PC 2",
+      7,
+      11
+     ],
+     [
+      "PC 7",
+      11,
+      15
+     ],
+     [
+      "PC 11",
+      15,
+      19
+     ],
+     [
+      "PC 8",
+      19,
+      22
+     ],
+     [
+      "PC 5",
+      22,
+      25
+     ],
+     [
+      "PC 13",
+      25,
+      28
+     ],
+     [
+      "PC 12",
+      28,
+      31
+     ],
+     [
+      "PC 3",
+      31,
+      34
+     ],
+     [
+      "PC 1",
+      34,
+      36
+     ],
+     [
+      "PC 14",
+      36,
+      38
+     ],
+     [
+      "PC 9",
+      38,
+      40
+     ],
+     [
+      "PC 6",
+      40,
+      43
+     ]
+    ]
+   ],
+   "direct": 0,
+   "n_layer": 43,
+   "machines": 14,
+   "answers": [
+    {
+     "question": "What is the capital of Australia? Answer with one word.",
+     "answer": "Canberra",
+     "right": true
+    },
+    {
+     "question": "What is 17 times 6? Answer with the number only.",
+     "answer": "102",
+     "right": true
+    },
+    {
+     "question": "Which planet is the closest to the Sun? Answer with one word.",
+     "answer": "Mercury",
+     "right": true
+    }
+   ],
+   "alone": {
+    "text": "Imagine a giant robot made of many smaller robots. Each small robot holds one part of the robot's brain, like a memory or a thinking step. When they all work together, passing information from one to the next, they act like one huge, smart computer.",
+    "tokens": 53,
+    "first_ms": 13256,
+    "tok_s": 0.69
+   },
+   "reading": {
+    "tokens": 573,
+    "seconds": 33.27,
+    "tok_s": 17.2
+   },
+   "crowd": [
+    {
+     "people": 1,
+     "tok_s": 0.5,
+     "each": 0.69,
+     "failed": 0
+    },
+    {
+     "people": 2,
+     "tok_s": 1.0,
+     "each": 0.68,
+     "failed": 0
+    },
+    {
+     "people": 4,
+     "tok_s": 1.7,
+     "each": 0.78,
+     "failed": 0
+    },
+    {
+     "people": 8,
+     "tok_s": 2.5,
+     "each": 0.56,
+     "failed": 0
+    },
+    {
+     "people": 16,
+     "tok_s": 3.6,
+     "each": 0.53,
+     "failed": 0
+    },
+    {
+     "people": 25,
+     "tok_s": 4.3,
+     "each": 0.35,
+     "failed": 0
+    }
+   ],
+   "cut": {
+    "skipped": "a single line holds this model: nobody could take over"
+   },
+   "audits": {
+    "machines": 14,
+    "passed": 14,
+    "failed": 0,
+    "audits": 17,
+    "seconds": 389
+   },
+   "receipt": {
+    "answer": "The sky appears blue because sunlight is scattered in all directions by the gases and particles in Earth's atmosphere, with shorter-wavelength blue light being scattered more than other colors.",
+    "tokens": {
+     "read": 15,
+     "written": 34
+    },
+    "machines": 14,
+    "passed": 14
+   },
+   "shares": {
+    "PC 8": 0.1185,
+    "PC 13": 0.118,
+    "PC 14": 0.0358,
+    "PC 6": 0.0672,
+    "PC 4": 0.1523,
+    "PC 9": 0.0358,
+    "PC 7": 0.0716,
+    "PC 3": 0.0537,
+    "PC 5": 0.0504,
+    "PC 2": 0.0716,
+    "PC 10": 0.0716,
+    "PC 1": 0.0358,
+    "PC 11": 0.0672,
+    "PC 12": 0.0504
+   },
+   "tokens": 2289,
+   "ok": true,
+   "when": "19:17"
+  }
+ ],
+ "cleaned": {
+  "sure": 15,
+  "to_check": 0
+ }
+}

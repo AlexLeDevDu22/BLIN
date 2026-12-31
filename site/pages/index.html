@@ -11,6 +11,12 @@ description: BLIN is an inference subnet on Bittensor. It cuts open models by th
   {{ line("kimi", "deepseek", "glm", "qwen", "oss") }}
 </section>
 
+<section id="receipts">
+  <h2>Your laptop can check the answer of a giant</h2>
+  <p class="lead">You pay for a model by its name, and nothing proves which one answered. On BLIN, the validator signs which weights and which machines wrote it, and computes a layer of each machine again. So can you.</p>
+  {{ kept("giant-2026-12-31", "DeepSeek V4 Flash, 291 billion parameters, on 14 computers of 16 GB that share only the internet", 97, 2.3) }}
+</section>
+
 <section class="open-air" id="network">
   <div>
     <h2>Live on Bittensor's testnet</h2>
@@ -33,26 +39,25 @@ description: BLIN is an inference subnet on Bittensor. It cuts open models by th
 </section>
 
 <section id="ask" hidden>
-  <h2>Every answer has a receipt</h2>
-  <p class="lead">You pay for a model by its name, and nothing proves which one answered. Here the validator signs which weights were used and which machines computed them, and computes a layer of each again. Try it on the test network.</p>
+  <h2>Ask, and watch the check</h2>
+  <p class="lead">A small model on two small servers answers here. It shows the receipt, not the speed of a giant.</p>
   <div class="pair start">
     <div>
       <form id="asking"><label for="question">Your question</label><textarea id="question" rows="4" maxlength="600" required>{{ html.escape(ASKED) }}</textarea><button class="button">Ask the test network</button></form>
       <p id="said" aria-live="polite"></p>
     </div>
-    <div class="panel" id="receipt" hidden>
+    <div class="panel receipt" id="receipt" hidden>
       <h3>Receipt</h3>
       <div id="strip" aria-hidden="true"></div>
       <ul id="crew" aria-live="polite"></ul>
       <dl>
-        <div><dt>Weights</dt><dd><a id="file"></a><span id="sum"></span></dd></div>
+        <div><dt>Weights</dt><dd><a id="file"></a><span class="sum" id="sum"></span></dd></div>
         <div><dt>Question and answer</dt><dd id="digests"></dd></div>
         <div><dt>Signed by</dt><dd id="signer"></dd></div>
       </dl>
       <p class="note"><a id="whole">The whole receipt</a>, and how to <a href="/docs/api/receipts/">check it on your own computer</a></p>
     </div>
   </div>
-  <p class="note">A small model on two small servers answers here: it shows the receipt, not the speed of a giant.</p>
 </section>
 
 <section>

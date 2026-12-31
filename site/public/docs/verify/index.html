@@ -36,6 +36,17 @@ uv run python scripts/verify.py           # then a minute
 <li><strong>Reads the chain</strong>: the validators of the subnet, and when each last wrote its weights.</li>
 </ol>
 <p>The files are in <a href="https://github.com/AlexLeDevDu22/BLIN/tree/main/evidence/testnet-733"><code>evidence/testnet-733</code></a>.</p>
+<h2 id="check-the-answer-of-a-giant">Check the answer of a giant</h2>
+<p>DeepSeek V4 Flash, 97 GB, answered from 14 computers of 16 GB. The answer, its receipt and the work of each machine are kept in <a href="https://github.com/AlexLeDevDu22/BLIN/tree/main/evidence/giant-2026-12-31"><code>evidence/giant-2026-12-31</code></a>.</p>
+<p><strong><a href="https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/check_giant.ipynb">In your browser</a></strong>, for free and with nothing to install: menu <em>Run all</em>, and a few minutes. Or on your computer:</p>
+<pre><code class="language-sh">uv run python scripts/receipt.py --file evidence/giant-2026-12-31
+</code></pre>
+<p>It draws one of the machines, downloads the only layer that it needs (2.3 GB), computes it again and compares. Another one each time: <code>--machines 14</code> does them all. GitHub <a href="https://github.com/AlexLeDevDu22/BLIN/actions/workflows/check.yml">does it every day</a>.</p>
+<h2 id="cheat-if-you-can">Cheat, if you can</h2>
+<pre><code class="language-sh">uv run python scripts/cheat.py               # three cheats of ours, half a minute
+uv run python scripts/cheat.py my_cheat.py   # yours
+</code></pre>
+<p>A cheat is a file with one function: what your machine answers instead of its work. The auditor of the validators judges it, then you see what a day of it earns. If it pays, <a href="https://github.com/AlexLeDevDu22/BLIN/issues/new?template=cheat.md">tell us</a>.</p>
 <h2 id="check-an-answer-that-you-just-got">Check an answer that you just got</h2>
 <pre><code class="language-sh">uv run python scripts/receipt.py &quot;Why is the sky blue?&quot;
 </code></pre>
@@ -67,7 +78,7 @@ uv run python scripts/verify.py           # then a minute
 </tr>
 <tr>
 <td>Honest work pays best</td>
-<td><code>scripts/strategies.py</code></td>
+<td><code>scripts/strategies.py</code>, <code>scripts/cheat.py</code></td>
 </tr>
 <tr>
 <td>No validator is in charge</td>
@@ -80,6 +91,10 @@ uv run python scripts/verify.py           # then a minute
 <tr>
 <td>A receipt that lies is found out</td>
 <td><code>tests/test_service.py</code></td>
+</tr>
+<tr>
+<td>A lighter model does not show in the answers, and one check finds it</td>
+<td><code>scripts/same_name.py</code>, <code>scripts/calibrate_audit.py</code></td>
 </tr>
 <tr>
 <td>An answer survives a machine that leaves</td>
@@ -96,7 +111,7 @@ uv run python scripts/verify.py           # then a minute
 </tbody>
 </table></div>
 <p>Run one with <code>uv run python tests/test_council.py</code>. The tests run <a href="https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml">at every push</a>, on GitHub's computers.</p>
-<nav class=near aria-label="Other pages"><a href="/docs/local/"><span>Before</span>A network on one computer</a><a href="/docs/security/"><span>Next</span>Security and privacy</a></nav></main><nav class=inside aria-label="On this page"><b>On this page</b><a href="#compute-the-testnet-s-work-again">Compute the testnet's work again</a><a href="#check-an-answer-that-you-just-got">Check an answer that you just got</a><a href="#look-at-the-chain">Look at the chain</a><a href="#a-claim-a-test">A claim, a test</a></nav></div>
+<nav class=near aria-label="Other pages"><a href="/docs/local/"><span>Before</span>A network on one computer</a><a href="/docs/security/"><span>Next</span>Security and privacy</a></nav></main><nav class=inside aria-label="On this page"><b>On this page</b><a href="#compute-the-testnet-s-work-again">Compute the testnet's work again</a><a href="#check-the-answer-of-a-giant">Check the answer of a giant</a><a href="#cheat-if-you-can">Cheat, if you can</a><a href="#check-an-answer-that-you-just-got">Check an answer that you just got</a><a href="#look-at-the-chain">Look at the chain</a><a href="#a-claim-a-test">A claim, a test</a></nav></div>
 <footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor's testnet, subnet 733: its points have no value.</p></div><div><b>Product</b><a href="/models/">Models</a><a href="/why/">Why BLIN</a><a href="/simulation/">Simulation</a><a href="/story/">The story, in 3D</a><a href="/blin.mp4">Film, 4 min</a></div><div><b>Technology</b><a href="/how-it-works/">Overview</a><a href="/how-it-works/splitting/">Cutting a model</a><a href="/how-it-works/model-types/">Kinds of models</a><a href="/how-it-works/verification/">Catching cheaters</a><a href="/how-it-works/council/">No one in charge</a><a href="/how-it-works/speed/">Speed</a><a href="/how-it-works/rewards/">Rewards</a></div><div><b>Developers</b><a href="/docs/quickstart/">Quickstart</a><a href="/docs/api/">API</a><a href="/docs/cli/">Command line</a><a href="/docs/verify/">Check our work</a><a href="https://github.com/AlexLeDevDu22/BLIN">GitHub</a></div><div><b>Project</b><a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Testnet explorer</a><a href="https://apps.apple.com/app/blin-miner/id6849986822">App Store</a><a href="/docs/papers/">Design documents</a><a href="/support.html">Support</a><a href="/privacy.html">Privacy</a></div></footer>
 </body>
 </html>
