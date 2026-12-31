@@ -205,7 +205,7 @@ uv run python -m blin.miner --hotkey m1                                   # on e
 uv run python -m blin.miner --hotkey m2 --cpu --mem-mib 800 --label second-machine
 ```
 
-A miner opens the connections itself, so it needs no open port. On a server with several cards, each one is a machine of its own under the same hotkey. [This notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card.ipynb) runs it on an NVIDIA card that Google lends for free.
+A miner opens the connections itself, so it needs no open port. On a server with several cards, each one is a machine of its own under the same hotkey. [This notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card.ipynb) runs it on an NVIDIA card that Google lends for free, and [this one](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card_moe.ipynb) checks a mixture of experts of 35 billion parameters there.
 
 **A validator** needs a key registered with a validator permit, and an address that machines can reach (`blin.validator --public-url`). With one processor core and no machine to serve, it can check only:
 

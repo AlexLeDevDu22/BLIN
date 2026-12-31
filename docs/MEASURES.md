@@ -256,6 +256,8 @@ A Tesla T4 (2018, 16 GB), lent by Google for nothing. [One notebook](https://col
 | Cheats of `tests/test_audit.py` (layers skipped, 4-bit weights, one call in five...) | all caught; 6-bit weights on several layers are in doubt, then caught the second time |
 | Cheats on the four machines of a line, drafts included | 4 of 4 caught |
 
+**A mixture of experts, with its real weights**: Qwen3.5 35B in 2 bits, 12.2 GB, whole on the same kind of card ([the notebook](https://colab.research.google.com/github/AlexLeDevDu22/BLIN/blob/main/scripts/new_card_moe.ipynb), 15 minutes). With the limits of models in 4 bits or fewer ([INCENTIVE.md](INCENTIVE.md) §4), 598 audits of 600 pass, 2 are in doubt and none accuses the card: [the log](../evidence/nvidia-t4-2026-12-31/moe.txt).
+
 A layer of DeepSeek V4 Flash at its true size (3.6 GB, random weights), next to the calculation of [SIMULATION.md](SIMULATION.md):
 
 | Words computed together | Measured | Calculated |
