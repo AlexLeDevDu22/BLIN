@@ -11,6 +11,8 @@ curl https://blin.garinio.com/v1/receipts/chatcmpl-...
 
 It is as hard to guess as a password, and it holds nothing of your text, only its digest.
 
+<span class="tag">Next</span> The test network gives them from the next update of its validator. Until then, [the answer of a giant](/docs/verify/) has its own, that you can check in your browser.
+
 ## Ask for a check
 
 Add `"check": true` to a request. Once the answer is written, the validator draws one layer of every machine that worked on it, computes it again on your own text, and writes the verdict on the receipt.

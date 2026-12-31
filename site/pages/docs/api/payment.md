@@ -20,7 +20,7 @@ btcli service call --document https://blin.garinio.com/v1/service.json --unsigne
   create-chat-completion --model qwen3.5-0.8b --messages '[{"role": "user", "content": "Hello"}]'
 ```
 
-`--unsigned` uses the free share. <span class="tag">Next</span> Paid requests open on subnet 733 when its owner turns gamma on: the code is written, and [tested](https://github.com/AlexLeDevDu22/BLIN/blob/main/tests/test_service.py) with Bittensor's own library.
+`--unsigned` uses the free share. <span class="tag">Next</span> The test network serves this document from the next update of its validator, and paid requests open on subnet 733 when its owner turns gamma on: the code is written, and [tested](https://github.com/AlexLeDevDu22/BLIN/blob/main/tests/test_service.py) with Bittensor's own library.
 
 ## Prices
 

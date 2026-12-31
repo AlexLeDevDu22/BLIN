@@ -65,7 +65,7 @@ def fake_chain(ports: dict[str, int]):
     council.PERIOD_S = 60
     # the only other model of this test: the same file under another name. The real ones are read by scripts/catalogue.py
     weights.MODELS = {k: v for k, v in weights.MODELS.items() if "mib" not in v}
-    weights.MODELS["other"] = {"hf": "Qwen/Qwen3.5-0.8B", "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q8_0.gguf"), "mib": (900, 300)}
+    weights.MODELS["other"] = {**weights.MODELS["qwen3.5-0.8b"], "gguf": ("ggml-org/Qwen3.5-0.8B-GGUF", "Qwen3.5-0.8B-Q8_0.gguf"), "mib": (900, 300)}
     validator.MODELS = weights.MODELS
 
 
