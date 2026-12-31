@@ -53,6 +53,29 @@
   </div>
 </section>
 
+<section id="ask" hidden>
+  <h2>Every answer has a receipt</h2>
+  <p class="lead">You pay for a model by its name, and nothing proves which one answered. Here the validator signs which weights were used and which machines computed them, and computes a layer of each again. Try it on the test network.</p>
+  <div class="pair start">
+    <div>
+      <form id="asking"><label for="question">Your question</label><textarea id="question" rows="4" maxlength="600" required>Which city is in this text? Answer with its name only. Text: The meeting with Ana moved to Lisbon, on Friday.</textarea><button class="button">Ask the test network</button></form>
+      <p id="said" aria-live="polite"></p>
+    </div>
+    <div class="panel" id="receipt" hidden>
+      <h3>Receipt</h3>
+      <div id="strip" aria-hidden="true"></div>
+      <ul id="crew" aria-live="polite"></ul>
+      <dl>
+        <div><dt>Weights</dt><dd><a id="file"></a><span id="sum"></span></dd></div>
+        <div><dt>Question and answer</dt><dd id="digests"></dd></div>
+        <div><dt>Signed by</dt><dd id="signer"></dd></div>
+      </dl>
+      <p class="note"><a id="whole">The whole receipt</a>, and how to <a href="/docs/api/receipts/">check it on your own computer</a></p>
+    </div>
+  </div>
+  <p class="note">A small model on two small servers answers here: it shows the receipt, not the speed of a giant.</p>
+</section>
+
 <section>
   <h2>It takes the models you already use</h2>
   <p class="lead">BLIN keeps no list. It reads the graph of a model and finds where to cut it. That covers 259 of the 300 most downloaded open models that write text.</p>
@@ -115,7 +138,7 @@
     <h2>One address to change</h2>
     <p class="lead">BLIN speaks the format of OpenAI's API. Point your program at a validator and keep the rest of your code.</p>
     <p>The test address is open and needs no key. <code>/v1/models</code> says which models are awake.</p>
-    <p class="actions"><a class="button quiet" href="/docs/api/">Read the API</a><a class="button quiet" href="/docs/api/keys/">Keys and prices, planned</a></p>
+    <p class="actions"><a class="button quiet" href="/docs/api/">Read the API</a><a class="button quiet" href="/docs/api/payment/">Prices</a></p>
   </div>
   <div class=code><div class=tabs role=group aria-label=Language><button aria-pressed="true">curl</button><button aria-pressed="false">Python</button><button aria-pressed="false">JavaScript</button></div><pre><code>curl https://blin.garinio.com/v1/chat/completions \
   -H &#x27;content-type: application/json&#x27; \
@@ -170,7 +193,7 @@ console.log(answer.choices[0].message.content);</code></pre></div>
     <details><summary>Who decides which machine does what?</summary><p>All the validators, together. Each computes the same plan, and two thirds of the stake must sign it. A machine obeys nothing else. <a href="/how-it-works/council/">How the vote works</a></p></details>
     <details><summary>How fast is it?</summary><p>For 10,000 people at once on DeepSeek V4 Pro, about 17 tokens per second for each of them, three times as fast as people read. This is calculated, and <a href="/simulation/">the simulation</a> lets you change every part of it.</p></details>
     <details><summary>Can I send private text?</summary><p>No. The machines that compute your text can read it. BLIN is made for text that is not confidential. <a href="/docs/security/">What each part of the network sees</a></p></details>
-    <details><summary>How will I pay?</summary><p>The test network is free. API keys, with a price per token, are the next step. <a href="/docs/api/keys/">How they will work</a></p></details>
+    <details><summary>How will I pay?</summary><p>The test network is free. Beyond it, you pay by the token in gamma, Bittensor's unit for services: a wallet signs your requests, without account or card. <a href="/docs/api/payment/">Prices and payment</a></p></details>
     <details><summary>Which hardware can I bring?</summary><p>Anything from a small graphics card to a server. The network measures your machine and gives it the layers that it can hold and compute in time.</p></details>
   </div>
 </section>

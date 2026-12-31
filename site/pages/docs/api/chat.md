@@ -20,6 +20,7 @@ description: POST /v1/chat/completions on BLIN: parameters, answer, streaming.
 | `stop` | string or list | Ends the answer before this text |
 | `stream` | boolean | Sends the words as they are written |
 | `stream_options` | object | `{"include_usage": true}` adds the count of tokens at the end of a stream |
+| `check` | boolean | Computes one layer of every machine again for this answer, and writes the verdicts on its [receipt](/docs/api/receipts/) |
 
 The question and the answer hold 1,024 tokens together.
 
@@ -27,6 +28,7 @@ The question and the answer hold 1,024 tokens together.
 
 | Field | |
 |---|---|
+| `id` | The id of its [receipt](/docs/api/receipts/) |
 | `choices[0].message.content` | The text |
 | `choices[0].finish_reason` | `stop` when the model ended by itself, `length` when it reached the limit |
 | `usage` | Tokens read and written |

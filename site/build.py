@@ -36,7 +36,8 @@ MENU = [
 DOCS = [
     ("Start", [("/docs/", "Introduction"), ("/docs/quickstart/", "Quickstart"), ("/docs/glossary/", "Glossary")]),
     ("Use the models", [("/docs/api/", "API overview"), ("/docs/api/chat/", "Chat completions"), ("/docs/api/decisions/", "Decisions"), ("/docs/api/models/", "Models"),
-                        ("/docs/api/errors/", "Errors and limits"), ("/docs/api/keys/", "API keys, planned")]),
+                        ("/docs/api/receipts/", "Receipts"), ("/docs/api/payment/", "Prices and payment"),
+                        ("/docs/api/errors/", "Errors and limits")]),
     ("Lend a machine", [("/docs/machine/", "Install the client"), ("/docs/cli/", "blin, the manual"), ("/docs/cards/", "Graphics cards and servers"), ("/docs/app/", "iPhone and Mac app")]),
     ("Run the network", [("/docs/validator/", "Run a validator"), ("/docs/local/", "A network on one computer"), ("/docs/verify/", "Check our work")]),
     ("Reference", [("/docs/security/", "Security and privacy"), ("/docs/papers/", "Design documents")]),

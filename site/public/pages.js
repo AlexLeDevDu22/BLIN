@@ -6,6 +6,8 @@ const $ = (id) => document.getElementById(id), all = (css, from = document) => [
 const lines = all("[data-line]");
 if (lines.length) import("./line.js").then(({mount}) => lines.forEach(mount));
 
+if ($("ask")) import("./ask.js");
+
 for (const b of all("[data-copy]")) b.onclick = () => copy(b, $(b.dataset.copy));
 
 // the last block of Bittensor's testnet, and when our validator last wrote the pay

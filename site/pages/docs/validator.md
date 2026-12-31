@@ -61,6 +61,10 @@ uv run python -m blin.validator --model owner/repository/file.gguf
 
 Each machine downloads only its own layers. [Look for your model](/models/)
 
+## Sell answers
+
+Every full validator is a service of Bittensor: it describes what it offers in `/v1/service.json`, and counts what each customer [spent in gamma](/docs/api/payment/). The owner of the subnet publishes the address of this document on chain, and any wallet finds it. The prices are in [`blin/weights.py`]({{ GITHUB }}/blob/main/blin/weights.py).
+
 ## What you earn
 
 A validator is paid by Bittensor for weights that agree with the others. Copying them does not work: [each machine is paid at an hour that only those who check can know](/how-it-works/rewards/).

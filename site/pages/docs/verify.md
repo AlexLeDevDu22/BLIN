@@ -21,6 +21,14 @@ It does three things, on your computer and without a wallet:
 
 The files are in [`evidence/testnet-733`]({{ GITHUB }}/tree/main/evidence/testnet-733).
 
+## Check an answer that you just got
+
+```sh
+uv run python scripts/receipt.py "Why is the sky blue?"
+```
+
+It asks the test network, then checks the [receipt](/docs/api/receipts/): the signature, the weights, and one layer of each machine, computed again on your computer.
+
 ## Look at the chain
 
 BLIN is subnet **733** of Bittensor's testnet. [Open a testnet explorer]({{ CHAIN }}): it reads the chain through Opentensor's public node, `wss://test.finney.opentensor.ai:443`. With Bittensor's own tool:
@@ -39,6 +47,7 @@ btcli subnet show 733 --network test
 | Honest work pays best | `scripts/strategies.py` |
 | No validator is in charge | `tests/test_council.py`, `tests/test_together.py` |
 | Copying weights does not pay | `tests/test_copiers.py`, `scripts/copiers.py` |
+| A receipt that lies is found out | `tests/test_service.py` |
 | An answer survives a machine that leaves | `tests/test_move.py`, `tests/test_silent.py` |
 | Speculation never changes an answer | `tests/test_speculation.py` |
 | The figures of this site come from the calculation | `tests/test_site.py` |
