@@ -155,6 +155,8 @@ when the request is drawn: a machine whose numbers do not match its digest, or t
   | **Audits passed** | | **all 1,800** | **3.0 %** | **0.9 %** | **0.1 %** |
   | The same, with the right weights kept to show its work | | | **0.4 %** | **0.1 %** | **0.1 %** |
 
+- **Models in 4 bits have their own limits**, three times wider, because a cheater has to go down to 3 bits: its last layer then scatters the scores by 0.198 at least, against 0.058 at most for an honest
+  device. All 570 audits of an honest GPU pass, on 4-bit and 2-bit weights; 239 of 240 audits of 3-bit weights do not (`scripts/calibrate_audit.py --weights`, `tests/test_coarse.py`).
 - **A small error is a doubt, two in a row are a failure.** A doubt is never paid. The second one in a row is a failure like the others, on a question of a validator only: nobody can write a text that
   gets honest machines banned. 2,040 audits of an honest GPU and of an honest processor on 34 odd texts: not one doubt.
 - **Who is drawn, and when.** The paid miner whose last audit is the oldest, so that a small machine is checked, and paid, as often as a big one. What is replayed is **one
@@ -302,6 +304,7 @@ Over a turn each machine receives exactly its share, and working only at the sta
 | `LIGHT_SHARED`, `LIGHT_SPREAD` | 0.9 % (0.25 % for one layer), 0.045 + 0.003 per layer (0.038 for a single one) | between honest devices and 6-bit weights (§4) |
 | `LIGHT_SUMS` | 0.4 % | the same for the sums told of every token |
 | `SUMS` | 32 | sums told of every token between two layers: enough to see lighter weights in them, and 900 times less than the numbers of DeepSeek V4 Pro |
+| `COARSE` | 3 × | the three limits above, for models whose right weights have 4 bits or fewer: chips differ more there, and lighter weights a lot more |
 | `SURE` | 2 × `LIGHT_SHARED` | beyond, no doubt is left: a failure at once |
 | `PARTS` | 64 | machines that one key may connect: the graphics cards of a server, or several computers. Each is measured, placed and paid for its own work, and they share the reputation of the key |
 | `DROPS`, `RETRY_S` | 2 in an hour, 60 s | how often a device may let its line down before it waits, and the first wait, which doubles |

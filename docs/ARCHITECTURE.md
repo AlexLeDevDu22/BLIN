@@ -177,7 +177,7 @@ as the links of a line, 5 to 8 times more than as a single machine for the giant
 | `scripts/giants.py`, `scripts/giants.json` | the giants at their true size, from the header of their files: what each layer weighs, reads and passes on |
 | `site/` | the website: `build.py` makes `public/` from `pages/`, with the figures of these documents and of the cost models (`giants.js`, [GIANTS.md](GIANTS.md); `speed.js`, [SIMULATION.md](SIMULATION.md)) |
 | `tests/test_reference.py` | the reference test (exact split, wire precision, faithfulness of the weights) |
-| `tests/test_audit.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
+| `tests/test_audit.py`, `tests/test_coarse.py`, `tests/test_draw.py` | audits catch cheats; who is audited, and when |
 | `tests/test_one_layer.py` | audits of a single layer, with the validator's own code and two real machines: those that keep the right weights to show their work are caught as well |
 | `tests/test_attacks.py` | the attacks of [INCENTIVE.md](INCENTIVE.md) §6 that the others do not cover, and that each of them has a test |
 | `tests/test_council.py`, `tests/test_together.py` | the council: liars, silences, false orders; then four validators and real machines, the largest one killed in the middle of an answer |

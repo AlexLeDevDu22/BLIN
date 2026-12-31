@@ -25,6 +25,7 @@ import numpy as np
 
 from blin.engines import TOP_K, LlamaCppShard, Spec, sampled
 from blin.links import SUMS, digest
+from blin.weights import about
 from blin.wire import Packed
 
 RNG = random.SystemRandom()  # what will be checked: the seeds of the questions, which miners see, must say nothing of it
@@ -44,6 +45,10 @@ LIGHT_SHARED = lambda layers: 0.009 if layers > 1 else 0.0025  # error that the 
 LIGHT_SUMS = 0.004  # the same for the sums that a miner tells of every token: those whose numbers it does not tell are computed alike
 LIGHT_SPREAD = lambda layers: 0.045 + 0.003 * layers if layers > 1 else 0.038  # median, over the words of a last shard, of the spread of the error
 SURE = 2.0  # times LIGHT_SHARED: no text we found brings an honest device to half of it
+# With weights of 4 bits or fewer, chips differ more, each one with its own code for these formats: the last layer of an honest device
+# scatters the scores by 0.058 at most, against 0.198 at least with 3-bit weights instead of 4 (scripts/calibrate_audit.py --weights)
+COARSE = 3.0  # times the three limits above, for these weights
+FINE = {0, 1, 7, 8, 9, 16, 17, 18, 32}  # general.file_type of the others: 32, 16, 8, 6 and 5 bits
 
 
 class Inside(NamedTuple):
@@ -137,6 +142,7 @@ class Auditor:
 
     def __init__(self, gguf: str, threads: int = 2):
         self.gguf, self.threads, self.engine = gguf, threads, None
+        self.loose = COARSE if gguf and about(gguf).get("general.file_type", 0) not in FINE else 1.0
         self.found = None, []  # the last text whose hidden states it computed, and these
 
     def layers(self, l0: int, l1: int) -> LlamaCppShard:
@@ -208,17 +214,16 @@ class Auditor:
         verdicts += [self.judge(done[0][2], n, [(pos, row, want[pos]) for pos, row in some]) for n, some in ((layers, block), (l1 - l0, exact)) if some]
         return self.worst(verdicts)
 
-    @staticmethod
-    def same(sent: np.ndarray, found: list[np.ndarray], where: str) -> tuple[bool, str, dict]:
+    def same(self, sent: np.ndarray, found: list[np.ndarray], where: str) -> tuple[bool, str, dict]:
         """Whether the sums that a miner told of what it had there are those of what the auditor found, part by part."""
         want = sums(found)
         size, sent = np.sqrt((want ** 2).mean(0)) + 1e-9, sent[:len(want)]
         off, why = np.median(np.abs(sent - want) / size) if np.isfinite(sent).all() else np.inf, f"what it said it had {where} is off by "
         if not off <= TOL_HIDDEN:
             return False, f"{why}{off:.1%} (tolerance {TOL_HIDDEN:.0%})", {}
-        light = shared(sent / size, want / size)
-        return light <= LIGHT_SUMS, f"{why}{light:.2%} the same way everywhere (tolerance {LIGHT_SUMS:.2%}), like lighter weights", {
-            "sums": light} | ({"light": light <= SURE * LIGHT_SUMS} if light > LIGHT_SUMS else {})
+        light, limit = shared(sent / size, want / size), LIGHT_SUMS * self.loose
+        return light <= limit, f"{why}{light:.2%} the same way everywhere (tolerance {limit:.2%}), like lighter weights", {
+            "sums": light} | ({"light": light <= SURE * limit} if light > limit else {})
 
     @staticmethod
     def worst(verdicts: list) -> tuple[bool, str, dict]:
@@ -226,15 +231,17 @@ class Auditor:
         ok, why, seen = next((v for v in sorted(verdicts, key=lambda v: "light" in v[2]) if not v[0]), verdicts[-1])
         return ok, why, {k: max(v[2].get(k, 0.0) for v in verdicts) for k in ("shared", "sums", "spread") if any(k in v[2] for v in verdicts)} | seen
 
-    @staticmethod
-    def judge(out: str, layers: int, pairs: list) -> tuple[bool, str, dict]:
+    def judge(self, out: str, layers: int, pairs: list) -> tuple[bool, str, dict]:
         """pairs: [(position, what the miner sent, what the auditor found)]."""
-        errs, seen = [], {}  # each answer by itself, then all together
+        errs, seen, alone = [], {}, None  # each answer by itself, then all together
         for pos, sent, found in pairs:
             ok, err, why = check_call(out, sent, found)
             seen = sample(out, sent, found) | {"calls": len(errs) + 1}
             if not ok:
-                return False, f"position {pos}: {why}", seen
+                right = out != "h" and np.isfinite(err) and found.max() - found[int(sent[0])] <= TOL_TOP1_GAP
+                if self.loose == 1 or alone or not right or len(pairs) < BLOCK // 2:
+                    return False, f"position {pos}: {why}", seen
+                alone = f"position {pos}, alone: {why}"  # an NVIDIA card did it for 2 words of 40 answers, with the right word first
             errs.append(err)
         med, worst = float(np.median(errs)), max(errs)
         if out == "h":
@@ -243,7 +250,7 @@ class Auditor:
             if med > TOL_HIDDEN or over > MAX_SPIKES(len(errs)):
                 return False, f"hidden states differ by more than {TOL_HIDDEN:.0%} in {over} of {len(errs)} calls", seen
             sent, found = (np.concatenate(v) for v in list(zip(*pairs))[1:])
-            n, limit = max(len(sent) // 64, 1), LIGHT_SHARED(layers)
+            n, limit = max(len(sent) // 64, 1), LIGHT_SHARED(layers) * self.loose
             seen["shared"] = max(map(shared, np.array_split(sent, n), np.array_split(found, n)))
             if seen["shared"] > limit:
                 return False, (f"hidden states off by {med:.2%} (median), {seen['shared']:.2%} of it the same way everywhere "
@@ -251,8 +258,10 @@ class Auditor:
             return True, f"{len(errs)} calls match: hidden states within {med:.2%} (median), {worst:.2%} at worst", seen
         if med > TOL_LOGIT_MEDIAN:
             return False, f"logits off by {med:.2f} in the median word (tolerance {TOL_LOGIT_MEDIAN})", seen
+        if alone:
+            return False, alone, seen | {"light": True}
         off = [row[TOP_K:2 * TOP_K] - found[row[:TOP_K].astype(int)] for _, row, found in pairs]
-        seen["spread"], limit = float(np.median(np.std(off, axis=1))), LIGHT_SPREAD(layers)
+        seen["spread"], limit = float(np.median(np.std(off, axis=1))), LIGHT_SPREAD(layers) * self.loose
         if len(off) >= BLOCK // 2 and seen["spread"] > limit:
             return False, (f"logits scattered by {seen['spread']:.3f} around the right ones (tolerance {limit:.3f}), "
                            "like lighter weights"), seen | {"light": True}

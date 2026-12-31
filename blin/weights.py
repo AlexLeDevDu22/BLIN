@@ -318,16 +318,23 @@ def cached(model: str, quant: str | None = None) -> str | None:
     return paths[0] if all(isinstance(p, str) for p in paths) else None
 
 
+def about(path: str) -> dict:
+    """What a file on this computer says of itself."""
+    size, many = os.path.getsize(path), 1
+    while True:
+        try:
+            with open(path, "rb") as f:
+                return table(f.read(many * BLOCK), size).facts
+        except Short:
+            if many * BLOCK >= size:
+                raise ValueError(f"{path} is not a whole GGUF file") from None
+            many *= 2
+
+
 def facts(model: str, quant: str | None = None) -> dict:
     """What its file says of a model."""
     if path := cached(model, quant):
-        size, many = os.path.getsize(path), 1
-        while True:
-            try:
-                with open(path, "rb") as f:
-                    return table(f.read(many * BLOCK), size).facts
-            except Short:
-                many *= 2
+        return about(path)
     gguf_path(model, quant, (0, 0))
     return files(model, quant)[1][0].facts
 

@@ -163,7 +163,7 @@ def main():
                 if not ok:
                     print(f"{name}, [{l0}, {l1}), layers [{a0}, {a1}): {why}", file=sys.stderr, flush=True)
                 verdicts["pass" if ok else "doubt" if seen.get("light") else "caught"] += 1
-                for kind, limit in (("error", TOL_HIDDEN), ("spread", LIGHT_SPREAD(a1 - a0)), ("shared", LIGHT_SHARED(a1 - a0)), ("sums", LIGHT_SUMS)):
+                for kind, limit in (("error", TOL_HIDDEN), ("spread", LIGHT_SPREAD(a1 - a0) * auditor.loose), ("shared", LIGHT_SHARED(a1 - a0) * auditor.loose), ("sums", LIGHT_SUMS * auditor.loose)):
                     if kind in seen:
                         found[kind].append((seen[kind], limit))
             total += verdicts
