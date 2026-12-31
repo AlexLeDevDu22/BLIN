@@ -4,11 +4,14 @@ and pay in gamma, and scripts/receipt.py to check an answer. Then two validators
 Needs the small model on disk. Half a minute: uv run python tests/test_service.py"""
 
 import asyncio
+import csv
 import json
 import os
 import sys
+import tempfile
 import time
 from argparse import Namespace
+from pathlib import Path
 
 from test_relays import BIG, ROOT, alone, port, stage, until
 
@@ -65,15 +68,22 @@ async def main():
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         out, _ = await asyncio.wait_for(p.communicate(), 90)
         return p.returncode, out.decode()
-    code, out = await checked()
-    assert code == 0 and out.count("computed again here") == 2 and "WRONG" not in out, out
+    log = Path(tempfile.mkdtemp())
+    code, out = await checked("--times", "2", "--log", str(log))
+    assert code == 0 and out.count("computed again here") == 4 and "WRONG" not in out, out
     print("ok    a stranger's computer checks an answer: the signature, the weights, and a layer of each machine")
 
     # a validator that changes an answer after it was signed
     honest = v.receipts.told
     v.receipts.told = lambda r: {**honest(r), "answer_sha256": "0" * 64}
-    code, out = await checked("--light")
+    code, out = await checked("--light", "--log", str(log))
     assert code == 1 and out.count("  WRONG") == 2, out
+    v.paused = True
+    code, out = await checked("--log", str(log))
+    assert code == 1 and "No answer" in out, out
+    v.paused = False
+    assert [r["verdict"] for r in csv.DictReader((log / "live.csv").open())] == ["right", "right", "wrong", "no answer"]
+    assert json.loads((log / "badge.json").read_text())["message"] == "2 of 3 right" and len((log / "receipts.jsonl").read_text().splitlines()) == 3
     v.receipts.told = honest
     # one that says that all is well, for a machine that computes nothing
     v.auditor.replay = lambda *work: (True, "all is well", {})
