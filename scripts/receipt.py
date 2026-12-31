@@ -206,7 +206,8 @@ def main() -> bool:
                 save(a.save, kept, work)
             rows.append(me.check(kept, work, took))
         except NoAnswer as e:
-            print(f"\nNo answer: {e}", flush=True)
+            older = "/v1/receipts/" in str(e) and ": 404 " in str(e)
+            print(f"\nNo answer: {e}" if not older else "\nIt answered, but this validator is older than the receipts. A giant has one: --file evidence/giant-2026-12-31", flush=True)
             rows.append({"time_utc_s": t0, "verdict": "no answer", "why": str(e)})
     if me.mine:
         me.mine.close()

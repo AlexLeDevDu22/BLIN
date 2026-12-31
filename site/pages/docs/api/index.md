@@ -20,9 +20,9 @@ Every validator serves the same API, at its own address.
 | `GET /v1/models` | [The models](/docs/api/models/), awake and asleep |
 | `POST /v1/chat/completions` | [An answer](/docs/api/chat/), at once or word by word |
 | `POST /v1/systemone` | [A decision](/docs/api/decisions/): which option, how likely |
-| `GET /v1/receipts/{id}` | [The signed receipt](/docs/api/receipts/) of an answer |
-| `GET /v1/service.json` | [What is for sale here](/docs/api/payment/), in Bittensor's format |
-| `GET /v1/balance?hotkey=...` | What a paying customer has left |
+| `GET /v1/receipts/{id}` | <span class="tag">Next</span> [The signed receipt](/docs/api/receipts/) of an answer |
+| `GET /v1/service.json` | <span class="tag">Next</span> [What is for sale here](/docs/api/payment/), in Bittensor's format |
+| `GET /v1/balance?hotkey=...` | <span class="tag">Next</span> What a paying customer has left |
 
 ## What it is made for
 
