@@ -37,7 +37,7 @@ function draw(r, mine) {
   $("file").textContent = r.weights.split("/").pop(); $("file").href = r.weights; $("sum").textContent = `SHA-256 ${r.weights_sha256[0].slice(0, 16)}`;
   $("digests").textContent = same ? "Your browser computed their digests: they are those of the receipt" : "Their digests are NOT those of the receipt"; $("digests").className = same ? "" : "bad";
   $("signer").textContent = `${r.validator.slice(0, 8)}, validator of subnet ${r.netuid}, at block ${r.block.toLocaleString("en")}`;
-  $("whole").href = `/v1/receipts/${r.id}`; $("receipt").hidden = false;
+  $("whole").href = `/v1/receipts/${r.id}`; $("receipt").classList.remove("empty");
 }
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -45,9 +45,9 @@ $("asking").onsubmit = async (e) => {
   e.preventDefault();
   const go = $("asking").querySelector("button"), messages = [{content: $("question").value.trim(), role: "user"}];
   if (!messages[0].content) return $("question").focus();
-  go.disabled = true; $("receipt").hidden = true; $("said").className = ""; $("said").textContent = "The machines read your question";
+  go.disabled = true; $("receipt").classList.add("empty"); for (const i of $("strip").querySelectorAll(".on")) i.className = "m0"; $("said").className = ""; $("said").textContent = "The machines read your question";
   try {
-    const {id, answer} = await ask(messages, (text) => { if (text) { $("said").className = "says"; $("said").textContent = text; } });
+    const {id, answer} = await ask(messages, (text) => { if (text) { $("said").className = "says"; $("said").textContent = text.replaceAll("**", ""); } });
     const mine = [await sha(canon(messages)), await sha(answer)];
     for (let n = 0, r; n < 120 && r?.status !== "checked"; n++) {
       if (r) await wait(700);

@@ -275,6 +275,22 @@ def test_pages():
         assert shown <= known and (page != "cli" or shown == known), (page, shown ^ known)
 
 
+def test_films():
+    """A film of the pages exists in both formats and stays light, and what a page plays of it is inside of it."""
+    seconds = {name: float(s) for name, s in re.findall(r'"(\w+)": \(\d+, \d+, \d+, (\d+)\)', (ROOT / "scripts/video/studio/studio.py").read_text())}
+    used = set()
+    for page in SITE.rglob("*.html"):
+        for part in re.split(r'(?=<div class="reel|<section)', page.read_text()):
+            films = re.findall(r"/films/(\w+)\.mp4", part)
+            used |= set(films)
+            assert not films or all(float(t) <= seconds[films[-1]] for t in re.findall(r'data-to="?([\d.]+)', part)), page
+            assert all((SITE / f"films/{picture}.webp").is_file() for picture in re.findall(r"/films/([\w-]+)\.webp", part)), page
+    assert used == set(seconds), used ^ set(seconds)
+    for name in used:
+        av1, h264 = ((SITE / f"films/{name}{end}").stat().st_size for end in (".av1.mp4", ".mp4"))
+        assert av1 < 3.5e6 and h264 < 4.5e6, (name, av1, h264)  # a page must not weigh
+
+
 def test_giants_doc():
     lends = {"studio": 460, "mini": 115, "gpu": 88, "gaming": 29}  # site/public/giants.js
     p = giants()[FLASH]
@@ -297,6 +313,6 @@ def test_giants_doc():
 
 
 if __name__ == "__main__":
-    for test in (test_model, test_page, test_pages, test_simulation, test_game, test_steps, test_place, test_land, test_giants_doc):
+    for test in (test_model, test_page, test_pages, test_simulation, test_game, test_steps, test_place, test_land, test_films, test_giants_doc):
         test()
         print("ok", test.__name__)

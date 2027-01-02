@@ -11,8 +11,8 @@ set -eu
 cd "$(dirname "$0")"
 host=${1:?user@server} network=${2:?docker network}
 ssh "$host" 'sudo install -d -o "$(id -un)" /opt/blin /opt/blin/public'
-rsync -rtLz --delete --exclude '*.mp4' --exclude /m public/ "$host:/opt/blin/public/"
-# the film is not in the repository (demo-video/)
+rsync -rtLz --delete --exclude /blin.mp4 --exclude /blin-phone.mp4 --exclude /m public/ "$host:/opt/blin/public/"
+# the long film is not in the repository (demo-video/)
 [ ! -f ../demo-video/blin-pitch-light.mp4 ] || rsync -t --partial ../demo-video/blin-pitch-light.mp4 "$host:/opt/blin/public/blin.mp4"
 [ ! -f ../demo-video/blin-pitch-phone.mp4 ] || rsync -t --partial ../demo-video/blin-pitch-phone.mp4 "$host:/opt/blin/public/blin-phone.mp4"
 rsync -t Caddyfile compose.yml "$host:/opt/blin/"

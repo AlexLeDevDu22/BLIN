@@ -73,7 +73,7 @@ small { display: block; font-size: 15px; color: var(--muted); }
 .machines button { padding: 13px 16px 12px; text-align: left; border-radius: 12px; background: #161F2EE6; box-shadow: inset 5px 0 0 var(--kind); padding-left: 22px; transition: background .15s, transform .12s; }
 .machines button:hover:enabled { background: #202B3D; } .machines button:active:enabled { transform: scale(.97); } .machines button:disabled { opacity: .45; cursor: default; }
 .machines b { display: block; font-size: clamp(17px, 1.35vw, 21px); line-height: 1.25; color: var(--ivory); } .machines span { color: var(--muted); font-size: .84em; }
-.studio, [data-add="studio"] { --kind: #F5E6C7; } .gpu, [data-add="gpu"] { --kind: #4FBDF7; } .mini, [data-add="mini"] { --kind: #FF8F54; } .gaming, [data-add="gaming"] { --kind: #AD87FA; }
+.studio, [data-add="studio"] { --kind: #EDEBE0; } .gpu, [data-add="gpu"] { --kind: #6187DB; } .mini, [data-add="mini"] { --kind: #576987; } .gaming, [data-add="gaming"] { --kind: #A8BDE6; }
 #held { display: flex; gap: 2px; width: min(100%, 560px); height: 22px; border-radius: 6px; overflow: hidden; background: #161F2E; }
 #held i { flex: 0 0 0; min-width: 0; background: var(--kind, transparent); transition: flex-grow .3s; }
 #woken { min-height: 1.5em; } #woken b { color: var(--ivory); }

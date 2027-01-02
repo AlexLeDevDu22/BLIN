@@ -6,6 +6,8 @@ const $ = (id) => document.getElementById(id), all = (css, from = document) => [
 const lines = all("[data-line]");
 if (lines.length) import("./line.js").then(({mount}) => lines.forEach(mount));
 
+if (document.querySelector(".reel")) import("./film.js");
+if (document.querySelector(".opening")) import("./home.js");
 if ($("ask")) import("./ask.js");
 
 for (const b of all("[data-copy]")) b.onclick = () => copy(b, $(b.dataset.copy));

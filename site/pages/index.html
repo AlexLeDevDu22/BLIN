@@ -1,41 +1,54 @@
 title: BLIN: the largest open AI models, served by a network of machines
 description: BLIN is an inference subnet on Bittensor. It cuts open models by their layers, so that several machines serve what none could hold. One API, up to 2.78 trillion parameters.
+class: over
 ---
 <main>
-<section class="hero">
-  <div class="words">
-    <div><h1>The largest open models, served by a network</h1></div>
-    <div><p class="lead">BLIN cuts a model by its layers. Each machine holds a part, a few of them answer together, and Bittensor pays for work that was checked.</p>
-      <p class="actions"><a class="button" href="/docs/quickstart/">Get started</a><a class="button quiet" href="/simulation/">Try the simulation</a></p></div>
+<section class="opening night">
+  <div class="stage">
+    {{ film("hero", tall="tall", first=True) }}
+    <canvas id="shutter" data-mark="{{ "".join((*PARTS, ANSWER)) }}" aria-hidden="true" hidden></canvas>
+    <div class="title">
+      <h1>The largest open models, served by a network</h1>
+      <div><p class="lead">An inference subnet on Bittensor. Each machine holds a part of the model, a few answer together, and the chain pays for checked work.</p>
+        <p class="actions"><a class="button" href="/docs/quickstart/">Get started</a><a class="button quiet" href="/simulation/">Try the simulation</a></p></div>
+    </div>
   </div>
-  {{ line("kimi", "deepseek", "glm", "qwen", "oss") }}
 </section>
 
-<section id="receipts">
+<section class="say"><p class="huge">{{ said("Kimi K3.1 Pro weighs 1,560 GB. An NVIDIA B200 holds a tenth of it. So BLIN cuts the model by its layers, and many machines answer as one.") }}</p></section>
+
+<section class="acts" id="how">
+  <h2>How it works</h2>
+  {{ film("how") }}
+  <ol>
+    <li><button data-from="0" data-to="5"><i></i><b>Cut</b><span>Each machine takes the layers that its memory holds.</span></button></li>
+    <li><button data-from="5" data-to="11"><i></i><b>Cross</b><span>A word goes through them all, and other people's words follow.</span></button></li>
+    <li><button data-from="11" data-to="16.5"><i></i><b>Check</b><span>After the answer, a layer drawn by surprise is computed again.</span></button></li>
+    <li><button data-from="16.5" data-to="22"><i></i><b>Pay</b><span>Bittensor pays each owner: layers held, times words written.</span></button></li>
+  </ol>
+  <p class="more"><a href="/how-it-works/">Follow a question from start to end</a><a href="/story/">The same story in 3D</a></p>
+</section>
+
+<section class="kept night" id="receipts">
   <h2>Your laptop can check the answer of a giant</h2>
-  <p class="lead">You pay for a model by its name, and nothing proves which one answered. On BLIN, the validator signs which weights and which machines wrote it, and computes a layer of each machine again. So can you.</p>
+  <p class="lead">The validator signs what wrote an answer, then computes a part of it again. So can you.</p>
   {{ kept("giant-2026-12-31", "DeepSeek V4 Flash, 291 billion parameters, on 14 computers of 16 GB that share only the internet", 97, 2.3) }}
 </section>
 
-<section class="open-air" id="network">
-  <div>
-    <h2>Live on Bittensor's testnet</h2>
-    <p class="lead">Subnet 733. The code is open, the chain is public, and you can compute our proofs again on your own computer.</p>
-    <p class="actions"><a class="button quiet" href="{{ CHAIN }}">Testnet explorer</a><a class="button quiet" href="{{ GITHUB }}">GitHub</a><a class="button quiet" href="{{ STORE }}">App Store</a></p>
-  </div>
-  <div>
-    <dl class="facts">
-      <div><dt>tokens written</dt><dd>1,015,968</dd></div>
-      <div><dt>pieces of work computed again, no honest machine accused</dt><dd>26,051</dd></div>
-      <div><dt>times the same verdict from two other validators, of 3,689</dt><dd>3,689</dd></div>
-    </dl>
-    <dl class="chain">
-      <div><dt>NetUID</dt><dd>733</dd></div>
-      <div><dt>Last block</dt><dd id="block">reading the chain</dd></div>
-      <div><dt>Weights written</dt><dd id="wrote">222 times in 75 hours</dd></div>
-    </dl>
-    <p class="note">Counted over 75 hours in December 2026. <a href="/docs/verify/">Check it yourself</a></p>
-  </div>
+<section class="now" id="network">
+  <h2>Live on Bittensor's testnet</h2>
+  <dl class="facts">
+    <div><dt>tokens written</dt><dd>1,015,968</dd></div>
+    <div><dt>pieces of work computed again, no honest machine accused</dt><dd>26,051</dd></div>
+    <div><dt>times the same verdict from two other validators, of 3,689</dt><dd>3,689</dd></div>
+  </dl>
+  <dl class="chain">
+    <div><dt>NetUID</dt><dd>733</dd></div>
+    <div><dt>Last block</dt><dd id="block">reading the chain</dd></div>
+    <div><dt>Weights written</dt><dd id="wrote">222 times in 75 hours</dd></div>
+  </dl>
+  <div class="foot-note"><p class="note">Counted over 75 hours in December 2026. <a href="/docs/verify/">Check it yourself</a></p>
+    <p class="actions"><a class="button quiet" href="{{ CHAIN }}">Testnet explorer</a><a class="button quiet" href="{{ GITHUB }}">GitHub</a></p></div>
 </section>
 
 <section id="ask" hidden>
@@ -46,9 +59,10 @@ description: BLIN is an inference subnet on Bittensor. It cuts open models by th
       <form id="asking"><label for="question">Your question</label><textarea id="question" rows="4" maxlength="600" required>{{ html.escape(ASKED) }}</textarea><button class="button">Ask the test network</button></form>
       <p id="said" aria-live="polite"></p>
     </div>
-    <div class="panel receipt" id="receipt" hidden>
+    <div class="panel receipt empty" id="receipt">
       <h3>Receipt</h3>
-      <div id="strip" aria-hidden="true"></div>
+      <div id="strip" aria-hidden="true">{{ "<i class=m0></i>" * 12 + "<i class=m1></i>" * 12 }}</div>
+      <p class="blank">The 24 layers of the model. Yours will say which machine computed each one, and which ones the validator computed again.</p>
       <ul id="crew" aria-live="polite"></ul>
       <dl>
         <div><dt>Weights</dt><dd><a id="file"></a><span class="sum" id="sum"></span></dd></div>
@@ -60,93 +74,64 @@ description: BLIN is an inference subnet on Bittensor. It cuts open models by th
   </div>
 </section>
 
-<section>
-  <h2>It takes the models you already use</h2>
-  <p class="lead">BLIN keeps no list. It reads the graph of a model and finds where to cut it. That covers 259 of the 300 most downloaded open models that write text.</p>
-  <ul class="wall">
-    <li><b>Qwen</b>Alibaba</li><li><b>DeepSeek</b>DeepSeek</li><li><b>Kimi</b>Moonshot AI</li><li><b>GLM</b>Z.ai</li><li><b>gpt-oss</b>OpenAI</li><li><b>Llama</b>Meta</li>
-    <li><b>Mistral</b>Mistral AI</li><li><b>Gemma</b>Google</li><li><b>Nemotron</b>NVIDIA</li><li><b>Phi</b>Microsoft</li><li><b>Granite</b>IBM</li><li><b>Command R</b>Cohere</li>
-    <li><b>Grok</b>xAI</li><li><b>Falcon</b>TII</li><li><b>LFM</b>Liquid AI</li><li><b>Jamba</b>AI21 Labs</li><li><b>MiniMax</b>MiniMax</li><li><b>Mamba</b>state space</li>
-  </ul>
-  <p class="note" style="margin-top:22px">The engine builds for NVIDIA (CUDA), AMD (ROCm), Apple (Metal), x86 and Arm. <a href="/models/">Look for your model</a></p>
-</section>
-
-<section id="how">
-  <h2>How it works</h2>
-  <ol class="steps">
-    <li><div class="art">{{ slabs([6, 8, 5], step=8, gap=30) }}</div><h3>Cut</h3><p>Each machine takes the layers that its memory holds, and downloads nothing else.</p></li>
-    <li><div class="art">{{ slabs([6, 6, 6], step=8, gap=36, on=(2, 9, 15), word=True) }}</div><h3>Cross</h3><p>A word goes from machine to machine. While one works on yours, the others work for other people.</p></li>
-    <li><div class="art">{{ slabs([14], step=11, on=(), out=8) }}</div><h3>Check</h3><p>After the answer, a validator draws one layer by surprise and computes it again.</p></li>
-    <li><div class="art"><svg viewBox="0 0 240 150" aria-hidden="true"><g fill="#4A6A9E"><path d="M8 60h48v64H8zM72 34h48v90H72zM136 78h48v46h-48z"/></g><g fill="#F0DC4E"><path d="M8 54h48v6H8zM72 28h48v6H72zM136 72h48v6h-48z"/></g><text x="8" y="144">6</text><text x="72" y="144">8</text><text x="136" y="144">5</text><text x="162" y="144" style="fill:#9AA7BA">layers</text></svg></div><h3>Pay</h3><p>Layers held, times words written. The chain pays each owner for what their machine computed.</p></li>
-  </ol>
-  <p style="margin-top:36px"><a href="/how-it-works/">Follow a question from start to end</a></p>
-</section>
-
-<section>
-  <div class="pair wideleft">
-    <div>
-      <h2>Same machines. {{ f"{FIG['deepseek']['more']:.1f}" }} times more.</h2>
-      <p class="lead">A giant does not fit in a graphics card, so a machine alone spends {{ round(FIG['deepseek']['time']['alone']['waits'] * 100) }}% of its time waiting for slow memory. In a line, every layer sits in fast memory and every machine stays busy.</p>
-      {{ bars([("Traditional, each machine on its own", FIG['deepseek']['own']), ("BLIN, sharing the model", FIG['deepseek']['all'], "us")], "Tokens per second, for everyone together", " tokens/s").replace("class=bars", 'class="bars big"') }}
-      <p class="note"><span class="tag">Calculated</span> 10,000 people ask DeepSeek V4 Pro at once, on {{ f"{FIG['deepseek']['machines']:,}" }} NVIDIA H200.</p>
-      <p class="actions"><a class="button quiet" href="/why/">Why it changes the scale</a></p>
-    </div>
-    <div>{{ curve("deepseek") }}<p class="note"><span class="tag">Calculated</span> One line of 11 NVIDIA H200 that holds DeepSeek V4 Pro, and the same 11 each on its own.</p></div>
+<section class="pair">
+  <div>
+    <h2>Same machines. {{ f"{FIG['deepseek']['more']:.1f}" }} times more.</h2>
+    <p class="lead">A machine alone waits for slow memory {{ round(FIG['deepseek']['time']['alone']['waits'] * 100) }}% of the time. In a line, every layer is in fast memory.</p>
+    {{ bars([("Traditional, each machine on its own", FIG['deepseek']['own']), ("BLIN, sharing the model", FIG['deepseek']['all'], "us")], "Tokens per second, for everyone together", " tokens/s").replace("class=bars", 'class="bars big"') }}
+    <p class="note"><span class="tag">Calculated</span> 10,000 people ask DeepSeek V4 Pro at once, on {{ f"{FIG['deepseek']['machines']:,}" }} NVIDIA H200. <a href="/why/">Why it changes the scale</a></p>
   </div>
+  <div>{{ curve("deepseek") }}<p class="note"><span class="tag">Calculated</span> One line of 11 NVIDIA H200 that holds DeepSeek V4 Pro, and the same 11 each on its own.</p></div>
 </section>
 
 <section>
   <h2>From giant to mini</h2>
-  <p class="lead">The network wakes a model as soon as the machines present can hold it. Small cards serve small models, large ones serve giants.</p>
-  <div class="sizes">
-    <a href="/models/giant/">{{ slabs([6] * 7, step=7, gap=20, tall=130, deep=60) }}<h3>Giant</h3><p>700 billion parameters and more, for the hardest work.</p><small>Kimi K3.1 Pro, DeepSeek V4 Pro, GLM 5.3, DeepSeek V4.1 Flash</small></a>
-    <a href="/models/medium/">{{ slabs([6] * 5, step=7, gap=20, tall=78, deep=44) }}<h3>Medium</h3><p>100 to 450 billion, on cards that people own.</p><small>Qwen3.5 397B, DeepSeek V4 Flash, gpt-oss 120B</small></a>
-    <a href="/models/mini/">{{ slabs([5] * 4, step=7, gap=18, tall=40, deep=26) }}<h3>Mini</h3><p>Below 40 billion, on the smallest cards.</p><small>Qwen3.5 35B, Qwen3.5 0.8B</small></a>
+  <p class="lead">The network wakes a model as soon as the machines present can hold it.</p>
+  <div class="three">{{ mark() }}
+    <a href="/models/giant/"><h3>Giant</h3>700 billion parameters and more</a>
+    <a href="/models/medium/"><h3>Medium</h3>100 to 450 billion</a>
+    <a href="/models/mini/"><h3>Mini</h3>Below 40 billion</a>
+    <a class="one" href="/docs/api/"><h3>One address</h3>for all of them</a>
   </div>
+  <p class="names"><b>Qwen, DeepSeek, Kimi, GLM, gpt-oss, Llama, Mistral, Gemma, Nemotron, Phi, Granite, Command R, Grok, Falcon, LFM, Jamba, MiniMax and Mamba</b> are all cut the same way, like 259 of the 300 most downloaded open models that write text. <a href="/models/">Look for yours</a></p>
 </section>
 
 <section>
-  <h2>What people do with it</h2>
-  <p class="lead">Work where the quality of a giant matters more than the last millisecond.</p>
-  <ul class="list">
-    <li><a href="/use-cases/documents/"><h3>Documents in bulk</h3><p>Extract, classify and check a hundred thousand files in a night.</p><span>100,000 documents, 8 hours</span></a></li>
-    <li><a href="/use-cases/agents/"><h3>Background agents</h3><p>Dozens of them share a line, and hide each other's waits.</p><span>30 on one line</span></a></li>
-    <li><a href="/use-cases/decisions/"><h3>Decisions</h3><p>Route, score and moderate: one pass through the model, nothing to write.</p><span>1 pass</span></a></li>
-    <li><a href="/use-cases/lasting-models/"><h3>A model that stays</h3><p>An open model lives here for as long as people use it.</p><span>9 models</span></a></li>
-    <li><a href="/use-cases/hardware/"><h3>Your graphics card</h3><p>Lend it, and be paid for each layer it computes.</p><span>NVIDIA, AMD, Apple</span></a></li>
+  <h2>Work for a giant</h2>
+  <p class="lead">Where the quality of the answer matters more than the last millisecond.</p>
+  <ul class="list short">
+    <li><a href="/use-cases/documents/"><h3>Documents in bulk</h3><p>A hundred thousand files, read in a night.</p></a></li>
+    <li><a href="/use-cases/agents/"><h3>Background agents</h3><p>Dozens share a line, and hide each other's waits.</p></a></li>
+    <li><a href="/use-cases/decisions/"><h3>Decisions</h3><p>Route, score and moderate in one pass.</p></a></li>
+    <li><a href="/use-cases/lasting-models/"><h3>A model that stays</h3><p>It lives here for as long as people use it.</p></a></li>
+    <li><a href="/use-cases/hardware/"><h3>Your graphics card</h3><p>Be paid for each layer that it computes.</p></a></li>
   </ul>
 </section>
 
 <section class="pair">
   <div>
     <h2>One address to change</h2>
-    <p class="lead">BLIN speaks the format of OpenAI's API. Point your program at a validator and keep the rest of your code.</p>
-    <p>The test address is open and needs no key. <code>/v1/models</code> says which models are awake.</p>
+    <p class="lead">BLIN speaks the format of OpenAI's API. The test address is open and needs no key.</p>
     <p class="actions"><a class="button quiet" href="/docs/api/">Read the API</a><a class="button quiet" href="/docs/api/payment/">Prices</a></p>
   </div>
   {{ code(**ASK) }}
 </section>
 
-<section>
-  <a class="film" href="/story/"><div><h2>Follow one word across a giant</h2><p>The same idea, told in 3D, one screen after the other.</p><span class="button">Open the story</span></div></a>
-</section>
-
-<section class="pair" id="install">
-  <div>
-    <h2>Bring a machine</h2>
-    <p class="lead">One command on Linux or a Mac, or an app on iPhone. No wallet, no account, no port to open.</p>
-    <p class="note">Test version: the points have no value.</p>
-  </div>
-  <div>
-    <div class="copy"><code id="command" tabindex="0">curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh</code><button class="button" data-copy="command" aria-live="polite">Copy</button></div>
-    <p class="actions"><a class="button quiet" href="/docs/machine/">Install guide</a><a class="button quiet" href="{{ STORE }}">iPhone app</a></p>
+<section class="join night" id="install">
+  {{ film("join") }}
+  <div class="pair">
+    <div><h2>Bring a machine</h2><p class="lead">One command on Linux or a Mac, or an app on iPhone. No wallet, no account, no port to open.</p></div>
+    <div>
+      <div class="copy"><code id="command" tabindex="0">curl -fsSL https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/main/scripts/install.sh | sh</code><button class="button" data-copy="command" aria-live="polite">Copy</button></div>
+      <p class="actions"><a class="button quiet" href="/docs/machine/">Install guide</a><a class="button quiet" href="{{ STORE }}">iPhone app</a></p>
+      <p class="note">Test version: the points have no value.</p>
+    </div>
   </div>
 </section>
 
 <section class="pair start wideright">
   <h2>Questions</h2>
   <div class="faq">
-    <details open><summary>What is BLIN?</summary><p>An inference subnet on Bittensor. It runs open AI models that are too large for one machine, by cutting them between several machines that belong to different people.</p></details>
     <details><summary>Is the answer the same as from the whole model?</summary><p>Yes. A cut model gives the same numbers as the whole one, to the last bit, on the same engine. We test it on 150 small models, cut everywhere they can be.</p></details>
     <details><summary>How do you know that a machine really computed?</summary><p>A validator draws one of its layers after the work and computes it again. The machine cannot know which one. If the numbers differ, it is banned and loses the pay that was waiting. <a href="/how-it-works/verification/">See it catch a cheater</a></p></details>
     <details><summary>What if a machine leaves in the middle of an answer?</summary><p>The answer goes on from its last word, on another line. A machine without work takes the layers of the one that left.</p></details>
@@ -154,7 +139,7 @@ description: BLIN is an inference subnet on Bittensor. It cuts open models by th
     <details><summary>How fast is it?</summary><p>For 10,000 people at once on DeepSeek V4 Pro, about {{ short(FIG['deepseek']['each']) }} tokens per second for each of them, three times as fast as people read. This is calculated, and <a href="/simulation/">the simulation</a> lets you change every part of it.</p></details>
     <details><summary>Can I send private text?</summary><p>No. The machines that compute your text can read it. BLIN is made for text that is not confidential. <a href="/docs/security/">What each part of the network sees</a></p></details>
     <details><summary>How will I pay?</summary><p>The test network is free. Beyond it, you pay by the token in gamma, Bittensor's unit for services: a wallet signs your requests, without account or card. <a href="/docs/api/payment/">Prices and payment</a></p></details>
-    <details><summary>Which hardware can I bring?</summary><p>Anything from a small graphics card to a server. The network measures your machine and gives it the layers that it can hold and compute in time.</p></details>
+    <details><summary>Which hardware can I bring?</summary><p>Anything from a small graphics card to a server, from NVIDIA, AMD or Apple. The network measures your machine and gives it the layers that it can hold and compute in time.</p></details>
   </div>
 </section>
 

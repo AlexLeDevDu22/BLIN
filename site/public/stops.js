@@ -3,7 +3,7 @@ import {HOP, MODELS, fits, read, size} from "./giants.js";
 import {KIND, clamp, rnd, smooth} from "./world.js";
 
 const css = ([r, g, b], a = 1) => `rgba(${r * 255 | 0},${g * 255 | 0},${b * 255 | 0},${a})`;
-const GOLD = "#F0DC4E", DIM = "#2A3548", TEXT = "#E8EEF5", RED = "#FF7A6B", m = MODELS.kimi, tiny = {};
+const GOLD = "#FFDC32", DIM = "#2A3548", TEXT = "#E8EEF5", RED = "#FF7A6B", m = MODELS.kimi, tiny = {};
 
 /** kinds, layers: the machines of the line and what they hold. */
 export function drawings(kinds, layers) {
@@ -13,7 +13,7 @@ export function drawings(kinds, layers) {
     p.putImageData(pic, 0, 0); g.imageSmoothingEnabled = false; g.drawImage(o, 0, 0, nx * s, ny * s);
     g.globalCompositeOperation = "destination-out"; for (let x = 0; x < nx; x++) g.fillRect((x + 0.76) * s, 0, 0.24 * s, ny * s); for (let y = 0; y < ny; y++) g.fillRect(0, (y + 0.76) * s, nx * s, 0.24 * s); g.globalCompositeOperation = "source-over";
   };
-  const font = (g, px) => { g.font = `700 ${px}px "DIN Alternate", "Bahnschrift", "Roboto Condensed", sans-serif`; g.textBaseline = "middle"; };
+  const font = (g, px) => { g.font = `500 ${px}px Geist, system-ui, sans-serif`; g.textBaseline = "middle"; };
   return [
     (g, w, h, t) => {  // the word as numbers: one square each, that every layer changes
       const step = Math.floor(t * 5), k = smooth(t * 5 % 1);

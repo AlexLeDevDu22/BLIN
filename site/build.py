@@ -44,7 +44,7 @@ DOCS = [
     ("Reference", [("/docs/security/", "Security and privacy"), ("/docs/papers/", "Design documents")]),
 ]
 FOOT = [
-    ("Product", [("/models/", "Models"), ("/why/", "Why BLIN"), ("/simulation/", "Simulation"), ("/story/", "The story, in 3D"), ("/blin.mp4", "Film, 4 min")]),
+    ("Product", [("/models/", "Models"), ("/docs/api/payment/#prices", "Prices"), ("/why/", "Why BLIN"), ("/simulation/", "Simulation"), ("/story/", "The story, in 3D"), ("/blin.mp4", "Film, 4 min")]),
     ("Technology", [(u, n) for u, n, _ in MENU[1][1]]),
     ("Developers", [("/docs/quickstart/", "Quickstart"), ("/docs/api/", "API"), ("/docs/cli/", "Command line"), ("/docs/verify/", "Check our work"), (GITHUB, "GitHub")]),
     ("Project", [(CHAIN, "Testnet explorer"), (STORE, "App Store"), ("/docs/papers/", "Design documents"), ("/support.html", "Support"), ("/privacy.html", "Privacy")]),
@@ -124,6 +124,31 @@ for (const [k, ai] of Object.entries(AIS)) {{
 console.log(JSON.stringify(out));"""], capture_output=True, text=True, check=True).stdout)
 
 
+# ---- the mark: three parts of a model, one answer. In a box of 460 by 270
+PARTS = ("M11.9 70A12 12 0 0 1 5.6 47.8L77 3.6A24.2 24.2 0 0 1 89.7 0L238.3 0A71.9 71.9 0 0 1 289.1 21.1L318.8 50.7A14 14 0 0 1 318.8 70.6L296.2 93.2A14 14 0 0 1 276.4 93.2L269.1 85.9A54.3 54.3 0 0 0 230.7 70z",
+         "M11.9 170A12 12 0 0 1 5.6 147.8L76.9 103.6A24.2 24.2 0 0 1 89.7 100L230.7 100A24.2 24.2 0 0 1 247.9 107.1L265.9 125.1A14 14 0 0 1 265.9 144.9L247.9 162.9A24.2 24.2 0 0 1 230.7 170z",
+         "M11.9 270A12 12 0 0 1 5.6 247.8L77 203.7A24.2 24.2 0 0 1 89.7 200L230.7 200A54.3 54.3 0 0 0 269.1 184.1L276.4 176.8A14 14 0 0 1 296.2 176.8L318.8 199.4A14 14 0 0 1 318.8 219.3L289.1 248.9A71.9 71.9 0 0 1 238.3 270z")
+ANSWER = "M306.7 144.9A14 14 0 0 1 306.7 125.1L371.4 60.4A14 14 0 0 1 391.2 60.4L455.9 125.1A14 14 0 0 1 455.9 144.9L391.2 209.6A14 14 0 0 1 371.4 209.6z"
+
+
+def mark() -> str:
+    return '<svg class=mark viewBox="0 0 460 270" aria-hidden=true>' + "".join(f'<path class=bar d="{d}"/>' for d in PARTS) + f'<path class=answer d="{ANSWER}"/></svg>'
+
+
+def film(name: str, tall="", first=False, part=()) -> str:
+    """A film of our own studio (scripts/video/studio). The picture is there at once; film.js plays the rest while it is on screen.
+    tall: the one for phones. part: (its picture, from, to), a passage of the film that plays again and again."""
+    on, way = ' media="(max-aspect-ratio: 3/4)"', lambda n, m="": "".join(f'<source src="/films/{n}{x}" type=\'{k}\'{m}>' for x, k in ((".av1.mp4", 'video/mp4; codecs="av01.0.08M.08"'), (".mp4", "video/mp4")))
+    still, start, end = part or (name, 0, 0)
+    return (f'<div class="reel{" part" if part else ""}"><picture>{f"<source srcset=/films/{tall}.webp{on}>" if tall else ""}<img src="/films/{still}.webp" alt=""{" fetchpriority=high" if first else " loading=lazy"}></picture>'
+            f'<video muted{f" data-from={start} data-to={end}" if part else " loop"} playsinline disablepictureinpicture preload=none aria-hidden=true>{way(tall, on) if tall else ""}{way(name)}</video><button class=halt aria-pressed=false aria-label="Stop the film"></button></div>')
+
+
+def said(text: str) -> str:
+    """A sentence in large type, that takes its ink word after word as the page scrolls."""
+    return " ".join(f"<span style=--i:{i}>{w}</span>" for i, w in enumerate(text.split()))
+
+
 # ---- figures
 def short(v: float) -> str:
     """Three figures, as the documents write them."""
@@ -169,18 +194,16 @@ def curve(k: str) -> str:
     return f'<svg class=curve viewBox="0 0 {w} {h}" role=img aria-label="Tokens per second of one line, from 1 to {xm} people">{grid}{ticks}{out}</svg>'
 
 
-def slabs(groups: list, tall=92, deep=54, thin=5, step=9, gap=34, on=(), out=None, word=False, w=None, label=None) -> str:
-    """A model cut in groups of layers, seen from the side. on: layers lit. out: the layer lifted out of its place."""
+def slabs(groups: list, tall=92, deep=54, thin=5, step=9, gap=34, on=(), out=(), word=False, w=None, label=None) -> str:
+    """A model cut in groups of layers, seen from the side. on: layers lit. out: those lifted out of their place."""
     d, at, i, art, edges = deep * .55, 8.0, 0, "", []
     base = tall + d + 24
     for g, n in enumerate(groups):
         start = at
         for j in range(n):
-            up = 20 if i == out else 0
-            x, y, c = at, base - up, " on" if i in on or i == out else ""
-            last = j == n - 1
-            art += (f'<g class="s{g % 4}{c}"><path class=side d="M{x + thin} {y}v{-tall}l{deep} {-d:.1f}v{tall}z"/><path class=top d="M{x} {y - tall}h{thin}l{deep} {-d:.1f}h{-thin}z"/>'
-                    f'<path class=face d="M{x} {y}v{-tall}h{thin}v{tall}z"/></g>') + ("" if not last else "")
+            x, y, c = at, base, " on out" if i in out else " on" if i in on else ""
+            art += (f'<g class="s{g % 4}{c}"{f" style=--i:{out.index(i)}" if i in out else ""}><path class=side d="M{x + thin} {y}v{-tall}l{deep} {-d:.1f}v{tall}z"/><path class=top d="M{x} {y - tall}h{thin}l{deep} {-d:.1f}h{-thin}z"/>'
+                    f'<path class=face d="M{x} {y}v{-tall}h{thin}v{tall}z"/></g>')
             at += step; i += 1
         edges.append((start, at - step + thin))
         at += gap if g < len(groups) - 1 else 0
@@ -202,28 +225,22 @@ def line(k: str, *others: str) -> str:
 def code(**ways: str) -> str:
     """The same call in several languages."""
     names = {"curl": "curl", "python": "Python", "js": "JavaScript", "text": "Shell", "json": "Answer"}
-    return ("<div class=code><div class=tabs role=group aria-label=Language>" + "".join(f'<button aria-pressed="{"true" if not i else "false"}">{names[k]}</button>' for i, k in enumerate(ways)) + "</div>"
+    return ('<div class="code night"><div class=tabs role=group aria-label=Language>' + "".join(f'<button aria-pressed="{"true" if not i else "false"}">{names[k]}</button>' for i, k in enumerate(ways)) + "</div>"
             + "".join(f'<pre{" hidden" if i else ""}><code>{html.escape(v.strip(chr(10)))}</code></pre>' for i, v in enumerate(ways.values())) + "</div>")
 
 
 def kept(folder: str, name: str, whole_gb: int, layer_gb: float) -> str:
-    """An answer that was kept with its receipt (scripts/receipt.py --save), and how to check it. A cell is a layer; in yellow, those that were computed again."""
+    """An answer that was kept with its receipt (scripts/receipt.py --save). Each layer is there; those that were computed again are out of their machine."""
     d = json.loads((HERE.parent / "evidence" / folder / "receipt.json").read_text())
     r, crew = d["receipt"], sorted(d["receipt"]["machines"], key=lambda m: m["layers"][0])
     assert all(m["check"]["verdict"] == "pass" for m in crew), "this one is not to be shown"
-    file, last = r["weights"].split("/")[-1], crew[-1]["layers"][1]
-    strip = "".join(f"<span style=flex:{m['layers'][1] - m['layers'][0]}>" + "".join(f'<i{" class=on" if m["check"]["layers"][0] <= i < m["check"]["layers"][1] else ""}></i>' for i in range(*m["layers"])) + "</span>" for m in crew)
-    return (f'<div class="pair start"><div><p class=asked>{html.escape(d["messages"][-1]["content"])}</p><p class=answered>{html.escape(d["answer"].strip())}</p>'
-            f'<p class=note>{name}. {r["tokens"]["written"]} tokens, on {time.strftime("%-d %B %Y", time.gmtime(r["created"]))}.</p>'
-            f'<h3 class=again>Check it yourself</h3><p class=note>One layer is downloaded, {layer_gb:.1f} GB of the {whole_gb}, computed again on this very text, and compared.</p>'
-            f'<p class=actions><a class=button href="https://colab.research.google.com/github/{GITHUB.split("/", 3)[3]}/blob/main/scripts/check_giant.ipynb">In your browser, for free</a></p><p class=note>Or on your computer:</p>'
-            + code(text=f"git clone {GITHUB} && cd BLIN\nuv sync && scripts/build_engine.sh\nuv run python scripts/receipt.py --file evidence/{folder}")
-            + f'</div><div class="panel receipt"><h3>Its receipt</h3><div class=strip role=img aria-label="{last} layers on {len(crew)} machines, one of each computed again">{strip}</div>'
-            f'<p class=note><b class=cell></b>A layer <b class="cell on"></b>Computed again by the validator</p>'
-            f'<dl><div><dt>Machines</dt><dd>{len(crew)}, for {last} layers. A layer of each was drawn after the answer, and computed again: {len(crew)} right of {len(crew)}</dd></div>'
-            f'<div><dt>Weights</dt><dd><a href="{r["weights"]}">{file}</a><span class=sum>SHA-256 {r["weights_sha256"][0][:16]}</span></dd></div>'
-            f'<div><dt>Signed</dt><dd>by the validator, over the digests of the question and of the answer</dd></div></dl>'
-            f'<p class=note><a href="{GITHUB}/blob/main/evidence/{folder}/receipt.json">The whole receipt</a>, and <a href="/docs/api/receipts/">how to read it</a></p></div></div>')
+    again = tuple(i for m in crew for i in range(*m["check"]["layers"]))
+    return (slabs([m["layers"][1] - m["layers"][0] for m in crew], tall=96, deep=58, thin=6, step=11, gap=30, out=again)
+            + f'<p class=note>{crew[-1]["layers"][1]} layers, on {len(crew)} machines. In yellow, those that the validator computed again.</p><div class=pair><div><p class=asked>{html.escape(d["messages"][-1]["content"])}</p><p class=answered>{html.escape(d["answer"].strip())}</p>'
+            f'<p class=note>{name}, on {time.strftime("%-d %B %Y", time.gmtime(r["created"]))}. <a href="{GITHUB}/blob/main/evidence/{folder}/receipt.json">Its receipt</a></p></div>'
+            f'<div><dl class=facts><div><dt>machines checked after the answer, and all of them right</dt><dd>{len(crew)} of {len(crew)}</dd></div>'
+            f'<div><dt>to download, of the {whole_gb}, to compute one of these layers again yourself</dt><dd>{layer_gb:.1f} GB</dd></div></dl>'
+            f'<p class=actions><a class=button href="https://colab.research.google.com/github/{GITHUB.split("/", 3)[3]}/blob/main/scripts/check_giant.ipynb">Check it in your browser</a><a class="button quiet" href="/docs/verify/">Every proof</a></p></div></div>')
 
 
 def doc_table(name: str, start: str, *columns: int) -> str:
@@ -268,7 +285,7 @@ def relay(people: int, machines=6, steps=18) -> str:
             busy = t >= m and who < people
             out += f'<rect class="{"me" if busy and not who else f"p{who % 3}" if busy else "off"}" x={t * 26 + 34} y={m * 26 + 26} width=23 height=23 rx=2 />'
         out += f"<text x=0 y={m * 26 + 42}>{m + 1}</text>"
-    return f'<svg class=relay viewBox="0 0 {steps * 26 + 34} {machines * 26 + 50}" role=img aria-label="{people} people on a line of {machines} machines">{out}<text x=0 y=14>Machine</text><text x={steps * 26 + 31} y={machines * 26 + 44} text-anchor=end>Time, one step per column</text></svg>'
+    return f'<svg class="relay night" viewBox="-26 -20 {steps * 26 + 88} {machines * 26 + 92}" role=img aria-label="{people} people on a line of {machines} machines">{out}<text x=0 y=14>Machine</text><text x={steps * 26 + 31} y={machines * 26 + 44} text-anchor=end>Time, one step per column</text></svg>'
 
 
 def split(way: str) -> str:
@@ -280,14 +297,14 @@ def split(way: str) -> str:
             out += f'<rect class=m{m} x={x * 20} y={y * 28} width=18 height=18 />'
         if way != "layers" or y in (1, 3):
             out += f'<path class=word d="M0 {y * 28 + 23}H238"/>' + ("" if way == "layers" else f'<path class=word d="M0 {y * 28 - 5}H238"/>' if y else "")
-    return f'<svg class=split viewBox="0 -8 240 178" aria-hidden=true>{out}</svg>'
+    return f'<svg class="split night" viewBox="-18 -26 276 210" aria-hidden=true>{out}</svg>'
 
 
 def layer(cells: int, lit: int, across: int) -> str:
     """One layer of a model: all its experts, and those that a word wakes."""
     size, on = 240 / across, {(i * 7919 + 13) % cells for i in range(lit)} if lit < cells else set(range(cells))
     out = "".join(f'<rect class="{"on" if i in on else ""}" x={i % across * size:.1f} y={i // across * size:.1f} width={size * .8:.1f} height={size * .8:.1f} />' for i in range(cells))
-    return f'<svg class=layer viewBox="0 0 240 {math.ceil(cells / across) * size:.0f}" aria-hidden=true>{out}</svg>'
+    return f'<svg class="layer night" viewBox="-18 -18 276 {math.ceil(cells / across) * size + 34:.0f}" aria-hidden=true>{out}</svg>'
 
 
 def wheel(works: list, now=2) -> str:
@@ -299,7 +316,7 @@ def wheel(works: list, now=2) -> str:
         at = end
     a, b = now / 8, (now + 1) / 8
     out += f'<path class=now d="M{point(a, 66)}A66 66 0 0 1 {point(b, 66)}L120 120z"/>' + "".join(f'<path class=tick d="M{point(i / 8, 66)}L{point(i / 8, 118)}"/>' for i in range(8))
-    return f'<svg class=wheel viewBox="0 0 240 240" role=img aria-label="A wheel with an arc for each machine. An eighth of it is paid at each epoch">{out}</svg>'
+    return f'<svg class="wheel night" viewBox="-22 -22 284 284" role=img aria-label="A wheel with an arc for each machine. An eighth of it is paid at each epoch">{out}</svg>'
 
 
 # ---- pages
@@ -307,7 +324,7 @@ def link(url: str, here: str, inside: str) -> str:
     return f'<a href="{url}"{" class=here aria-current=page" if url == here else ""}>{inside}</a>'
 
 
-def top(here: str) -> str:
+def top(here: str, night: bool) -> str:
     out = ""
     for name, to in MENU:
         if isinstance(to, str):
@@ -315,12 +332,12 @@ def top(here: str) -> str:
         else:
             inside = any(here == u for u, *_ in to)
             out += f'<div class=drop><button aria-expanded=false{" class=here" if inside else ""}>{name}</button><div class=menu>' + "".join(link(u, here, f"<b>{n}</b>{d}") for u, n, d in to) + "</div></div>"
-    return (f'<header class=site-head><a class=brand href="/"><img src="/icon.svg" alt="" width=28 height=28>BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site>{out}</nav>'
+    return (f'<header class="site-head{" night" if night else ""}"><a class=brand href="/">{mark()}BLIN</a><button class=open aria-expanded=false>Menu</button><nav aria-label=Site>{out}</nav>'
             f'<div class=extra><a id=alive href="{CHAIN}" title="Bittensor testnet, read live from Opentensor\'s public node" hidden>Testnet <span></span></a><a href="{GITHUB}">GitHub</a><a class=button href="/docs/quickstart/">Get started</a></div></header>\n')
 
 
 def foot() -> str:
-    return ('<footer class=site-foot><div><b>BLIN</b><p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor\'s testnet, subnet 733: its points have no value.</p></div>'
+    return (f'<footer class="site-foot night"><div>{mark()}<p>Bittensor Lightweight Intelligence Network. Open models too large for one machine, served by many.</p><p>Open source, MIT license. Test version on Bittensor\'s testnet, subnet 733: its points have no value.</p></div>'
             + "".join(f"<div><b>{n}</b>" + "".join(f'<a href="{u}">{t}</a>' for u, t in l) + "</div>" for n, l in FOOT) + "</footer>\n")
 
 
@@ -352,16 +369,18 @@ def page(source: Path) -> tuple[Path, str]:
     body = re.sub(r"<table>.*?</table>", lambda m: f"<div class=wide>{m[0]}</div>", body, flags=re.S)
     if url.startswith("/docs/"):
         body = docs(url, body)
+    body = body.replace('<section class="end">', '<section class="end">' + mark())
+    night = bool({"night", "over"} & set(meta.get("class", "").split()))  # the pages that are dark, or that open on a film
     css, js = meta.get("css", "/pages.css").split(), meta.get("js", "/pages.js").split()
     title = meta["title"] if "BLIN" in meta["title"] else f"{meta['title']} | BLIN"
-    head = [f"<title>{title}</title>", f'<meta name="description" content="{meta["description"]}">', '<meta name="theme-color" content="#070A11">',
+    head = [f"<title>{title}</title>", f'<meta name="description" content="{meta["description"]}">', f'<meta name="theme-color" content="{"#070A11" if night else "#F4F5F2"}">',
             f'<meta property="og:title" content="{title}">', f'<meta property="og:description" content="{meta["description"]}">', f'<meta property="og:image" content="{SITE}/share.jpg">',
             f'<meta property="og:url" content="{SITE}{url}">', '<meta property="og:type" content="website">', '<meta name="twitter:card" content="summary_large_image">', f'<link rel="canonical" href="{SITE}{url}">',
             '<link rel="icon" href="/icon.svg" type="image/svg+xml">', *(f'<link rel="preload" href="{u}" as="fetch" crossorigin>' for u in meta.get("fetch", "").split()),
-            '<link rel="preload" href="/fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>', *(f'<link rel="stylesheet" href="{u}">' for u in ("/base.css", *css)),
+            '<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>', *(f'<link rel="stylesheet" href="{u}">' for u in ("/base.css", *css)),
             *(f'<link rel="modulepreload" href="{u}">' for u in meta.get("with", "").split()), *(f'<script src="{u}" type="module"></script>' for u in ("/nav.js", *js))]
     out = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' + "\n".join(head)
-           + f'\n</head>\n<body{f""" class="{meta["class"]}" """.rstrip() if "class" in meta else ""}>\n' + top(url) + body.strip("\n") + "\n" + ("" if meta.get("foot") == "no" else foot()) + "</body>\n</html>\n")
+           + f'\n</head>\n<body{f""" class="{meta["class"]}" """.rstrip() if "class" in meta else ""}>\n' + top(url, night) + body.strip("\n") + "\n" + ("" if meta.get("foot") == "no" else foot()) + "</body>\n</html>\n")
     return PUBLIC / (url.strip("/") if url.endswith(".html") else url.strip("/") + "/index.html").lstrip("/"), out
 
 
