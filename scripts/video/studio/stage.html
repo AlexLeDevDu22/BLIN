@@ -1,0 +1,12 @@
+<!doctype html><meta charset=utf-8><body style="margin:0;background:#000"><script type=module>
+import {studio} from "./studio.js"; import {SCENES} from "./scenes.js";
+const c = document.createElement("canvas"); let s, size = "";
+window.shot = async (name, t, w, h, rays, shutter = 1 / 60, over = {}) => {
+  if (size !== w + "x" + h) { c.width = w; c.height = h; size = w + "x" + h; s = studio(c); }
+  const a = performance.now(); await s.draw({...SCENES[name](t), ...over}, {...SCENES[name](t + shutter), ...over}, rays, Math.round(t * 60)); const ms = performance.now() - a;
+  const b = await new Promise((r) => c.toBlob(r, "image/png")); const u = new Uint8Array(await b.arrayBuffer()); let out = ""; for (let i = 0; i < u.length; i += 32768) out += String.fromCharCode(...u.subarray(i, i + 32768)); window.last = ms; return btoa(out);
+};
+/** The same, but the picture goes straight to the program that films (film.py): nothing stays in memory. */
+window.film = async (name, t, w, h, rays, shutter) => { if (size !== w + "x" + h) { c.width = w; c.height = h; size = w + "x" + h; s = studio(c); } await s.draw(SCENES[name](t), SCENES[name](t + shutter), rays, Math.round(t * 60)); const b = await new Promise((r) => c.toBlob(r, "image/png")); await fetch("/put", {method: "POST", body: b}); return b.size; };
+window.ready = true;
+</script>
