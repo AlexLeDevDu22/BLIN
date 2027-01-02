@@ -1,0 +1,55 @@
+{
+ "asked live, 2 January 2027: scripts/receipt.py": "\nWhy is the sky blue?\n\nThe sky appears blue due to a phenomenon called **Rayleigh scattering**, which occurs when sunlight interacts with particles in Earth's atmosphere. Here's a step-by-step breakdown of why this happens:\n\n1\n\n40 tokens in 16.1 s, receipt chatcmpl-e1d5fedcdc424d04a5d73a0fd97940ce\n  ok     it is about this question and this answer\n  ok     it is signed by 5Hggmq8KdfgzPeL8Fke48z3QoTRh1AtRoBvqX4XUjLQmjvzf\n  ok     which is a validator of subnet 733, uid 0, says the chain at block 8,797,225\n  ok     2 machines computed layers 0 to 23, none is missing\n  ok     our copy of Qwen3.5-0.8B-Q8_0.gguf is the same file, SHA-256 49738991d8d14410...\n  ok     machine 15, layers 0 to 12: layer 0, computed again here. 36 calls match: hidden states within 0.04% (median), 0.73% at worst\n  ok     machine 14, layers 13 to 23: layer 17, computed again here. 36 calls match: hidden states within 0.38% (median), 0.64% at worst\n\nEverything matches, after 20 s in all\n",
+ "judged, 2 January 2027: scripts/cheat.py with layers 9 to 16 taken from the 4-bit copy": "| What the machine does | Its work | Passes | In doubt | Caught | It earns, next to honest work |\n|---|---:|---:|---:|---:|---:|\n| Honest work | 100% | 100% | 0% | 0% | 100% |\n| lighter_copy | 55% | 0% | 0% | 100% | 0% |\nNothing here earns more than honest work.",
+ "numbers that leave layer 16, last token of the question": {
+  "honest": {
+   "text": "The sky appears blue because sunlight scatters off the Earth's atmosphere, with shorter wavelengths (blue) being scattered more than longer wavelengths (red), leaving the sky to look blue.<|im_end|>\n<|endoftext|><|im_start|>\n<|im_start|>assistant<think>\n\n</think>\n\nThe sky is blue because sunlight scatters off the Earth's atmosphere",
+   "numbers": [
+    -0.29,
+    0.22,
+    -0.55,
+    0.32,
+    -0.47,
+    -0.15,
+    0.23,
+    0.22
+   ]
+  },
+  "light": {
+   "text": "The sky appears blue because sunlight is scattered by the Earth's atmosphere, which is denser at the top where it is thinner, causing shorter wavelengths (blue) to scatter more than longer wavelengths (red).<|im_end|>\n<|endoftext|><|im_start|>\n</think>\n\nThe sky is blue because sunlight is scattered by the Earth's",
+   "numbers": [
+    -0.26,
+    0.18,
+    -0.56,
+    0.25,
+    -0.42,
+    -0.13,
+    0.22,
+    0.22
+   ]
+  },
+  "far": 0.20776082575321198
+ },
+ "killed, 31 December 2026": {
+  "text": "The wind did not blow through the glass of the Lighthouse Tower in the way it did through the windows of the old house; it whispered. It was a low, rhythmic hum, a sound like a thousand tiny, unspoken words being sung in the dark.\n\nElias Thorne adjusted the brass ring on his wrist, the weight of the iron chain dragging against his palm. He was a man of few words and few tears, a man whose life was a steady, un",
+  "before": 89,
+  "wait": 2.27
+ },
+ "computers of 31 December 2026": [
+  "AMD EPYC 9V74 80-Core Processor",
+  "Intel(R) Xeon(R) 6975P-C",
+  "AMD EPYC 9V45 96-Core Processor",
+  "AMD EPYC 7763 64-Core Processor",
+  "AMD EPYC 7763 64-Core Processor",
+  "INTEL(R) XEON(R) PLATINUM 8573C",
+  "AMD EPYC 7763 64-Core Processor",
+  "AMD EPYC 9V45 96-Core Processor",
+  "AMD EPYC 9V74 80-Core Processor",
+  "AMD EPYC 7763 64-Core Processor",
+  "AMD EPYC 7763 64-Core Processor",
+  "Intel(R) Xeon(R) 6975P-C",
+  "AMD EPYC 9V74 80-Core Processor",
+  "AMD EPYC 9V74 80-Core Processor"
+ ],
+ "big answer, 31 December 2026": "The sky appears blue because sunlight is scattered in all directions by the gases and particles in Earth's atmosphere, with shorter-wavelength blue light being scattered more than other colors."
+}

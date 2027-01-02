@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><style>@font-face { font-family: Geist; src: url(/site/public/fonts/geist.woff2); font-weight: 100 900; } @font-face { font-family: "Geist Mono"; src: url(/site/public/fonts/geist-mono.woff2); font-weight: 100 900; } body { margin: 0; background: #000; }</style><canvas></canvas>
+<script type="module">
+import {World} from "./world.js";
+const films = {}; let world, size = "";
+/** The film `name`, ready to be drawn in this size. */
+window.open_ = async (name, W, H) => {
+  await Promise.all(["500 40px Geist", "600 40px Geist", "700 40px Geist", "500 40px 'Geist Mono'"].map((f) => document.fonts.load(f)));
+  if (size !== W + "x" + H) { document.querySelector("canvas").replaceWith(document.createElement("canvas")); world = new World(document.querySelector("canvas"), W, H); size = W + "x" + H; for (const k in films) delete films[k]; }
+  return (films[name] ??= await (await import(`./${name}.js?${Date.now()}`)).default(world)).seconds;
+};
+window.heard = async (name, W, H) => { await open_(name, W, H); return JSON.stringify({seconds: films[name].seconds, sounds: films[name].sounds}); };
+window.still = async (name, t, W, H, takes, shutter) => { await open_(name, W, H); await films[name].ready?.(t); world.draw(films[name].scene, t, takes, shutter); return world.canvas.toDataURL("image/jpeg", .93).split(",")[1]; };
+let pixels; window.frames_ = async (name, from, n, fps, W, H, takes) => {  // n pictures, one after the other, to the film that is being written
+  await open_(name, W, H); pixels ??= new Uint8Array(W * H * 4); const g = world.g;
+  for (let i = 0; i < n; i++) { await films[name].ready?.((from + i + .5) / fps); world.draw(films[name].scene, (from + i + .5) / fps, takes, .5 / fps); g.bindFramebuffer(g.FRAMEBUFFER, null); g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, pixels); await fetch("/frame", {method: "POST", body: pixels}); }
+};
+window.ready = true;
+</script>
