@@ -50,7 +50,7 @@ uv run python scripts/cheat.py my_cheat.py   # yours
 <h2 id="check-an-answer-that-you-just-got">Check an answer that you just got</h2>
 <pre><code class="language-sh">uv run python scripts/receipt.py &quot;Why is the sky blue?&quot;
 </code></pre>
-<p><span class="tag">Next</span> From the next update of the test network: it asks a question there, then checks the <a href="/docs/api/receipts/">receipt</a>: the signature, the weights, and one layer of each machine, computed again on your computer.</p>
+<p>It asks the test network a question, then checks the <a href="/docs/api/receipts/">receipt</a>: the signature, the weights, and one layer of each machine, computed again on your computer.</p>
 <h2 id="look-at-the-chain">Look at the chain</h2>
 <p>BLIN is subnet <strong>733</strong> of Bittensor's testnet. <a href="https://polkadot.js.org/apps/?rpc=wss%3A%2F%2Ftest.finney.opentensor.ai%3A443#/explorer">Open a testnet explorer</a>: it reads the chain through Opentensor's public node, <code>wss://test.finney.opentensor.ai:443</code>. With Bittensor's own tool:</p>
 <pre><code class="language-sh">btcli subnet show 733 --network test

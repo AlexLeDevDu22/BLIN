@@ -114,9 +114,9 @@ and DeepSeek V4 Flash on [six RTX 5090](https://github.com/leyten/shard), 30 whe
 
 | | |
 |---|---|
-| **Live on the testnet** | the whole mechanism, on Qwen3.5 0.8B: lines, audits, votes, weights, API. One validator writes the weights today; two others have checked its work |
+| **Live on the testnet** | the whole mechanism, on Qwen3.5 0.8B: lines, audits, votes, weights, API, and [a receipt for every answer](https://blin.garinio.com/docs/api/receipts/). One validator writes the weights today; two others have checked its work |
 | **Run with real weights** | a giant of 291 billion parameters, on 14 computers without a graphics card, with its receipt |
-| **Tested with real programs** | four validators, the largest killed in the middle of the answers of the others; receipts; payments in gamma on a local chain |
+| **Tested with real programs** | four validators, the largest killed in the middle of the answers of the others; payments in gamma on a local chain |
 | **Simulated** | 64 validators, 21 of them lying, and 1,000 machines; 100,000 machines on the Earth; a day of each cheat |
 | **Calculated** | the speed of the giants on large cards, and what a machine earns |
 | **Next** | twenty separate desktop computers in January; then a first line of graphics cards, seven of 16 GB for gpt-oss 120B, and a first subnet that pays; validators and miners from outside, and the giants ([roadmap](docs/ROADMAP.md)) |

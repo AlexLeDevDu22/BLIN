@@ -48,7 +48,7 @@ A cheat is a file with one function: what your machine answers instead of its wo
 uv run python scripts/receipt.py "Why is the sky blue?"
 ```
 
-<span class="tag">Next</span> From the next update of the test network: it asks a question there, then checks the [receipt](/docs/api/receipts/): the signature, the weights, and one layer of each machine, computed again on your computer.
+It asks the test network a question, then checks the [receipt](/docs/api/receipts/): the signature, the weights, and one layer of each machine, computed again on your computer.
 
 ## Look at the chain
 

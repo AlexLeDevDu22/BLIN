@@ -11,7 +11,7 @@ curl https://blin.garinio.com/v1/receipts/chatcmpl-...
 
 It is as hard to guess as a password, and it holds nothing of your text, only its digest.
 
-<span class="tag">Next</span> The test network gives them from the next update of its validator. Until then, [the answer of a giant](/docs/verify/) has its own, that you can check in your browser.
+[The answer of a giant](/docs/verify/) has its own, that you can check in your browser.
 
 ## Ask for a check
 
