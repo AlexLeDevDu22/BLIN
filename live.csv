@@ -2,3 +2,6 @@ time_utc_s,receipt,verdict,machines,layers_computed_again,tokens,answer_s,why
 1798892068,chatcmpl-c00510a603ea479fba2fd81339532cdd,right,2,2,40,12.7,
 1798892100,chatcmpl-9f72e041967446ebb785159a9246ebb5,right,2,2,40,15.7,
 1798892122,chatcmpl-f673c92741504951bdf2e04fc72d49a9,right,2,2,40,11.8,
+1798915024,chatcmpl-53f186d4c9da493799f10f7479af7bce,right,2,2,32,12.0,
+1798915055,chatcmpl-6218c24930f34e669ce0622fa5f79295,right,2,2,21,5.8,
+1798915068,chatcmpl-01c823ac2e2544978ba050c71bcac301,right,2,2,16,7.6,
