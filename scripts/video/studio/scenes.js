@@ -17,13 +17,6 @@ export const day = (o = {}) => night({clean: 3, skin: [.013, .017, .027], skinF:
   boxes: [{at: [-8, 15, -7], u: [6, 0, 0], v: [0, 2.4, 5], e: [5.2, 5.2, 5.2]}, {at: [13, 9, 9], u: [-3, 0, 4], v: [-1.4, 2.4, -1], e: [1.6, 1.6, 1.6]}], exposure: 1, bloom: 0, dark: 0, grain: 0, ...o});
 /** Words of light: where each one is (x), how wide, how strong. They light the layers that they cross, and raise them a little. */
 export const crossed = (words, {h = 1.05, vary = .05, rise = .05, lag = [0, .35, 0]} = {}) => (b, id, x) => { let l = 0; for (const [at, w, k] of words) l += k * Math.exp(-.5 * ((x - at + lag[b]) / w) ** 2); return [h * (1 + vary * (noise(id, b) - .5)), rise * Math.min(1, l / 6), l]; };
-const ring = (t, T) => 2 * Math.PI * t / T, add = (a, b) => a.map((v, i) => v + b[i]), turn = (t, T, r) => [r[0] * Math.sin(ring(t, T)), r[1] * Math.sin(ring(t, T) + 1.1), r[2] * Math.cos(ring(t, T))];
-/** Words that leave every `every` seconds and take `long` to cross, in a film that turns in T seconds. Two things come of it: the layers, and how much the answer shines. */
-export const flow = (t, {T = 10, every = T / 3, long = 5.6, force = 6.5, width = .17, rest = 1.1, beat = 1.2, ...more} = {}) => {
-  const words = []; let shine = rest;
-  for (let n = 0; n < Math.round(T / every); n++) { const k = ((t - n * every) % T + T) % T; if (k < long) words.push([mix(-10.2, 4.6, k / long), width, force * clamp(k * 2)]); const late = ((t - n * every - long * .965) % T + T) % T; shine += beat * clamp(late * 5) * Math.exp(-late * 1.5); }
-  return {layer: crossed(words, more), shine};
-};
 /** A camera that goes from one place to the next, softly, and never quite stops. keys: [second, eye, aim, angle] */
 const travel = (t, keys) => { let i = 0; while (i < keys.length - 2 && t >= keys[i + 1][0]) i++; const [a, e, l, f] = keys[i], [b, e1, l1, f1] = keys[i + 1], k = ease((t - a) / (b - a)), m = (p, q) => p.map((v, n) => mix(v, q[n], k)); return {eye: m(e, e1), aim: m(l, l1), fov: mix(f, f1, k)}; };
 const PER = 9, UNIT = 27, PITCH = .118, GAP = .17, THIN = .078, G = PER * PITCH + GAP, START = -8.6;
@@ -58,20 +51,4 @@ function join(t) {
   };
   return night({eye: [x0 - 4.4, 5.9, 9.8], aim: [x0 + .8, .1, -1.1], fov: 36, focus: 10.7, lens: .07, start: first, endless: true, layer, shine: 0, fog: .03, boxes: [{at: [x0 - 2, 14, -15], u: [16, 0, 0], v: [0, 2.4, 2], e: [2.6, 3, 3.9]}, {at: [x0 + 14, 9, 6], u: [0, 0, 4], v: [-1.6, 2.4, 0], e: [1.6, 1.9, 2.5]}]});
 }
-const HERO = {eye: [4.1, 7.9, 16.4], aim: [.15, -2.2, 0], fov: 36}, TALL = {eye: [-13.5, 7.4, 4.6], aim: [.6, -1.7, .2], fov: 46};
-/** From the opening film to the mark seen from above, exactly as it is drawn: the page plays it as it scrolls, then lays its own drawing on it (home.js).
-    wide: the part of the picture that the mark takes at the end, across. ratio: of the picture. home.js knows both */
-export const TURN = 4, LAST = TURN - 1 / 24;
-function seen(from, wide, ratio) {
-  const at = from.eye.map((v, i) => v - from.aim[i]), far = Math.hypot(...at), tan = (a) => Math.tan(a * Math.PI / 360), TOP = 1.05, N = night();
-  const a0 = Math.atan2(at[0], at[2]), up0 = Math.asin(at[1] / far), view0 = 2 * far * tan(from.fov), view1 = 460 / UNIT / wide / ratio;
-  return (t) => {
-    const x = clamp(t / LAST), k = x * x * (3 - 2 * x), a = a0 * (1 - k), up = mix(up0, Math.PI / 2 - 1e-4, k), fov = mix(from.fov, 14, k), view = view0 * (view1 / view0) ** k * (1 - .13 * Math.sin(Math.PI * k)), d = view / 2 / tan(fov), aim = from.aim.map((v, i) => mix(v, [0, TOP, 0][i], k));
-    return night({eye: add(aim, [d * Math.cos(up) * Math.sin(a), d * Math.sin(up), d * Math.cos(up) * Math.cos(a)]), aim, fov, focus: mix(16, d, k), lens: .06, fog: .012 * far / d, tall: [TOP, TOP, TOP, mix(1.02, TOP, k)], ...flow(10 / 3 + x * 5.75), skin: N.skin.map((v) => v * (1 + 3 * k)), boxes: [...N.boxes, {at: [-7, 13 + 30 * (1 - k), 11], u: [7, 0, 0], v: [0, 2.2, -2.2], e: [3.4 * k, 4 * k, 5.2 * k]}]});
-  };
-}
-export const SCENES = {
-  hero: (t) => night({...HERO, eye: add(HERO.eye, turn(t, 10, [.9, .3, .6])), focus: 16, lens: .06, ...flow(t)}),
-  tall: (t) => night({...TALL, eye: add(TALL.eye, turn(t, 10, [.5, .3, .8])), focus: 14, lens: .06, ...flow(t)}),
-  how, join, turn: seen(HERO, .7, 16 / 9), rise: seen(TALL, .7, 9 / 16),
-};
+export const SCENES = {how, join};

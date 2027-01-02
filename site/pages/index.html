@@ -5,8 +5,9 @@ class: over
 <main>
 <section class="opening night">
   <div class="stage">
-    {{ film("hero", tall="tall", first=True) }}
-    <canvas id="shutter" data-mark="{{ "".join(PARTS) }}" data-answer="{{ ANSWER }}" aria-hidden="true"></canvas>
+    <canvas id="logo" aria-hidden="true"></canvas>
+    <canvas id="shutter" data-parts='{{ json.dumps((*PARTS, ANSWER)) }}' aria-hidden="true" hidden></canvas>
+    <button class="halt" aria-pressed="false" aria-label="Stop the film"></button>
     <div class="title">
       <h1>The largest open models, served by a network</h1>
       <div><p class="lead">An inference subnet on Bittensor. Each machine holds a part of the model, a few answer together, and the chain pays for checked work.</p>

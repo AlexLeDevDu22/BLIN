@@ -1,18 +1,17 @@
 """The studio of the site's films: the mark of BLIN in three dimensions, cut into the layers of a model. studio.js follows the light, scenes.js says what moves.
 
-  .venv/bin/python scripts/video/studio/studio.py look out.jpg hero@2 how@13.5     small pictures, to choose
-  .venv/bin/python scripts/video/studio/studio.py film hero how tall join          the films, a second at a time: stop it and start it again as you like
-  .venv/bin/python scripts/video/studio/studio.py send hero how tall join          … made small, with their pictures, into site/public/films
+  .venv/bin/python scripts/video/studio/studio.py look out.jpg join@2 how@13.5     small pictures, to choose
+  .venv/bin/python scripts/video/studio/studio.py film how join                    the films, a second at a time: stop it and start it again as you like
+  .venv/bin/python scripts/video/studio/studio.py send how join                    … made small, with their pictures, into site/public/films
 
-turn and rise, the same way, are the pictures that the first page shows as it scrolls.
+The mark that opens the first page is not a film: the page draws it live (site/public/logo.js).
 
-It needs Chrome, a graphics card and ffmpeg. The four films take two hours on a MacBook Air M5.
+It needs Chrome, a graphics card and ffmpeg. The two films take more than an hour on a MacBook Air M5.
 """
 import asyncio
 import base64
 import functools
 import http.server
-import struct
 import subprocess
 import sys
 import tempfile
@@ -26,10 +25,9 @@ sys.path.insert(0, str(HERE.parent))
 from cdp import Chrome  # noqa: E402
 
 FPS, TAKES, SITE = 24, ROOT / ".localnet/takes", ROOT / "site/public/films"
-FILMS = {"hero": (1920, 1080, 64, 10), "how": (1600, 900, 48, 22), "tall": (720, 1280, 56, 10), "join": (1600, 900, 44, 9), "turn": (1600, 900, 48, 4), "rise": (720, 1280, 48, 4)}  # width, height, rays for each point, seconds
+FILMS = {"how": (1600, 900, 48, 22), "join": (1600, 900, 44, 9)}  # width, height, rays for each point, seconds
 # the picture of a film is there before it plays, so it is its first one. The others are passages that pages play again: theirs is the last
-PICTURES = {"hero": [("hero", 0)], "how": [("how", 0), ("how-cut", 4.5), ("how-check", 13.5)], "tall": [("tall", 0)], "join": [("join", 0)]}
-SCROLLED = ("turn", "rise")  # not films: the page shows their pictures one by one as it scrolls (site/public/home.js)
+PICTURES = {"how": [("how", 0), ("how-cut", 4.5), ("how-check", 13.5)], "join": [("join", 0)]}
 CUTS = {"how": (5, 9, 11, 16.5)}  # where a page may jump to
 GPU = ["--enable-gpu", "--use-angle=metal", "--ignore-gpu-blocklist"]
 reel = []  # the ffmpeg that receives the pictures of this second
@@ -110,22 +108,8 @@ async def webp(c, png: bytes, quality: float) -> bytes:
       k.getContext("2d").drawImage(i, 0, 0); return k.toDataURL("image/webp", {quality}).split(",")[1]; }})()"""))
 
 
-async def reeled(name):
-    """All the pictures in one file: how many, the length of each, then the pictures."""
-    with tempfile.TemporaryDirectory() as d:
-        for n in range(FILMS[name][3]):
-            ffmpeg("-i", TAKES / f"{name}-{n:02}.mkv", f"{d}/{n}-%02d.png").wait()
-        async with Chrome(400, 300, 1) as c:
-            files = sorted(Path(d).glob("*.png"))
-            all = [await webp(c, f.read_bytes(), .8 if f == files[-1] else .55) for f in files]  # the last one stays under the eyes
-    (SITE / f"{name}.reel").write_bytes(struct.pack(f"<{len(all) + 1}I", len(all), *map(len, all)) + b"".join(all))
-    print(name, len(all), "pictures,", sum(map(len, all)) // 1024, "KB", flush=True)
-
-
 async def send(name):
     """AV1 for the browsers that read it, H.264 for the others."""
-    if name in SCROLLED:
-        return await reeled(name)
     seconds = FILMS[name][3]
     SITE.mkdir(exist_ok=True)
     takes = TAKES / f"{name}.txt"

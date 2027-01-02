@@ -135,13 +135,13 @@ def mark() -> str:
     return '<svg class=mark viewBox="0 0 460 270" aria-hidden=true>' + "".join(f'<path class=bar d="{d}"/>' for d in PARTS) + f'<path class=answer d="{ANSWER}"/></svg>'
 
 
-def film(name: str, tall="", first=False, part=()) -> str:
+def film(name: str, part=()) -> str:
     """A film of our own studio (scripts/video/studio). The picture is there at once; film.js plays the rest while it is on screen.
-    tall: the one for phones. part: (its picture, from, to), a passage of the film that plays again and again."""
-    on, way = ' media="(max-aspect-ratio: 3/4)"', lambda n, m="": "".join(f'<source src="/films/{n}{x}" type=\'{k}\'{m}>' for x, k in ((".av1.mp4", 'video/mp4; codecs="av01.0.08M.08"'), (".mp4", "video/mp4")))
+    part: (its picture, from, to), a passage of the film that plays again and again."""
+    way = "".join(f'<source src="/films/{name}{x}" type=\'{k}\'>' for x, k in ((".av1.mp4", 'video/mp4; codecs="av01.0.08M.08"'), (".mp4", "video/mp4")))
     still, start, end = part or (name, 0, 0)
-    return (f'<div class="reel{" part" if part else ""}"><picture>{f"<source srcset=/films/{tall}.webp{on}>" if tall else ""}<img src="/films/{still}.webp" alt=""{" fetchpriority=high" if first else " loading=lazy"}></picture>'
-            f'<video muted{f" data-from={start} data-to={end}" if part else " loop"} playsinline disablepictureinpicture preload=none aria-hidden=true>{way(tall, on) if tall else ""}{way(name)}</video><button class=halt aria-pressed=false aria-label="Stop the film"></button></div>')
+    return (f'<div class="reel{" part" if part else ""}"><picture><img src="/films/{still}.webp" alt="" loading=lazy></picture>'
+            f'<video muted{f" data-from={start} data-to={end}" if part else " loop"} playsinline disablepictureinpicture preload=none aria-hidden=true>{way}</video><button class=halt aria-pressed=false aria-label="Stop the film"></button></div>')
 
 
 def said(text: str) -> str:
