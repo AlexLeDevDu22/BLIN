@@ -379,7 +379,7 @@ def page(source: Path) -> tuple[Path, str]:
             '<link rel="icon" href="/icon.svg" type="image/svg+xml">', *(f'<link rel="preload" href="{u}" as="fetch" crossorigin>' for u in meta.get("fetch", "").split()),
             '<link rel="preload" href="/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>', *(f'<link rel="stylesheet" href="{u}">' for u in ("/base.css", *css)),
             *(f'<link rel="modulepreload" href="{u}">' for u in meta.get("with", "").split()), *(f'<script src="{u}" type="module"></script>' for u in ("/nav.js", *js))]
-    out = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' + "\n".join(head)
+    out = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="darkreader-lock">\n' + "\n".join(head)
            + f'\n</head>\n<body{f""" class="{meta["class"]}" """.rstrip() if "class" in meta else ""}>\n' + top(url, night) + body.strip("\n") + "\n" + ("" if meta.get("foot") == "no" else foot()) + "</body>\n</html>\n")
     return PUBLIC / (url.strip("/") if url.endswith(".html") else url.strip("/") + "/index.html").lstrip("/"), out
 

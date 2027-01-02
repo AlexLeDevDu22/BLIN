@@ -10,9 +10,9 @@
 (site) {
 	root * /srv
 	header Content-Security-Policy "default-src 'self'; connect-src 'self' wss://test.finney.opentensor.ai:443; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
-	@media path *.mp4 *.webp *.jpg *.woff2
+	@media path *.mp4 *.webp *.reel *.jpg *.woff2
 	header @media Cache-Control "public, max-age=86400"
-	@page not path *.mp4 *.webp *.jpg *.woff2
+	@page not path *.mp4 *.webp *.reel *.jpg *.woff2
 	header @page Cache-Control "no-cache"
 	file_server
 }

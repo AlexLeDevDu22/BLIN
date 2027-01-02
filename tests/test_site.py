@@ -6,6 +6,7 @@ import itertools
 import json
 import re
 import statistics
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -285,6 +286,12 @@ def test_films():
             used |= set(films)
             assert not films or all(float(t) <= seconds[films[-1]] for t in re.findall(r'data-to="?([\d.]+)', part)), page
             assert all((SITE / f"films/{picture}.webp").is_file() for picture in re.findall(r"/films/([\w-]+)\.webp", part)), page
+    for name in ("turn", "rise"):  # what the first page shows as it scrolls: all its pictures are there, and light enough
+        reel = (SITE / f"films/{name}.reel").read_bytes()
+        n, *long = struct.unpack_from(f"<{seconds.pop(name) * 24 + 1:.0f}I", reel)
+        assert n == len(long) and len(reel) == 4 + 4 * n + sum(long) < 5e6, (name, n, len(reel))
+    wide = re.search(r"WIDE = ([\d.]+)", (SITE / "home.js").read_text())[1]
+    assert re.findall(r"seen\(\w+, ([\d.]+),", (ROOT / "scripts/video/studio/scenes.js").read_text()) == [wide] * 2  # the drawn mark falls on the filmed one
     assert used == set(seconds), used ^ set(seconds)
     for name in used:
         av1, h264 = ((SITE / f"films/{name}{end}").stat().st_size for end in (".av1.mp4", ".mp4"))

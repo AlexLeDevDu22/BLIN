@@ -6,7 +6,7 @@ class: over
 <section class="opening night">
   <div class="stage">
     {{ film("hero", tall="tall", first=True) }}
-    <canvas id="shutter" data-mark="{{ "".join((*PARTS, ANSWER)) }}" aria-hidden="true" hidden></canvas>
+    <canvas id="shutter" data-mark="{{ "".join(PARTS) }}" data-answer="{{ ANSWER }}" aria-hidden="true"></canvas>
     <div class="title">
       <h1>The largest open models, served by a network</h1>
       <div><p class="lead">An inference subnet on Bittensor. Each machine holds a part of the model, a few answer together, and the chain pays for checked work.</p>
