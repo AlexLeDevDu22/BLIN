@@ -37,6 +37,7 @@ BLIN is a Bittensor subnet (testnet, NetUID **733**) that cuts a large open mode
 ### Technical execution (25 %)
 
 - **A real giant, cut in 14, with its receipt.** DeepSeek V4 Flash, 291 billion parameters, answered from 14 computers that could not hold a fifth of it each. [The run](https://github.com/AlexLeDevDu22/BLIN/actions/runs/53019373486) can be started again by anybody, and [its answer](evidence/giant-2026-12-31/) checked anywhere.
+- **Live, each answer comes with its receipt.** GitHub asks subnet 733 questions every day, computes a layer of each machine again, and [keeps what it finds](https://github.com/AlexLeDevDu22/BLIN/tree/live).
 - **No validator is in charge.** All of them compute the same plan from the same signed facts, two thirds of the stake make it valid, and machines obey nothing else. Tested with real programs: the largest of four validators is killed,
   the answers of the others go on (`tests/test_together.py`). With 64 validators and 1,000 machines, 21 validators lying: every machine at work (`scripts/council.py`, messages simulated).
 - **The cut changes nothing.** 150 small models of 143 architectures, cut everywhere they can be, give the same bits as the whole: `tests/test_architectures.py`.

@@ -19,7 +19,7 @@ function color(uid) {
   }
   return colors.get(uid);
 }
-const IVORY = [244, 235, 218], GOLD = [237, 190, 79], GREY = [86, 104, 130], RED = [255, 99, 99];
+const IVORY = [246, 245, 240], GOLD = [255, 217, 46], GREY = [86, 104, 130], RED = [255, 99, 99];
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const css = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -221,7 +221,7 @@ class Stage {
     g.stroke(side); g.setLineDash([]);
     if (head && f > 0.5 && p.ph > 70) {
       g.fillStyle = css([255, 255, 255], a * 0.9);
-      g.font = `700 ${Math.min(th * 0.52, 30)}px "DIN Alternate", "Bahnschrift", sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+      g.font = `600 ${Math.min(th * 0.52, 30)}px Geist, system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillText("Aa", x - th / 2, t + p.ph / 2);
     }
   }

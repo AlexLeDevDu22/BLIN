@@ -4,18 +4,19 @@
 <meta charset="utf-8">
 <title>BLIN, a giant over the Earth</title>
 <style>
-:root { --ivory: #F4EBDA; --text: #E8EEF5; --muted: #9DAEC4; --gold: #EDBE4F;
-  --sign: "DIN Alternate", "Bahnschrift", system-ui, sans-serif; --body: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+@font-face { font-family: Geist; src: url(../../site/public/fonts/geist.woff2); font-weight: 100 900; }
+:root { --ivory: #F6F5F0; --text: #D3DAE5; --muted: #9AA7BA; --gold: #FFD92E;
+  --body: Geist, system-ui, sans-serif; }
 * { box-sizing: border-box; margin: 0; }
-html, body { width: 1920px; height: 1080px; overflow: hidden; background: #080E1A; color: var(--text); font: 400 24px/1.4 var(--body); -webkit-font-smoothing: antialiased; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: #070A11; color: var(--text); font: 400 24px/1.4 var(--body); -webkit-font-smoothing: antialiased; }
 img, canvas { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 header { position: absolute; left: 72px; top: 54px; }
-h1 { font: 700 62px/1.05 var(--sign); color: var(--ivory); }
+h1 { font: 500 66px/1.05 var(--body); letter-spacing: -.05em; color: var(--ivory); }
 header p { margin-top: 12px; color: var(--muted); }
 #scale { position: absolute; left: 72px; bottom: 54px; }
 #scale b, dl b { color: var(--ivory); font-weight: 600; }
 dl { position: absolute; right: 72px; bottom: 54px; display: flex; gap: 56px; }
-dt { font: 700 54px/1 var(--sign); color: var(--ivory); font-variant-numeric: tabular-nums; }
+dt { font: 500 56px/1 var(--body); letter-spacing: -.045em; color: var(--ivory); font-variant-numeric: tabular-nums; }
 dd { margin: 8px 0 0; color: var(--muted); }
 </style>
 </head>
@@ -27,7 +28,7 @@ dd { margin: 8px 0 0; color: var(--muted); }
 <dl></dl>
 <script>
 "use strict";
-const KIND = {"512 GB workstation": "#FF9A5A", "96 GB graphics card": "#4FC3F7", "128 GB mini PC": "#A98BF5"}, NAME = {"deepseek-v4-pro": "DeepSeek V4 Pro", "deepseek-v4-flash": "DeepSeek V4 Flash", "kimi-k3.1-pro": "Kimi K3.1 Pro", "glm-5.3": "GLM 5.3"};
+const KIND = {"512 GB workstation": "#EDEBE0", "96 GB graphics card": "#6187DB", "128 GB mini PC": "#A8BDE6"}, NAME = {"deepseek-v4-pro": "DeepSeek V4 Pro", "deepseek-v4-flash": "DeepSeek V4 Flash", "kimi-k3.1-pro": "Kimi K3.1 Pro", "glm-5.3": "GLM 5.3"};
 const {result, region, from, lights} = DATA, short = (n) => n < 1e6 ? (+n.toPrecision(2)).toLocaleString("en") : `${+(n / 1e6).toPrecision(2)} million`;
 document.querySelector("h1").textContent = `${NAME[result.model]} on ${result.devices.toLocaleString("en")} machines`;
 document.querySelector("#lights").src = lights;
@@ -44,19 +45,19 @@ const place = ([x, y]) => {  // the few that are farther stay inside the glass
   return [cx + (x - middle[0]) * zoom * k, cy - (y - middle[1]) * zoom * k];
 };
 const at = region.xy.map(place), relay = place([0, 0]);
-g.strokeStyle = "#EDBE4F"; g.lineWidth = 1.5;
+g.strokeStyle = "#FFD92E"; g.lineWidth = 1.5;
 g.beginPath(); g.arc(from[0], from[1], 9, 0, 7); g.stroke();
 const a = Math.atan2(from[1] - cy, from[0] - cx);
 g.globalAlpha = 0.55;
 g.beginPath(); g.moveTo(cx + R * Math.cos(a), cy + R * Math.sin(a)); g.lineTo(from[0] - 9 * Math.cos(a), from[1] - 9 * Math.sin(a)); g.stroke();
 g.globalAlpha = 1;
-g.fillStyle = "#0B1524F0"; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill(); g.stroke();
+g.fillStyle = "#0D131EF0"; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill(); g.stroke();
 const path = (line) => { g.beginPath(); line.forEach(([i], k) => k ? g.lineTo(...at[i]) : g.moveTo(...at[i])); g.stroke(); };
-g.lineWidth = 0.8; g.strokeStyle = "#EDBE4F"; g.globalAlpha = 0.22;
+g.lineWidth = 0.8; g.strokeStyle = "#FFD92E"; g.globalAlpha = 0.22;
 region.lines.forEach(path);
 g.globalAlpha = 1;
 region.kinds.forEach((k, i) => { g.fillStyle = KIND[k]; g.beginPath(); g.arc(...at[i], 2.3, 0, 7); g.fill(); });
-g.lineWidth = 3; g.strokeStyle = "#F4EBDA"; g.fillStyle = "#0B1524"; g.beginPath(); g.arc(...relay, 8, 0, 7); g.fill(); g.stroke();
+g.lineWidth = 3; g.strokeStyle = "#F6F5F0"; g.fillStyle = "#0D131E"; g.beginPath(); g.arc(...relay, 8, 0, 7); g.fill(); g.stroke();
 document.querySelector("#scale").innerHTML = `<b>A region:</b> ${region.kinds.length} machines around their validator,<br>${region.lines.length} lines of neighbours, each a whole model`;
 </script>
 </body>

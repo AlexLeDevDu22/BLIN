@@ -1,8 +1,11 @@
+<a href="https://blin.garinio.com"><picture><source media="(prefers-color-scheme: dark)" srcset="site/public/brand/blin-night.svg"><img src="site/public/brand/blin.svg" alt="BLIN" width="340"></picture></a>
+
 # BLIN — Bittensor Lightweight Intelligence Network
 
 **The largest open models, run by many small owners, with a receipt for every answer.**
 
 [![tests](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/AlexLeDevDu22/BLIN/actions/workflows/tests.yml)
+[![GitHub asks the live network questions every day, and computes the work again](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/AlexLeDevDu22/BLIN/live/badge.json)](https://github.com/AlexLeDevDu22/BLIN/tree/live)
 [![Bittensor testnet, NetUID 733](https://img.shields.io/badge/Bittensor%20testnet-NetUID%20733-1f6feb)](https://blin.garinio.com/network)
 [![For judges](https://img.shields.io/badge/for%20judges-start%20here-2ea44f)](JUDGES.md)
 
@@ -44,6 +47,7 @@ A bare computer without a graphics card does all of this [in a minute](docs/MEAS
 | | | Check it |
 |---|---|---|
 | **The subnet**, testnet 733 | in 75 hours: 35,530 answers, 26,051 audits, no honest machine accused, 222 writes of the weights on chain | [live](https://blin.garinio.com/network), `scripts/verify.py` |
+| **A receipt for each answer** of the live network | GitHub asks it questions every day, and computes the work again | [what it found](https://github.com/AlexLeDevDu22/BLIN/tree/live), `scripts/receipt.py "Why is the sky blue?"` |
 | **An open API**, no account, no key | it speaks OpenAI's format | `curl https://blin.garinio.com/v1/models` |
 | **A giant, on demand** | 45 minutes on GitHub's free computers, from your own copy of the repository | `gh workflow run giant.yml -f model="DeepSeek V4 Flash"` |
 | **Validators that agree** | two others, on other computers, chips and another network: 3,689 checks, 3,689 times the same verdict | [logs](evidence/testnet-733/), `tests/test_second.py` |

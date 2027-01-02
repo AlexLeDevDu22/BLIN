@@ -23,7 +23,7 @@ from scripts.scale import EARTH_KM, around, as_planned, cities, members, populat
 W, H = 3840, 2160
 SCALE, MIDDLE = W / 5.25, H * 0.552  # pixels per unit of the projection, the equator
 CITY = "Seattle"  # the region seen from near
-NIGHT = [(0, (8, 14, 26)), (.10, (40, 34, 38)), (.34, (176, 122, 52)), (.66, (244, 204, 108)), (1, (255, 250, 238))]  # from dark to bright
+NIGHT = [(0, (7, 10, 17)), (.10, (38, 35, 26)), (.34, (168, 138, 30)), (.66, (255, 217, 46)), (1, (255, 250, 225))]  # from dark to bright
 
 
 def flat(at: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

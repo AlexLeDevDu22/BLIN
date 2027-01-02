@@ -1,4 +1,4 @@
-# Every hour, one of GitHub's computers asks the network in service three questions, checks the receipts, and computes the work of its machines again
+# Every hour, or as often as GitHub finds the time for it, one of its computers asks the network in service three questions, checks the receipts, and computes the work of its machines again
 # on its own copy of the model (scripts/receipt.py). The journal of all the answers is in the branch "live".
 name: live
 on:

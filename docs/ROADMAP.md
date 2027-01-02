@@ -11,11 +11,11 @@
 - **The models.** Nine in the catalogue, up to DeepSeek V4 Pro and Kimi K3.1 Pro. DeepSeek V4 Flash answered with its real weights from 14 computers.
 - **A receipt for each answer**, signed, that any computer can check, even for a giant that it cannot hold.
 - **A service of Bittensor.** Prices, balances and requests signed by the customer, paid in gamma. Tested on a local chain.
-- **The product.** Testnet subnet 733, an API like OpenAI's, one command to join on Linux and Mac, an app on the App Store.
+- **The product.** Testnet subnet 733, an API like OpenAI's, one command to join on Linux and Mac, an app on the App Store. Since 2 January the live network gives a receipt with each answer, and [GitHub asks it questions and computes the work again](https://github.com/AlexLeDevDu22/BLIN/tree/live).
 
 ## January 2027: the hackathon
 
-- **On subnet 733**: its name, its new split of the emission and gamma on the chain, the first paid request, and a check of the live network every hour from GitHub.
+- **On subnet 733**: its name, its new split of the emission and gamma on the chain, the first paid request.
 - A model that no machine of its line can hold, on twenty separate desktop computers ([mission/](../mission/README.md)).
 - Final film, submission.
 
